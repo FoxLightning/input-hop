@@ -89,16 +89,6 @@ bool DeriveMasterKey(const std::string& normalizedCode, Key256& out)
     return ok;
 }
 
-std::wstring DeriveWifiPassword(const Key256& master)
-{
-    static constexpr char Label[] = "InputHop/1 wifi";
-    Key256 hash;
-    if (!HmacSha256(master.data(), master.size(), Label, sizeof(Label) - 1, hash)) return {};
-    std::wstring password;
-    for (size_t i = 0; i < 10; ++i) password += static_cast<wchar_t>(CodeAlphabet[hash[i] & 31]);
-    return password;
-}
-
 CipherStream::~CipherStream()
 {
     if (m_key) BCryptDestroyKey(m_key);

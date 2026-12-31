@@ -36,14 +36,6 @@ sequenceDiagram
 
 The code is in `src/Crypto.cpp` and `src/Link.cpp`, and for the Mac in `Crypto.swift` and `Link.swift`. The algorithms come from Windows (CNG) and macOS (CryptoKit, CommonCrypto).
 
-## Own Wi-Fi network
-
-- The password of the `InputHop` network is 10 characters calculated from the master key. A new pairing code means a new Wi-Fi password.
-- Before Windows 11 24H2, the network has the hotspot name and password from Windows Settings instead. A new pairing code does not change them.
-- Knowing the Wi-Fi password does not reveal the pairing code, except by guessing codes one by one.
-- The network is the Mobile hotspot built into Windows. **Anyone who knows its password** can use the internet of the PC with the mouse, and may reach that PC and other devices on its network, like on a home Wi-Fi. Windows Firewall still protects the PC.
-- InputHop does not add encryption to this internet traffic. The Wi-Fi and the sites' own HTTPS protect it.
-
 ## What someone can do
 
 | Who | What they can do |

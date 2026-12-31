@@ -28,12 +28,12 @@ endif()
 
 # Everything except the window, so that the tests can link it.
 add_library(InputHopCore STATIC
-    src/Bridge.cpp src/Crypto.cpp src/Desktop.cpp src/GuestInput.cpp src/HostInput.cpp src/Hotspot.cpp src/Link.cpp
+    src/Bridge.cpp src/Crypto.cpp src/Desktop.cpp src/GuestInput.cpp src/HostInput.cpp src/Link.cpp
     src/Net.cpp src/SystemProxy.cpp)
 target_include_directories(InputHopCore PUBLIC src)
 target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(InputHopCore PUBLIC ws2_32 wininet iphlpapi bcrypt winmm user32 advapi32 windowsapp)
+target_link_libraries(InputHopCore PUBLIC ws2_32 wininet iphlpapi bcrypt winmm user32 advapi32)
 
 add_executable(InputHop WIN32 src/main.cpp res/app.rc)
 target_link_libraries(InputHop PRIVATE InputHopCore comctl32 shell32 ole32 gdi32 uuid)

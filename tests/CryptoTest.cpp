@@ -61,7 +61,6 @@ TEST(Keys, MatchAnIndependentImplementation)
     Key256 master;
     ASSERT_TRUE(DeriveMasterKey("ABCDEFGHJKLMNP", master));
     EXPECT_EQ(Hex(master), "da1f8b7bfe90738948fac96682d0c0387cf76a057838e452ea23c678db1fe887");
-    EXPECT_EQ(DeriveWifiPassword(master), L"3M3DNF9U3R");
 }
 
 TEST(Keys, EmptyCodeIsRefused)
