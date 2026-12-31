@@ -4,10 +4,15 @@ if(IS_ABSOLUTE "${CMAKE_CXX_COMPILER}" AND NOT EXISTS "${CMAKE_CXX_COMPILER}")
     message(FATAL_ERROR "No compiler at ${CMAKE_CXX_COMPILER}. Set LLVM_ROOT to the folder with LLVM 23 or newer.")
 endif()
 
-project(InputHop LANGUAGES CXX RC)
+project(InputHop LANGUAGES C CXX)
+if(WIN32)
+    enable_language(RC)
+elseif(APPLE)
+    enable_language(OBJCXX)
+endif()
 
 # The clang that comes with Visual Studio is older and is easy to pick up by accident.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 23)
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 23)
     message(FATAL_ERROR "Clang 23 or newer is needed, this is ${CMAKE_CXX_COMPILER_VERSION}: ${CMAKE_CXX_COMPILER}")
 endif()
 
@@ -17,6 +22,7 @@ option(INPUTHOP_TESTS "Build the tests. Downloads GoogleTest" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_OBJCXX_STANDARD 20)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(INPUTHOP_ASAN)
@@ -26,25 +32,48 @@ if(INPUTHOP_COVERAGE)
     include(cmake/Coverage.cmake)
 endif()
 
-# Everything except the window, so that the tests can link it.
+add_library(monocypher STATIC third_party/monocypher/monocypher.c)
+target_include_directories(monocypher SYSTEM PUBLIC third_party/monocypher)
+
+# Everything except the window, so that the tests can link it. src/core must not include system headers.
 add_library(InputHopCore STATIC
-    src/Bridge.cpp src/Crypto.cpp src/Desktop.cpp src/GuestInput.cpp src/HostInput.cpp src/Link.cpp
-    src/Net.cpp src/SystemProxy.cpp)
-target_include_directories(InputHopCore PUBLIC src)
-target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
-    _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(InputHopCore PUBLIC ws2_32 wininet bcrypt winmm user32 advapi32)
-
-add_executable(InputHop WIN32 src/main.cpp res/app.rc)
-target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 shell32 ole32 gdi32 uuid)
-
+    src/core/Bridge.cpp src/core/Crypto.cpp src/core/GuestInput.cpp src/core/HostInput.cpp src/core/Link.cpp)
+target_include_directories(InputHopCore PUBLIC src/core)
+target_link_libraries(InputHopCore PUBLIC monocypher)
 if(MSVC)
     target_compile_options(InputHopCore PUBLIC $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
-    set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT InputHop)
-    target_link_options(InputHop PRIVATE /MANIFEST:NO)
 else()
     target_compile_options(InputHopCore PUBLIC -Wall -Wextra)
-    target_link_options(InputHop PRIVATE -static -municode -s)
+endif()
+
+if(WIN32)
+    target_sources(InputHopCore PRIVATE
+        src/win/Net.cpp src/win/System.cpp src/win/WindowsCapture.cpp src/win/WindowsDesktop.cpp src/win/WindowsKeys.cpp)
+    target_include_directories(InputHopCore PUBLIC src/win)
+    target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+        _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    target_link_libraries(InputHopCore PUBLIC ws2_32 bcrypt winmm user32 advapi32)
+
+    add_executable(InputHop WIN32 src/win/main.cpp res/app.rc)
+    target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 shell32 ole32 gdi32 uuid)
+    if(MSVC)
+        set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT InputHop)
+        target_link_options(InputHop PRIVATE /MANIFEST:NO)
+    else()
+        target_link_options(InputHop PRIVATE -static -municode -s)
+    endif()
+else()
+    find_package(Threads REQUIRED)
+    target_sources(InputHopCore PRIVATE src/posix/Net.cpp src/posix/System.cpp)
+    target_link_libraries(InputHopCore PUBLIC Threads::Threads)
+    if(APPLE)
+        # Only for the tests. The app itself is made by mac/build.sh.
+        target_sources(InputHopCore PRIVATE src/mac/MacDesktop.mm src/mac/MacKeys.cpp)
+        target_include_directories(InputHopCore PUBLIC src/mac)
+        target_compile_options(InputHopCore PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+        target_link_libraries(InputHopCore PUBLIC "-framework AppKit" "-framework ApplicationServices"
+            "-framework Carbon" "-framework IOKit")
+    endif()
 endif()
 
 if(INPUTHOP_TESTS)

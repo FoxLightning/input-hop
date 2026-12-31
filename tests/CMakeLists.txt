@@ -8,7 +8,12 @@ set(INSTALL_GTEST OFF)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(InputHopTests
-    CryptoTest.cpp GuestInputTest.cpp LinkTest.cpp NetTest.cpp ScreenTest.cpp)
+    BridgeTest.cpp CryptoTest.cpp GuestInputTest.cpp HostInputTest.cpp LinkTest.cpp NetTest.cpp ScreenTest.cpp)
+if(WIN32)
+    target_sources(InputHopTests PRIVATE WindowsDesktopTest.cpp WindowsKeysTest.cpp)
+elseif(APPLE)
+    target_sources(InputHopTests PRIVATE MacDesktopTest.mm)
+endif()
 target_link_libraries(InputHopTests PRIVATE InputHopCore GTest::gmock_main)
 
 if(INPUTHOP_ASAN)

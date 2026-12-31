@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <climits>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -12,16 +11,16 @@
 class FakeDesktop final : public Desktop
 {
 public:
-    std::vector<RECT> monitors{{0, 0, 1000, 800}};
-    POINT cursor{};
-    ULONGLONG now = 1000;
+    std::vector<ScreenRect> monitors{{0, 0, 1000, 800}};
+    ScreenPoint cursor{};
+    uint64_t now = 1000;
 
     std::vector<std::string> Take() { return std::exchange(m_log, {}); }
 
-    [[nodiscard]] RECT VirtualScreen() const override
+    [[nodiscard]] ScreenRect VirtualScreen() const override
     {
-        RECT all = monitors.front();
-        for (const RECT& m : monitors)
+        ScreenRect all = monitors.front();
+        for (const ScreenRect& m : monitors)
         {
             all.left = std::min(all.left, m.left);
             all.top = std::min(all.top, m.top);
@@ -31,9 +30,9 @@ public:
         return all;
     }
 
-    [[nodiscard]] RECT MonitorRect(POINT p) const override
+    [[nodiscard]] ScreenRect MonitorRect(ScreenPoint p) const override
     {
-        const auto distance = [p](const RECT& m)
+        const auto distance = [p](const ScreenRect& m)
         {
             const long long dx = p.x - std::clamp(p.x, m.left, m.right - 1), dy = p.y - std::clamp(p.y, m.top, m.bottom - 1);
             return dx * dx + dy * dy;
@@ -41,55 +40,42 @@ public:
         return *std::ranges::min_element(monitors, {}, distance);
     }
 
-    [[nodiscard]] bool HasMonitor(POINT p) const override
+    [[nodiscard]] bool HasMonitor(ScreenPoint p) const override
     {
-        return std::ranges::any_of(monitors, [p](const RECT& m) { return PtInRect(&m, p) != FALSE; });
+        return std::ranges::any_of(monitors, [p](const ScreenRect& m)
+                                   { return p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.bottom; });
     }
 
-    void ReadCursor(POINT& p) const override { p = cursor; }
-    [[nodiscard]] ULONGLONG NowMs() const override { return now; }
+    void ReadCursor(ScreenPoint& p) const override { p = cursor; }
+    [[nodiscard]] uint64_t NowMs() const override { return now; }
 
-    void Send(INPUT input) override { m_log.push_back(input.type == INPUT_MOUSE ? Mouse(input.mi) : Key(input.ki)); }
+    ScreenPoint lastStep{};
+
+    void MoveCursor(ScreenPoint p, int32_t dx, int32_t dy) override
+    {
+        cursor = p;
+        lastStep = {dx, dy};
+        m_log.push_back("move " + std::to_string(p.x) + "," + std::to_string(p.y));
+    }
+
+    void PressButton(uint8_t index, bool down) override
+    {
+        static constexpr const char* Names[ButtonCount] = {"left", "right", "middle", "back", "forward"};
+        m_log.push_back(std::string(index < ButtonCount ? Names[index] : "unexpected button") + (down ? " down" : " up"));
+    }
+
+    void TurnWheel(int32_t delta, bool horizontal) override
+    {
+        m_log.push_back((horizontal ? "hwheel " : "wheel ") + std::to_string(delta));
+    }
+
+    void PressKey(KeyUsage key, bool down) override
+    {
+        char text[32];
+        std::snprintf(text, sizeof(text), "key %X %s", key, down ? "down" : "up");
+        m_log.emplace_back(text);
+    }
 
 private:
-    std::string Mouse(const MOUSEINPUT& in)
-    {
-        switch (in.dwFlags)
-        {
-        case MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK:
-        {
-            // This is how Windows turns 0..65535 back into pixels.
-            const RECT v = VirtualScreen();
-            cursor = {v.left + MulDivDown(in.dx, v.right - v.left), v.top + MulDivDown(in.dy, v.bottom - v.top)};
-            return "move " + std::to_string(cursor.x) + "," + std::to_string(cursor.y);
-        }
-        case MOUSEEVENTF_LEFTDOWN: return "left down";
-        case MOUSEEVENTF_LEFTUP: return "left up";
-        case MOUSEEVENTF_RIGHTDOWN: return "right down";
-        case MOUSEEVENTF_RIGHTUP: return "right up";
-        case MOUSEEVENTF_MIDDLEDOWN: return "middle down";
-        case MOUSEEVENTF_MIDDLEUP: return "middle up";
-        case MOUSEEVENTF_XDOWN: return "x" + std::to_string(in.mouseData) + " down";
-        case MOUSEEVENTF_XUP: return "x" + std::to_string(in.mouseData) + " up";
-        case MOUSEEVENTF_WHEEL: return "wheel " + std::to_string(static_cast<int>(in.mouseData));
-        case MOUSEEVENTF_HWHEEL: return "hwheel " + std::to_string(static_cast<int>(in.mouseData));
-        default: return "unexpected mouse flags " + std::to_string(in.dwFlags);
-        }
-    }
-
-    static std::string Key(const KEYBDINPUT& in)
-    {
-        const bool scan = in.dwFlags & KEYEVENTF_SCANCODE;
-        char text[64];
-        std::snprintf(text, sizeof(text), "%s %02X%s %s", scan ? "scan" : "vk", scan ? in.wScan : in.wVk,
-                      in.dwFlags & KEYEVENTF_EXTENDEDKEY ? " ext" : "", in.dwFlags & KEYEVENTF_KEYUP ? "up" : "down");
-        return text;
-    }
-
-    static LONG MulDivDown(LONG absolute, LONG size)
-    {
-        return static_cast<LONG>(static_cast<long long>(absolute) * size / 65536);
-    }
-
     std::vector<std::string> m_log;
 };

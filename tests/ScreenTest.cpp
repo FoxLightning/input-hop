@@ -31,13 +31,13 @@ TEST(Screen, EdgePointIsSlightlyInside)
     const FakeDesktop desktop;
     const auto at = [&](Side side)
     {
-        const POINT p = EdgePoint(desktop, side, EdgeScale / 2);
+        const ScreenPoint p = EdgePoint(desktop, side, EdgeScale / 2);
         return std::pair{p.x, p.y};
     };
-    EXPECT_EQ(at(Side::Left), (std::pair{4L, 399L}));
-    EXPECT_EQ(at(Side::Right), (std::pair{995L, 399L}));
-    EXPECT_EQ(at(Side::Top), (std::pair{499L, 4L}));
-    EXPECT_EQ(at(Side::Bottom), (std::pair{499L, 795L}));
+    EXPECT_EQ(at(Side::Left), (std::pair{4, 399}));
+    EXPECT_EQ(at(Side::Right), (std::pair{995, 399}));
+    EXPECT_EQ(at(Side::Top), (std::pair{499, 4}));
+    EXPECT_EQ(at(Side::Bottom), (std::pair{499, 795}));
 }
 
 TEST(Screen, EdgePointIgnoresBadRatio)
