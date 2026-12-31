@@ -57,7 +57,7 @@ The PC with the mouse also refuses connections from public internet addresses.
 
 ## What to do
 
-- Press **New code** if someone may have seen the code, then type it on the second computer.
+- Press **Generate new code** if someone may have seen the code, then type it on the second computer.
 - Do not send the code by chat or email. Type it by hand.
 - Keep the network set to **Private** in Windows.
 - Install the same InputHop version on both computers.

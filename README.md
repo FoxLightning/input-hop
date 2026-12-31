@@ -11,8 +11,8 @@ One mouse. One keyboard. Your Windows PC, plus a second PC or a MacBook.
 For two Windows PCs. Is the second one a Mac? See [MacBook as the second computer](#macbook-as-the-second-computer).
 
 1. [Download `InputHop.exe`](https://github.com/Eamirus/input-hop/releases/latest/download/InputHop.exe) and run it on both PCs.
-2. PC with the mouse: press **Start**.
-3. Second PC: choose **This is the second computer**, type the code and address from the first PC, press **Start**.
+2. PC with the mouse: leave **Host** selected, press **Start**.
+3. Second PC: choose **Client**, type the code and the ID or IP from the first PC, press **Connect**.
 
 Now move the cursor past the right edge. Is the second PC on another side? Choose the side in **Settings** on the PC with the mouse.
 
@@ -24,7 +24,7 @@ Now move the cursor past the right edge. Is the second PC on another side? Choos
 
 The mouse and keyboard stay on the Windows PC. There is no ready-made Mac app to download yet: you build it with one script.
 
-1. Windows PC: run `InputHop.exe`, press **Start**.
+1. Windows PC: run `InputHop.exe`, leave **Host** selected, press **Start**.
 2. Mac: install the Xcode Command Line Tools with `xcode-select --install`. Then run this in Terminal:
 
 ```sh
@@ -33,7 +33,7 @@ cd input-hop
 mac/build.sh
 ```
 
-3. Move `mac/build/InputHop.app` to Applications and open it. Type the code and address from the Windows PC, press **Start**.
+3. Move `mac/build/InputHop.app` to Applications and open it. Type the code and the ID or IP from the Windows PC, press **Connect**.
 4. Allow InputHop in **System Settings > Privacy & Security > Accessibility**. If macOS asks about the local network, allow that too.
 
 | Windows keyboard | Mac |
@@ -69,7 +69,7 @@ InputHop stays in the menu bar and reconnects by itself. In **Settings** you can
 
 **"No connection"**:
 
-1. Check the address.
+1. Check the ID or IP. If one does not work, try the other.
 2. Turn off the VPN and leave the guest Wi-Fi.
 3. Set the network to **Private** on the PC with the mouse.
 4. On a Mac, allow InputHop in **System Settings > Privacy & Security > Local Network**.

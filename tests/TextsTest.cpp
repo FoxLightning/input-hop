@@ -25,7 +25,15 @@ TEST(TextsTest, SaysWhatIsMissing)
 {
     EXPECT_STREQ(MissingText(Missing::Nothing), L"");
     EXPECT_NE(std::wstring(MissingText(Missing::Code)).find(L"pairing code"), std::wstring::npos);
-    EXPECT_NE(std::wstring(MissingText(Missing::Address)).find(L"address"), std::wstring::npos);
+    EXPECT_NE(std::wstring(MissingText(Missing::Address)).find(L"ID or IP"), std::wstring::npos);
+}
+
+TEST(TextsTest, TheHostStartsAndTheClientConnects)
+{
+    EXPECT_STREQ(StartText(true, false), L"Start");
+    EXPECT_STREQ(StartText(true, true), L"Stop");
+    EXPECT_STREQ(StartText(false, false), L"Connect");
+    EXPECT_STREQ(StartText(false, true), L"Disconnect");
 }
 
 TEST(TextsTest, RoundsThePing)

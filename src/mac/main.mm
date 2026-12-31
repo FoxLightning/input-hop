@@ -157,7 +157,7 @@ NSString* StatusLine(Status status)
     _statusItem.button.image = image;
 
     _menuStatus = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
-    _menuToggle = [[NSMenuItem alloc] initWithTitle:@"Start" action:@selector(toggle) keyEquivalent:@""];
+    _menuToggle = [[NSMenuItem alloc] initWithTitle:FromWide(StartText(false, false)) action:@selector(toggle) keyEquivalent:@""];
     _menuToggle.target = self;
     NSMenuItem* open = [[NSMenuItem alloc] initWithTitle:@"Open InputHop" action:@selector(showWindow) keyEquivalent:@""];
     open.target = self;
@@ -198,7 +198,7 @@ NSString* StatusLine(Status status)
     _codeField.placeholderString = @"ABCD-EFGH-JKLM-NP";
     _addressField = [NSTextField textFieldWithString:FromWide(settings.address)];
     _addressField.placeholderString = @"192.168.1.10";
-    _startButton = [NSButton buttonWithTitle:@"Start" target:self action:@selector(toggle)];
+    _startButton = [NSButton buttonWithTitle:FromWide(StartText(false, false)) target:self action:@selector(toggle)];
     _startButton.keyEquivalent = @"\r";
     NSButton* settingsButton = [NSButton buttonWithTitle:@"Settings..." target:self action:@selector(showSettings)];
     _statusLabel = [NSTextField wrappingLabelWithString:@""];
@@ -207,9 +207,9 @@ NSString* StatusLine(Status status)
     _pingLabel.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     _pingLabel.textColor = NSColor.secondaryLabelColor;
 
-    NSTextField* hint =
-        [NSTextField wrappingLabelWithString:@"Ctrl+Alt+Home on the computer with the mouse switches it manually. "
-                                             @"Closing the window leaves InputHop in the menu bar."];
+    NSTextField* hint = [NSTextField
+        wrappingLabelWithString:@"The host is the computer with the mouse. Ctrl+Alt+Home there switches between the computers. "
+                                @"Closing the window leaves InputHop in the menu bar."];
     hint.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     hint.textColor = NSColor.secondaryLabelColor;
     hint.preferredMaxLayoutWidth = FieldWidth;
@@ -220,9 +220,9 @@ NSString* StatusLine(Status status)
     ]];
     _window = [self windowWithTitle:@"InputHop"
                               views:@[
-                                  [NSTextField labelWithString:@"Pairing code from the computer with the mouse:"],
+                                  [NSTextField labelWithString:@"Pairing code from the host:"],
                                   _codeField,
-                                  [NSTextField labelWithString:@"Address of the computer with the mouse:"],
+                                  [NSTextField labelWithString:@"Input host ID or IP:"],
                                   _addressField,
                                   [NSStackView stackViewWithViews:@[ _startButton, settingsButton ]],
                                   _statusLabel,
@@ -285,7 +285,7 @@ NSString* StatusLine(Status status)
 - (void)updateControls
 {
     for (NSControl* control in @[ _codeField, _addressField ]) control.enabled = !_running;
-    _startButton.title = _running ? @"Stop" : @"Start";
+    _startButton.title = FromWide(StartText(false, _running));
     _menuToggle.title = _startButton.title;
     _statusItem.button.appearsDisabled = !_running;
 }

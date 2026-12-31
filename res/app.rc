@@ -8,7 +8,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "InputHop settings"
 FONT 9, "Segoe UI"
 BEGIN
-    LTEXT "Second computer position:", -1, 10, 12, 100, 9
+    LTEXT "Client position:", -1, 10, 12, 100, 9
     COMBOBOX IDC_SIDE, 114, 10, 86, 80, CBS_DROPDOWNLIST | WS_TABSTOP
     LTEXT "Cursor speed, %:", -1, 10, 31, 100, 9
     EDITTEXT IDC_SPEED, 114, 29, 32, 13, ES_NUMBER
