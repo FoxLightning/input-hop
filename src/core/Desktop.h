@@ -35,7 +35,8 @@ public:
     virtual void ReadCursor(ScreenPoint& p) const = 0;
     [[nodiscard]] virtual uint64_t NowMs() const = 0;
 
-    // dx and dy: how far the mouse moved, also when the edge of the screen has stopped the cursor. Games need it on a Mac.
+    // dx and dy: how far the mouse moved, also when the edge of the screen has stopped the cursor.
+    // Games need it on a Mac and on Linux.
     virtual void MoveCursor(ScreenPoint p, int32_t dx, int32_t dy) = 0;
     virtual void PressButton(uint8_t index, bool down) = 0;
     // 120 is one notch.

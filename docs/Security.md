@@ -27,7 +27,7 @@ sequenceDiagram
     H->>G: encrypted mouse and keyboard input
 ```
 
-1. **Code.** The PC with the mouse makes it from the Windows secure random generator: 14 characters out of 32 possible, or 70 bits. Similar-looking characters (`I`, `O`, `0`, `1`) are not used.
+1. **Code.** The computer with the mouse makes it from the secure random generator of the system: 14 characters out of 32 possible, or 70 bits. Similar-looking characters (`I`, `O`, `0`, `1`) are not used.
 2. **Master key.** The code goes through Argon2id with 64 MB of memory and 3 passes. You wait a fraction of a second once. An attacker pays that price, in time and memory, for every guess.
 3. **Greeting.** Each side sends its [protocol version](ADR/001_ProtocolVersion.md) and 16 random bytes. This is the only part that is not encrypted.
 4. **Connection keys.** Keyed BLAKE2b mixes the master key with the random bytes of both sides. Every connection gets new keys, one for each direction.
@@ -50,7 +50,8 @@ The PC with the mouse also refuses connections from public internet addresses.
 
 ## What is not protected
 
-- **The saved code is not encrypted.** On Windows it is in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences. Any program running as you can read it.
+- **The saved code is not encrypted.** On Windows it is in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences, on Linux in `~/.config/InputHop/settings.ini`. Any program running as you can read it. On Linux the same file keeps the token that lets InputHop control this computer without asking again. Delete the line `restoreToken` there, and it will ask.
+- **A locked host on Linux.** KDE lets the cursor cross from the lock screen, so whoever sits there can use the second computer. The host itself stays locked. Lock both.
 - **An infected computer.** If either computer has malware, InputHop does not help.
 - **The past, if the code leaks.** There is no forward secrecy: the code opens old recorded traffic too.
 - **The exe is not signed.** Download it only from the project page.

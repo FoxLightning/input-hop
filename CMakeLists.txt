@@ -74,6 +74,28 @@ else()
         target_compile_options(InputHopCore PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
         target_link_libraries(InputHopCore PUBLIC "-framework AppKit" "-framework ApplicationServices"
             "-framework Carbon" "-framework IOKit")
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(LIBEI REQUIRED IMPORTED_TARGET libei-1.0)
+        target_sources(InputHopCore PRIVATE
+            src/linux/Barriers.cpp src/linux/CapturedInput.cpp src/linux/LinuxDesktop.cpp src/linux/LinuxKeys.cpp)
+        target_include_directories(InputHopCore PUBLIC src/linux)
+        target_link_libraries(InputHopCore PUBLIC PkgConfig::LIBEI)
+
+        find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Widgets)
+        add_executable(InputHop
+            src/linux/LinuxCapture.cpp src/linux/main.cpp src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
+        set_target_properties(InputHop PROPERTIES AUTOMOC ON)
+        target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Widgets)
+        qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.eamirus.inputhop.png)
+        include(GNUInstallDirs)
+        # With the whole path: the portals do not accept the file if they cannot find the program.
+        configure_file(linux/io.github.eamirus.inputhop.desktop.in io.github.eamirus.inputhop.desktop @ONLY)
+        install(TARGETS InputHop)
+        install(FILES "${PROJECT_BINARY_DIR}/io.github.eamirus.inputhop.desktop"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+        install(FILES linux/io.github.eamirus.inputhop.png
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
     endif()
 endif()
 

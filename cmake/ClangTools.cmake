@@ -18,6 +18,7 @@ find_program(CLANG_TIDY clang-tidy HINTS "${llvmBin}" NO_DEFAULT_PATH REQUIRED)
 # The code for the Mac and Linux does not compile here.
 file(GLOB tidySources CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/src/core/*.cpp" "${PROJECT_SOURCE_DIR}/src/win/*.cpp" "${PROJECT_SOURCE_DIR}/tests/*.cpp")
+list(FILTER tidySources EXCLUDE REGEX "/tests/Linux[^/]*$")
 file(GLOB tidyHeaders CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/*/*.h" "${PROJECT_SOURCE_DIR}/tests/*.h")
 set(tidyStamps)
 foreach(source IN LISTS tidySources)

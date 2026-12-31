@@ -14,6 +14,11 @@ if(WIN32)
     target_sources(InputHopTests PRIVATE WindowsDesktopTest.cpp WindowsKeysTest.cpp)
 elseif(APPLE)
     target_sources(InputHopTests PRIVATE MacDesktopTest.mm)
+else()
+    target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxInputTest.cpp LinuxKeysTest.cpp)
+    # The desktop's end of the connection: the tests play the desktop themselves.
+    pkg_check_modules(LIBEIS REQUIRED IMPORTED_TARGET libeis-1.0)
+    target_link_libraries(InputHopTests PRIVATE PkgConfig::LIBEIS)
 endif()
 target_link_libraries(InputHopTests PRIVATE InputHopCore GTest::gmock_main)
 
