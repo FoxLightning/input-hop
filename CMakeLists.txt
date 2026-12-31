@@ -29,7 +29,7 @@ endif()
 # Everything except the window, so that the tests can link it.
 add_library(InputHopCore STATIC
     src/Bridge.cpp src/Crypto.cpp src/Desktop.cpp src/GuestInput.cpp src/HostInput.cpp src/Hotspot.cpp src/Link.cpp
-    src/Net.cpp src/Proxy.cpp src/ProxyRequest.cpp src/SystemProxy.cpp)
+    src/Net.cpp src/SystemProxy.cpp)
 target_include_directories(InputHopCore PUBLIC src)
 target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     _WIN32_WINNT=0x0A00 WINVER=0x0A00)

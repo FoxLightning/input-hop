@@ -3,72 +3,83 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
-#include <winrt/Windows.Devices.Enumeration.h>
-#include <winrt/Windows.Devices.WiFiDirect.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Security.Credentials.h>
-#include <atomic>
+#include <winrt/Windows.Foundation.Metadata.h>
+#include <winrt/Windows.Networking.Connectivity.h>
+#include <winrt/Windows.Networking.NetworkOperators.h>
 #include <chrono>
 #include <memory>
 #include <vector>
 
-using namespace winrt::Windows::Devices::WiFiDirect;
+using namespace winrt::Windows::Networking::Connectivity;
+using namespace winrt::Windows::Networking::NetworkOperators;
 
 namespace
 {
 constexpr wchar_t NetworkName[] = L"InputHop";
 constexpr std::chrono::seconds CheckInterval{10};
 
-// The connection lasts as long as the WiFiDirectDevice object lives.
-struct Clients
+winrt::guid AdapterId(const ConnectionProfile& profile)
 {
-    std::mutex mutex;
-    std::vector<WiFiDirectDevice> devices;
-};
-
-winrt::fire_and_forget Accept(WiFiDirectConnectionRequest request, std::shared_ptr<Clients> clients)
-{
-    try
-    {
-        const WiFiDirectDevice device = co_await WiFiDirectDevice::FromIdAsync(request.DeviceInformation().Id());
-        if (!device) co_return;
-        std::scoped_lock lock(clients->mutex);
-        std::erase_if(clients->devices,
-                      [](const WiFiDirectDevice& d) { return d.ConnectionStatus() == WiFiDirectConnectionStatus::Disconnected; });
-        clients->devices.push_back(device);
-    }
-    catch (const winrt::hresult_error&)
-    {
-        // The second computer changed its mind or disconnected: it will try again by itself.
-    }
+    const NetworkAdapter adapter = profile.NetworkAdapter();
+    return adapter ? adapter.NetworkAdapterId() : winrt::guid{};
 }
 
+// The connection to share. Without internet any profile will do: the network between the two computers works anyway.
+ConnectionProfile FindProfile()
+{
+    if (const auto internet = NetworkInformation::GetInternetConnectionProfile()) return internet;
+    ConnectionProfile found{nullptr};
+    for (const auto& profile : NetworkInformation::GetConnectionProfiles())
+    {
+        if (profile.GetNetworkConnectivityLevel() != NetworkConnectivityLevel::None) return profile;
+        if (!found) found = profile;
+    }
+    return found;
+}
+
+// The hotspot belongs to Windows and stays on if InputHop crashes. This mark tells our hotspot from the user's own one.
+// The key is volatile: it disappears when the computer restarts, and so does the hotspot.
+namespace Mark
+{
+constexpr wchar_t Key[] = L"Software\\InputHop\\HotspotStarted";
+
+void Set()
+{
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, Key, 0, nullptr, REG_OPTION_VOLATILE, KEY_WRITE, nullptr, &key, nullptr)
+        == ERROR_SUCCESS)
+        RegCloseKey(key);
+}
+
+bool Exists()
+{
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, Key, 0, KEY_READ, &key) != ERROR_SUCCESS) return false;
+    RegCloseKey(key);
+    return true;
+}
+
+void Clear() { RegDeleteKeyW(HKEY_CURRENT_USER, Key); }
+}
+
+// The Windows Mobile hotspot.
 class AccessPoint
 {
 public:
-    explicit AccessPoint(const std::wstring& password)
+    explicit AccessPoint(const ConnectionProfile& profile)
+        : m_sharedAdapter(AdapterId(profile)), m_manager(NetworkOperatorTetheringManager::CreateFromConnectionProfile(profile))
     {
-        m_listener.ConnectionRequested([clients = m_clients](const auto&, const auto& args)
-                                       { Accept(args.GetConnectionRequest(), clients); });
-        m_publisher.StatusChanged([error = m_error](const auto&, const auto& args) { *error = args.Error(); });
-
-        const auto advertisement = m_publisher.Advertisement();
-        advertisement.IsAutonomousGroupOwnerEnabled(true);
-        const auto legacy = advertisement.LegacySettings(); // Appears as a normal Wi-Fi network with a password.
-        legacy.IsEnabled(true);
-        legacy.Ssid(NetworkName);
-        const winrt::Windows::Security::Credentials::PasswordCredential credential;
-        credential.Password(password);
-        legacy.Passphrase(credential);
-        m_publisher.Start();
     }
 
     ~AccessPoint()
     {
+        if (!m_ours) return;
         try
         {
-            m_publisher.Stop();
+            if (!Off()) m_manager.StopTetheringAsync().get();
+            if (Off()) Mark::Clear();
         }
         catch (const winrt::hresult_error&)
         {
@@ -78,19 +89,73 @@ public:
     AccessPoint(const AccessPoint&) = delete;
     AccessPoint& operator=(const AccessPoint&) = delete;
 
-    [[nodiscard]] bool Starting() const { return m_publisher.Status() == WiFiDirectAdvertisementPublisherStatus::Created; }
-    [[nodiscard]] bool Started() const { return m_publisher.Status() == WiFiDirectAdvertisementPublisherStatus::Started; }
-    [[nodiscard]] WiFiDirectError Error() const { return *m_error; }
+    TetheringOperationStatus Start(const std::wstring& password)
+    {
+        if (m_manager.TetheringOperationalState() == TetheringOperationalState::On)
+        {
+            // Turned on by the user, maybe for a phone: not ours to stop.
+            if (!Mark::Exists()) return TetheringOperationStatus::AlreadyOn;
+            m_manager.StopTetheringAsync().get();
+        }
+        // Before the start: it may fail halfway or be cut off.
+        Mark::Set();
+        m_ours = true;
+
+        if (winrt::Windows::Foundation::Metadata::ApiInformation::IsTypePresent(
+                winrt::name_of<NetworkOperatorTetheringSessionAccessPointConfiguration>()))
+        {
+            m_name = NetworkName;
+            m_password = password;
+            const NetworkOperatorTetheringSessionAccessPointConfiguration config;
+            config.Ssid(m_name);
+            config.Passphrase(m_password);
+            return m_manager.StartTetheringAsync(config).get().Status();
+        }
+
+        // Before Windows 11 24H2 a name and password cannot be set for one run only. The user's saved ones are used as they are.
+        const auto config = m_manager.GetCurrentAccessPointConfiguration();
+        m_name = config.Ssid();
+        m_password = config.Passphrase();
+        return m_manager.StartTetheringAsync().get().Status();
+    }
+
+    [[nodiscard]] const std::wstring& Name() const { return m_name; }
+    [[nodiscard]] const std::wstring& Password() const { return m_password; }
+    [[nodiscard]] bool Off() const { return m_manager.TetheringOperationalState() == TetheringOperationalState::Off; }
+
+    // The hotspot keeps sharing the connection it started with, even if the internet now comes through another one.
+    [[nodiscard]] bool InternetMoved() const
+    {
+        const auto internet = NetworkInformation::GetInternetConnectionProfile();
+        if (!internet || AdapterId(internet) == m_sharedAdapter) return false;
+        for (const auto& profile : NetworkInformation::GetConnectionProfiles())
+        {
+            if (profile.GetNetworkConnectivityLevel() == NetworkConnectivityLevel::InternetAccess
+                && AdapterId(profile) == m_sharedAdapter)
+                return false;
+        }
+        return true;
+    }
 
 private:
-    std::shared_ptr<Clients> m_clients = std::make_shared<Clients>();
-    std::shared_ptr<std::atomic<WiFiDirectError>> m_error =
-        std::make_shared<std::atomic<WiFiDirectError>>(WiFiDirectError::Success);
-    WiFiDirectConnectionListener m_listener;
-    WiFiDirectAdvertisementPublisher m_publisher;
+    winrt::guid m_sharedAdapter;
+    NetworkOperatorTetheringManager m_manager;
+    std::wstring m_name, m_password;
+    bool m_ours = false;
 };
 
-// The access point adapter is a Wi-Fi adapter that is up and has no gateway.
+const wchar_t* ErrorText(TetheringOperationStatus status)
+{
+    switch (status)
+    {
+    case TetheringOperationStatus::WiFiDeviceOff: return L"Wi-Fi is off, or this computer has no Wi-Fi adapter.";
+    case TetheringOperationStatus::AlreadyOn:
+        return L"Mobile hotspot is already on in Windows Settings. Turn it off there, InputHop will start its own.";
+    default: return L"Windows did not allow the hotspot to start. Trying again...";
+    }
+}
+
+// The hotspot adapter is a Wi-Fi adapter that is up and has no gateway.
 std::wstring FindAddress()
 {
     ULONG size = 64 * 1024;
@@ -113,7 +178,7 @@ std::wstring FindAddress()
 }
 }
 
-Hotspot::~Hotspot()
+void Hotspot::Stop()
 {
     if (!m_thread.joinable()) return;
     {
@@ -132,12 +197,6 @@ void Hotspot::Set(const std::wstring& password)
     }
     m_signal.notify_all();
     if (!password.empty() && !m_thread.joinable()) m_thread = std::thread([this] { ThreadMain(); });
-}
-
-bool Hotspot::IsOwnAddress(in_addr address)
-{
-    wchar_t text[INET_ADDRSTRLEN]{};
-    return InetNtopW(AF_INET, &address, text, INET_ADDRSTRLEN) && FindAddress() == text;
 }
 
 std::wstring Hotspot::Text()
@@ -170,8 +229,9 @@ void Hotspot::ThreadMain()
         lock.unlock();
         try
         {
-            // The access point may have turned off by itself, for example after sleep.
-            if (wanted != password || (accessPoint && !accessPoint->Starting() && !accessPoint->Started())) accessPoint.reset();
+            // Windows turns the hotspot off by itself after sleep, or after 5 minutes without the second computer.
+            // It comes back until the user unticks it here, even if it was turned off in Windows Settings.
+            if (accessPoint && (wanted != password || accessPoint->Off() || accessPoint->InternetMoved())) accessPoint.reset();
             password = wanted;
 
             if (wanted.empty())
@@ -181,26 +241,38 @@ void Hotspot::ThreadMain()
             else if (!accessPoint)
             {
                 SetText(L"Turning on Wi-Fi...");
-                accessPoint = std::make_unique<AccessPoint>(wanted);
-                for (int i = 0; accessPoint->Starting() && i < 40; ++i) Sleep(100);
-                if (accessPoint->Started()) nextCheck = std::chrono::seconds(1);
-                else if (accessPoint->Error() == WiFiDirectError::RadioNotAvailable)
-                    SetText(L"Wi-Fi is off, or this computer has no Wi-Fi adapter.");
-                else SetText(L"Windows did not allow the access point to start. Trying again...");
+                if (const auto profile = FindProfile())
+                {
+                    accessPoint = std::make_unique<AccessPoint>(profile);
+                    const auto status = accessPoint->Start(wanted);
+                    if (status == TetheringOperationStatus::Success)
+                    {
+                        nextCheck = std::chrono::seconds(0);
+                    }
+                    else
+                    {
+                        accessPoint.reset();
+                        SetText(ErrorText(status));
+                    }
+                }
+                else
+                {
+                    SetText(L"Windows has no network connection to create a hotspot from.");
+                }
             }
-            else if (accessPoint->Started())
+            else
             {
                 // The address does not appear immediately after the start.
                 const std::wstring address = FindAddress();
                 if (address.empty()) nextCheck = std::chrono::seconds(1);
-                SetText(std::wstring(L"Network: ") + NetworkName + L"   Password: " + wanted
+                SetText(std::wstring(L"Network: ") + accessPoint->Name() + L"   Password: " + accessPoint->Password()
                         + L"\r\nThis computer's address on it: " + (address.empty() ? L"..." : address));
             }
         }
         catch (const winrt::hresult_error& e)
         {
             accessPoint.reset();
-            SetText(L"Access point did not start: " + std::wstring(e.message()));
+            SetText(L"Hotspot did not start: " + std::wstring(e.message()));
         }
         lock.lock();
         if (wanted.empty()) m_signal.wait(lock, changed);

@@ -21,8 +21,13 @@ set(tidyStamps)
 foreach(source IN LISTS tidySources)
     cmake_path(GET source FILENAME name)
     set(stamp "${PROJECT_BINARY_DIR}/tidy/${name}.stamp")
+    set(extraChecks)
+    if(name STREQUAL "Hotspot.cpp")
+        # False alarms inside the C++/WinRT headers: the analyzer does not see that they throw instead of returning null.
+        set(extraChecks --checks=-clang-analyzer-core.CallAndMessage)
+    endif()
     add_custom_command(OUTPUT "${stamp}"
-        COMMAND "${CLANG_TIDY}" -p "${PROJECT_BINARY_DIR}" --quiet "${source}"
+        COMMAND "${CLANG_TIDY}" -p "${PROJECT_BINARY_DIR}" --quiet ${extraChecks} "${source}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         DEPENDS "${source}" ${tidyHeaders} "${PROJECT_SOURCE_DIR}/.clang-tidy"
         COMMENT "clang-tidy ${name}" VERBATIM)

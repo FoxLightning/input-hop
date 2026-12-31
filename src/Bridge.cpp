@@ -6,10 +6,7 @@
 #include "Desktop.h"
 #include "GuestInput.h"
 #include "HostInput.h"
-#include "Hotspot.h"
 #include "Net.h"
-#include "Proxy.h"
-#include "SystemProxy.h"
 
 void Bridge::Start(const Settings& settings, const Key256& master)
 {
@@ -50,8 +47,6 @@ void Bridge::HostLoop()
         return;
     }
 
-    Proxy proxy;
-
     m_onStatus(Status::Waiting);
     while (!m_stop)
     {
@@ -66,11 +61,6 @@ void Bridge::HostLoop()
             continue;
         }
 
-        sockaddr_in local{};
-        int localSize = sizeof(local);
-        const bool viaHotspot =
-            getsockname(s, reinterpret_cast<sockaddr*>(&local), &localSize) == 0 && Hotspot::IsOwnAddress(local.sin_addr);
-
         bool hookOk = true;
         const LinkResult result = m_link.Run(
             s, m_master, true,
@@ -78,14 +68,7 @@ void Bridge::HostLoop()
             {
                 hookOk = HostInput::Start(m_link, m_settings.side);
                 m_onStatus(hookOk ? Status::Connected : Status::HookFailed);
-                if (!hookOk || m_stop) return m_link.Interrupt();
-                if (viaHotspot && proxy.Start(local.sin_addr))
-                {
-                    Msg offer;
-                    offer.type = MsgType::Proxy;
-                    offer.x = Proxy::Port;
-                    m_link.Post(offer);
-                }
+                if (!hookOk || m_stop) m_link.Interrupt();
             },
             [&](const Msg& msg)
             {
@@ -125,10 +108,6 @@ void Bridge::GuestLoop()
             continue;
         }
 
-        sockaddr_in host{};
-        int hostSize = sizeof(host);
-        const bool hostKnown = getpeername(s, reinterpret_cast<sockaddr*>(&host), &hostSize) == 0;
-
         WindowsDesktop desktop;
         GuestInput input(desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_settings.speedPercent);
         const LinkResult result = m_link.Run(
@@ -138,15 +117,8 @@ void Bridge::GuestLoop()
                 m_onStatus(Status::Connected);
                 if (m_stop) m_link.Interrupt();
             },
-            [&](const Msg& msg)
-            {
-                if (msg.type != MsgType::Proxy) return input.Handle(msg);
-                wchar_t ip[INET_ADDRSTRLEN]{};
-                if (hostKnown && msg.x > 0 && msg.x <= 0xFFFF && InetNtopW(AF_INET, &host.sin_addr, ip, INET_ADDRSTRLEN))
-                    SystemProxy::Set(std::wstring(ip) + L":" + std::to_wstring(msg.x));
-            });
+            [&](const Msg& msg) { input.Handle(msg); });
         input.ReleaseAll();
-        SystemProxy::Restore();
         if (m_stop) break;
         m_onStatus(result == LinkResult::WrongVersion   ? Status::WrongVersion
                    : result == LinkResult::WrongCode    ? Status::WrongCode

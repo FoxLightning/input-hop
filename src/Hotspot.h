@@ -1,26 +1,24 @@
 #pragma once
-#include <winsock2.h>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
 
-// Own Wi-Fi access point for the second computer, through Wi-Fi Direct.
-// This is not the Windows Mobile hotspot: this computer's connection is not affected, and Proxy provides the internet separately.
+// Own Wi-Fi network for the second computer: the Windows Mobile hotspot.
+// Windows gives out the addresses and shares this computer's internet, if there is any.
 class Hotspot
 {
 public:
     // onChange is called from the worker thread when Text() changes.
     explicit Hotspot(std::function<void()> onChange) : m_onChange(std::move(onChange)) {}
-    ~Hotspot();
+    ~Hotspot() { Stop(); }
 
-    // An empty password turns the access point off.
+    // An empty password turns the hotspot off. Before Windows 11 24H2 the network has the name and password from Windows Settings.
     void Set(const std::wstring& password);
+    // Waits until the hotspot is off. It cannot be turned on again after that.
+    void Stop();
     std::wstring Text();
-
-    // Is this our computer's address on the access point network?
-    static bool IsOwnAddress(in_addr address);
 
 private:
     void ThreadMain();

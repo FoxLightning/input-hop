@@ -462,8 +462,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         else DestroyWindow(hwnd);
         return 0;
     case WM_ENDSESSION:
-        // When Windows shuts down, the window is not destroyed, but the proxy and the held keys must be restored.
-        if (wParam) g_bridge->Stop();
+        // When Windows shuts down, the window is not destroyed, but the held keys and the hotspot must be released.
+        if (wParam)
+        {
+            g_bridge->Stop();
+            g_hotspot->Stop();
+        }
         return 0;
     case WM_DESTROY:
         g_bridge->Stop();
@@ -489,7 +493,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     const INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&icc);
 
-    // If the previous run was cut off, the proxy may still be on.
     SystemProxy::Restore();
     ImportOldName();
 
@@ -535,6 +538,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
         DispatchMessageW(&msg);
     }
 
+    hotspot.Stop(); // Before the next InputHop can start.
     WSACleanup();
     CloseHandle(single);
     return 0;

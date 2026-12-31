@@ -1,11 +1,8 @@
 #pragma once
-#include <string>
 
-// Windows proxy setting for the current user, on the second computer.
+// InputHop 1.0.0 gave the second computer internet through a proxy and saved the user's own proxy settings in the registry.
 namespace SystemProxy
 {
-// Turns on a proxy such as 192.168.137.1:45872. The previous settings are kept in the registry.
-void Set(const std::wstring& server);
-// Restores what was saved. Does nothing if Set was never called, including in the previous run of the program.
+// If 1.0.0 was cut off and its proxy is still on, puts the user's settings back. Otherwise does nothing.
 void Restore();
 }

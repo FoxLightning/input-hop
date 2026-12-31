@@ -57,7 +57,7 @@ InputHop stays in the menu bar and reconnects by itself. It can also start at lo
 - On Windows, one small exe. No installer, no account.
 - An encrypted connection.
 - Live ping in the window.
-- Its own Wi-Fi network, with internet for a second Windows PC.
+- Its own Wi-Fi network that shares the internet with the second computer.
 
 ## More
 
@@ -86,14 +86,14 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <summary><b>Connect without a router</b></summary>
 
 1. PC with the mouse: tick **Create a Wi-Fi network for the second computer**, press **Start**.
-2. Second PC: join the `InputHop` network. The password is in the window.
+2. Second PC: join the network shown in the window. The password is there too.
 3. Second PC: enter the address shown under the password.
 
-A second Windows PC gets internet through a proxy that turns on and off by itself. Browsers and most apps work. Games, voice calls and VPNs do not: they need UDP.
+This is the Mobile hotspot built into Windows. If the PC with the mouse has internet, the second computer gets it too. Without internet, the mouse and keyboard still work.
 
-**On a Mac**, the mouse and keyboard should work this way too, but nobody has tested it. The Mac does not get internet from the Windows PC.
-
-**Internet gone after a crash?** Start InputHop on the second PC again. It restores the old proxy setting.
+- **"Mobile hotspot is already on"**: turn it off in Windows Settings. InputHop then starts its own.
+- The network is called `InputHop`. Before Windows 11 24H2, it has the hotspot name and password from Windows Settings. InputHop never changes those settings.
+- **On a Mac** this should work too, but nobody has tested it.
 
 </details>
 
@@ -131,7 +131,8 @@ Windows: C++20, plain Win32. Mac: Swift. No third-party libraries in the apps; t
 - `HostInput`: catches the mouse and keyboard on the first PC.
 - `GuestInput`: replays them on the second PC. `Desktop`: what it needs from Windows, so that tests can replace it.
 - `Link`: connection over TCP 45871, AES-256-GCM.
-- `Hotspot`, `Proxy`, `SystemProxy`: own Wi-Fi network and shared internet.
+- `Hotspot`: own Wi-Fi network with shared internet, through the Windows Mobile hotspot.
+- `SystemProxy`: only cleans up after InputHop 1.0.0, which shared the internet through a proxy.
 - `Bridge`: connects and reconnects. `main.cpp`: window and tray.
 - `tests/`: everything that works without a real mouse, keyboard and Wi-Fi.
 - `mac/`: the app for a Mac as the second computer. It speaks the same protocol, so change `Link` and `Crypto` in both places.
@@ -141,7 +142,7 @@ Windows: C++20, plain Win32. Mac: Swift. No third-party libraries in the apps; t
 
 ## Build
 
-**Windows.** Install Visual Studio 2022 or newer with C++ and the Windows SDK. Then run:
+**Windows.** Install Visual Studio 2022 or newer with C++ and the Windows SDK 10.0.26100 or newer. Then run:
 
 ```
 cmake -S . -B build -A x64
