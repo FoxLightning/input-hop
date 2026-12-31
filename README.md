@@ -50,7 +50,7 @@ InputHop stays in the menu bar and reconnects by itself. It can also start at lo
 
 - The computer with the mouse: Windows 10 or 11.
 - The second computer: Windows 10 or 11, or macOS 13 or newer.
-- The same network. **No router?** Turn on **Mobile hotspot** in Windows Settings on the PC with the mouse, join it from the second computer and use the address `192.168.137.1`.
+- The same network. **No router?** Connect both to a phone's hotspot. This usually works too.
 
 ## You get
 
