@@ -1,22 +1,12 @@
 #pragma once
 #include <atomic>
 #include <functional>
-#include <string>
 #include <thread>
 
 #include "Desktop.h"
 #include "HostInput.h"
 #include "Link.h"
-
-struct Settings
-{
-    bool isHost = true;
-    Side side = Side::Right;
-    std::wstring code;
-    std::wstring address;
-    int speedPercent = 100;
-    bool swapCtrlAndWin = false; // On the second computer. A change works after the next Start.
-};
+#include "Settings.h"
 
 enum class Status {
     Stopped,
@@ -46,8 +36,8 @@ public:
 
     void Start(const Settings& settings, const Key256& master);
     void Stop();
-    // Works at any moment, also while connected.
-    void Update(Side side, int speedPercent);
+    // Takes over the side, the speed, and Ctrl and Win, also while connected. The rest needs a new Start.
+    void Update(const Settings& settings);
     bool Running() const { return m_thread.joinable(); }
     PingStats TakePing() { return m_link.TakePing(); }
 
@@ -64,6 +54,7 @@ private:
     Settings m_settings;
     std::atomic<Side> m_side{Side::Right};
     std::atomic<int> m_speedPercent{100};
+    std::atomic<bool> m_swapCtrlAndWin{false};
     Key256 m_master{};
     Link m_link;
     std::atomic<bool> m_stop{false};

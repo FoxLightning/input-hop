@@ -27,7 +27,7 @@ void Bridge::Start(const Settings& settings, const Key256& master)
 {
     Stop();
     m_settings = settings;
-    Update(settings.side, settings.speedPercent);
+    Update(settings);
     m_master = master;
     m_stop = false;
     m_thread = std::thread(
@@ -47,10 +47,11 @@ void Bridge::Stop()
     m_onStatus(Status::Stopped);
 }
 
-void Bridge::Update(Side side, int speedPercent)
+void Bridge::Update(const Settings& settings)
 {
-    m_side = side;
-    m_speedPercent = speedPercent;
+    m_side = settings.side;
+    m_speedPercent = settings.speedPercent;
+    m_swapCtrlAndWin = settings.swapCtrlAndWin;
 }
 
 void Bridge::Pause(int ms) const
@@ -117,7 +118,7 @@ void Bridge::GuestLoop()
             continue;
         }
 
-        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent, m_settings.swapCtrlAndWin);
+        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent, m_swapCtrlAndWin);
         const LinkResult result = m_link.Run(
             s, m_master, false,
             [&]

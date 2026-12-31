@@ -1,0 +1,118 @@
+#include "Settings.h"
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+#include <utility>
+
+namespace
+{
+using testing::ElementsAre;
+using testing::Pair;
+
+class FakeStore final : public SettingsStore
+{
+public:
+    std::map<std::wstring, std::wstring> texts;
+
+    [[nodiscard]] std::wstring Read(const wchar_t* name) const override
+    {
+        const auto found = texts.find(name);
+        return found == texts.end() ? L"" : found->second;
+    }
+    void Write(const wchar_t* name, const std::wstring& text) override { texts[name] = text; }
+};
+
+constexpr const wchar_t* GoodCode = L"ABCD-EFGH-JKLM-NP";
+
+TEST(SettingsTest, NothingIsStoredOnTheFirstStart)
+{
+    const FakeStore store;
+    const Settings s = LoadSettings(store);
+    EXPECT_TRUE(s.isHost);
+    EXPECT_EQ(s.side, Side::Right);
+    EXPECT_EQ(s.code, L"");
+    EXPECT_EQ(s.address, L"");
+    EXPECT_EQ(s.speedPercent, 100);
+    EXPECT_FALSE(s.swapCtrlAndWin);
+}
+
+TEST(SettingsTest, LoadsWhatWasSaved)
+{
+    FakeStore store;
+    Settings saved;
+    saved.isHost = false;
+    saved.side = Side::Bottom;
+    saved.code = GoodCode;
+    saved.address = L"192.168.1.10";
+    saved.speedPercent = 150;
+    saved.swapCtrlAndWin = true;
+    SaveSettings(store, saved);
+
+    const Settings s = LoadSettings(store);
+    EXPECT_FALSE(s.isHost);
+    EXPECT_EQ(s.side, Side::Bottom);
+    EXPECT_EQ(s.code, GoodCode);
+    EXPECT_EQ(s.address, L"192.168.1.10");
+    EXPECT_EQ(s.speedPercent, 150);
+    EXPECT_TRUE(s.swapCtrlAndWin);
+}
+
+// The names and values of InputHop 3.0.0. If this test fails, people lose their settings.
+TEST(SettingsTest, KeepsTheNames)
+{
+    FakeStore store;
+    Settings s;
+    s.isHost = false;
+    s.side = Side::Top;
+    s.code = GoodCode;
+    s.address = L"desk";
+    s.swapCtrlAndWin = true;
+    SaveSettings(store, s);
+    EXPECT_THAT(store.texts, ElementsAre(Pair(L"address", L"desk"), Pair(L"code", GoodCode), Pair(L"ctrlAsCommand", L"1"),
+                                         Pair(L"role", L"guest"), Pair(L"side", L"2"), Pair(L"speed", L"100")));
+}
+
+TEST(SettingsTest, RepairsImpossibleValues)
+{
+    FakeStore store;
+    store.texts = {{L"role", L"?"}, {L"side", L"4"}, {L"speed", L"9999"}, {L"ctrlAsCommand", L"?"}};
+    Settings s = LoadSettings(store);
+    EXPECT_TRUE(s.isHost);
+    EXPECT_EQ(s.side, Side::Bottom);
+    EXPECT_EQ(s.speedPercent, 500);
+    EXPECT_FALSE(s.swapCtrlAndWin);
+
+    store.texts = {{L"side", L"-1"}, {L"speed", L"fast"}};
+    s = LoadSettings(store);
+    EXPECT_EQ(s.side, Side::Right);
+    EXPECT_EQ(s.speedPercent, 100);
+}
+
+TEST(SettingsTest, ParsesTheSpeed)
+{
+    const std::pair<const wchar_t*, int> cases[] = {
+        {L"150", 150}, {L" 150 %", 150}, {L"9", 10},   {L"0", 10}, {L"-20", 10}, {L"501", 500}, {L"99999999999999999999", 500},
+        {L"", 70},     {L"  ", 70},      {L"fast", 70}};
+    for (const auto& [text, expected] : cases) EXPECT_EQ(ParseSpeed(text, 70), expected) << testing::PrintToString(text);
+}
+
+TEST(SettingsTest, SaysWhatIsMissing)
+{
+    Settings s;
+    s.isHost = false;
+    EXPECT_EQ(FindMissing(s), Missing::Code);
+    s.address = L"desk";
+    EXPECT_EQ(FindMissing(s), Missing::Code);
+    s.code = L"ABCD-EFGH"; // InputHop 1.0.0
+    EXPECT_EQ(FindMissing(s), Missing::Code);
+    s.code = L"abcd efgh jklm np";
+    EXPECT_EQ(FindMissing(s), Missing::Nothing);
+    s.address.clear();
+    EXPECT_EQ(FindMissing(s), Missing::Address);
+    s.isHost = true;
+    EXPECT_EQ(FindMissing(s), Missing::Nothing) << "the computer with the mouse needs no address";
+}
+}

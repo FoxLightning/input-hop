@@ -6,12 +6,12 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <algorithm>
 #include <iterator>
 #include <string>
 #include <vector>
 
 #include "Bridge.h"
+#include "Texts.h"
 #include "WindowsCapture.h"
 #include "WindowsDesktop.h"
 #include "resource.h"
@@ -77,7 +77,6 @@ HFONT g_font;
 NOTIFYICONDATAW g_tray{};
 UINT g_taskbarCreated;
 Bridge* g_bridge;
-bool g_pingAnswered;
 
 HWND Ctl(int id) { return GetDlgItem(g_window, id); }
 
@@ -104,36 +103,21 @@ std::wstring SettingsPath()
     return path;
 }
 
-Settings LoadSettings()
+class IniStore final : public SettingsStore
 {
-    const auto read = [](const wchar_t* key, const wchar_t* fallback)
+public:
+    [[nodiscard]] std::wstring Read(const wchar_t* name) const override
     {
         wchar_t buf[256];
-        GetPrivateProfileStringW(AppName, key, fallback, buf, 256, SettingsPath().c_str());
-        return std::wstring(buf);
-    };
-    Settings s;
-    s.isHost = read(L"role", L"host") == L"host";
-    s.side = static_cast<Side>(std::clamp(_wtoi(read(L"side", L"0").c_str()), 0, 3));
-    s.code = read(L"code", L"");
-    s.address = read(L"address", L"");
-    s.speedPercent = std::clamp(_wtoi(read(L"speed", L"100").c_str()), 10, 500);
-    return s;
-}
-
-void WriteSetting(const wchar_t* key, const std::wstring& value)
-{
-    WritePrivateProfileStringW(AppName, key, value.c_str(), SettingsPath().c_str());
-}
-
-void SaveSettings(const Settings& s)
-{
-    WriteSetting(L"role", s.isHost ? L"host" : L"guest");
-    WriteSetting(L"side", std::to_wstring(static_cast<int>(s.side)));
-    WriteSetting(L"code", s.code);
-    WriteSetting(L"address", s.address);
-    WriteSetting(L"speed", std::to_wstring(s.speedPercent));
-}
+        GetPrivateProfileStringW(AppName, name, L"", buf, 256, SettingsPath().c_str());
+        return buf;
+    }
+    void Write(const wchar_t* name, const std::wstring& text) override
+    {
+        WritePrivateProfileStringW(AppName, name, text.c_str(), SettingsPath().c_str());
+    }
+};
+IniStore g_store;
 
 bool AutostartEnabled()
 {
@@ -188,53 +172,18 @@ std::wstring LocalAddresses()
     return out;
 }
 
-const wchar_t* StatusText(Status s)
-{
-    switch (s)
-    {
-    case Status::Waiting: return L"Waiting for the second computer...";
-    case Status::Connecting: return L"Connecting...";
-    case Status::Connected: return L"Connected. Move the cursor past the screen edge.";
-    case Status::WrongVersion: return L"Different InputHop versions. Install the same one on both computers.";
-    case Status::WrongCode: return L"The codes on the two computers do not match.";
-    case Status::HostNotFound: return L"No computer with this name. Try its IP address.";
-    case Status::Unreachable: return L"No connection. Check the address, network and firewall.";
-    case Status::PortBusy: return L"Port 45871 is used by another program.";
-    case Status::HookFailed: return L"Windows did not allow capturing the mouse and keyboard.";
-    default: return L"Stopped.";
-    }
-}
-
-void ShowPing()
-{
-    const PingStats p = g_bridge->TakePing();
-    if (!p.count)
-    {
-        SetWindowTextW(Ctl(IdPing), g_pingAnswered ? L"Ping: no reply in the last second"
-                                                   : L"Ping: no reply. Update InputHop on the second computer.");
-        return;
-    }
-    g_pingAnswered = true;
-    const auto ms = [](uint32_t us)
-    {
-        const uint32_t tenths = (us + 50) / 100;
-        return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
-    };
-    SetWindowTextW(
-        Ctl(IdPing),
-        (L"Ping: " + ms(p.lastUs) + L" ms. Last second: average " + ms(p.averageUs) + L", maximum " + ms(p.maxUs)).c_str());
-}
+bool HostSelected() { return Button_GetCheck(Ctl(IdRoleHost)) == BST_CHECKED; }
 
 void ShowStatus(Status s)
 {
     KillTimer(g_window, PingTimer);
-    g_pingAnswered = false;
     SetWindowTextW(Ctl(IdPing), L"");
     if (s == Status::Connected) SetTimer(g_window, PingTimer, 1000, nullptr);
 
-    SetWindowTextW(Ctl(IdStatus), StatusText(s));
+    const wchar_t* text = StatusText(s, HostSelected());
+    SetWindowTextW(Ctl(IdStatus), text);
     g_tray.uFlags = NIF_TIP;
-    lstrcpynW(g_tray.szTip, (std::wstring(AppName) + L": " + StatusText(s)).c_str(), ARRAYSIZE(g_tray.szTip));
+    lstrcpynW(g_tray.szTip, (std::wstring(AppName) + L": " + text).c_str(), ARRAYSIZE(g_tray.szTip));
     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
 }
 
@@ -249,8 +198,6 @@ void AddTrayIcon()
     if (!g_tray.szTip[0]) lstrcpynW(g_tray.szTip, AppName, ARRAYSIZE(g_tray.szTip));
     Shell_NotifyIconW(NIM_ADD, &g_tray);
 }
-
-bool HostSelected() { return Button_GetCheck(Ctl(IdRoleHost)) == BST_CHECKED; }
 
 void UpdateControls()
 {
@@ -289,28 +236,23 @@ void ShowMainWindow()
 
 void StartBridge()
 {
-    Settings s = LoadSettings();
+    Settings s = LoadSettings(g_store);
     s.isHost = HostSelected();
     s.code = GetText(IdCode);
     s.address = GetText(IdAddress);
 
-    const auto fail = [&](const wchar_t* text, int focus)
+    if (const Missing missing = FindMissing(s); missing != Missing::Nothing)
     {
         // At Windows startup and from the tray menu the window is hidden.
         ShowMainWindow();
-        MessageBoxW(g_window, text, AppName, MB_ICONINFORMATION);
-        SetFocus(Ctl(focus));
-    };
-    const std::string code = NormalizePairingCode(s.code);
-    if (code.empty())
-        return fail(L"Enter the pairing code from the computer with the mouse: 14 letters and digits.\n\n"
-                    L"If the code there is shorter, update InputHop on that computer.",
-                    IdCode);
-    if (!s.isHost && s.address.empty()) return fail(L"Enter the address of the computer with the mouse.", IdAddress);
+        MessageBoxW(g_window, MissingText(missing), AppName, MB_ICONINFORMATION);
+        SetFocus(Ctl(missing == Missing::Code ? IdCode : IdAddress));
+        return;
+    }
 
     Key256 master;
-    if (!DeriveMasterKey(code, master)) return;
-    SaveSettings(s);
+    if (!DeriveMasterKey(NormalizePairingCode(s.code), master)) return;
+    SaveSettings(g_store, s);
     g_bridge->Start(s, master);
     UpdateControls();
 }
@@ -335,14 +277,16 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
     HWND side = GetDlgItem(dlg, IDC_SIDE);
     if (msg == WM_INITDIALOG)
     {
-        const Settings s = LoadSettings();
+        const Settings s = LoadSettings(g_store);
         for (const wchar_t* text : {L"On the right", L"On the left", L"Above", L"Below"}) ComboBox_AddString(side, text);
         ComboBox_SetCurSel(side, static_cast<int>(s.side));
         SetDlgItemInt(dlg, IDC_SPEED, static_cast<UINT>(s.speedPercent), FALSE);
+        CheckDlgButton(dlg, IDC_SWAP, s.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dlg, IDC_AUTOSTART, AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
-        // The side matters only on the computer with the mouse, the speed only on the second one.
+        // The side matters only on the computer with the mouse, the speed and the keys only on the second one.
         EnableWindow(side, HostSelected());
         EnableWindow(GetDlgItem(dlg, IDC_SPEED), !HostSelected());
+        EnableWindow(GetDlgItem(dlg, IDC_SWAP), !HostSelected());
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -350,12 +294,14 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
     {
     case IDOK:
     {
-        WriteSetting(L"side", std::to_wstring(ComboBox_GetCurSel(side)));
-        BOOL entered = FALSE;
-        const UINT speed = GetDlgItemInt(dlg, IDC_SPEED, &entered, FALSE);
-        if (entered) WriteSetting(L"speed", std::to_wstring(std::clamp(speed, 10u, 500u)));
-        const Settings s = LoadSettings();
-        g_bridge->Update(s.side, s.speedPercent);
+        wchar_t speed[16];
+        GetDlgItemTextW(dlg, IDC_SPEED, speed, ARRAYSIZE(speed));
+        Settings s = LoadSettings(g_store);
+        s.side = static_cast<Side>(ComboBox_GetCurSel(side));
+        s.speedPercent = ParseSpeed(speed, s.speedPercent);
+        s.swapCtrlAndWin = IsDlgButtonChecked(dlg, IDC_SWAP) == BST_CHECKED;
+        SaveSettings(g_store, s);
+        g_bridge->Update(s);
         const bool autostart = IsDlgButtonChecked(dlg, IDC_AUTOSTART) == BST_CHECKED;
         if (autostart != AutostartEnabled()) SetAutostart(autostart);
         EndDialog(dlg, IDOK);
@@ -372,7 +318,7 @@ void CreateControls()
         CreateWindowExW(0, c.cls, c.text, WS_CHILD | (c.role ? 0 : WS_VISIBLE) | c.style, 0, 0, 10, 10, g_window,
                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(c.id)), g_instance, nullptr);
 
-    Settings s = LoadSettings();
+    Settings s = LoadSettings(g_store);
     if (s.isHost && NormalizePairingCode(s.code).empty()) s.code = GeneratePairingCode();
     CheckRadioButton(g_window, IdRoleHost, IdRoleGuest, s.isHost ? IdRoleHost : IdRoleGuest);
     SetWindowTextW(Ctl(IdCode), s.code.c_str());
@@ -391,7 +337,7 @@ void OnCommand(int id)
         break;
     case IdRoleGuest:
         // A code created here does not fit the second computer: it needs the code from the computer with the mouse.
-        SetWindowTextW(Ctl(IdCode), LoadSettings().isHost ? L"" : LoadSettings().code.c_str());
+        SetWindowTextW(Ctl(IdCode), LoadSettings(g_store).isHost ? L"" : LoadSettings(g_store).code.c_str());
         UpdateControls();
         break;
     case IdNewCode: SetWindowTextW(Ctl(IdCode), GeneratePairingCode().c_str()); break;
@@ -426,7 +372,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_APP_STATUS: ShowStatus(static_cast<Status>(wParam)); return 0;
     case WM_TIMER:
-        if (wParam == PingTimer) ShowPing();
+        if (wParam == PingTimer) SetWindowTextW(Ctl(IdPing), PingText(g_bridge->TakePing()).c_str());
         return 0;
     case WM_APP_TRAY:
         // Start and Exit must not work behind an open dialog.
