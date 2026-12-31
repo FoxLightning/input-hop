@@ -3,3 +3,4 @@
 #define IDC_SIDE 10
 #define IDC_SPEED 11
 #define IDC_AUTOSTART 12
+#define IDC_SWAP 13

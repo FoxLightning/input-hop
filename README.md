@@ -42,9 +42,9 @@ mac/build.sh
 | Alt | Option |
 | Ctrl | Control |
 
-**Want `Ctrl+C` to copy?** Tick **Use Ctrl as Command**. Win then becomes Control.
+**Want `Ctrl+C` to copy?** Tick **Use Ctrl as Command** in **Settings**. Win then becomes Control.
 
-InputHop stays in the menu bar and reconnects by itself. It can also start at login.
+InputHop stays in the menu bar and reconnects by itself. In **Settings** you can also change the cursor speed and start it at login.
 
 ## You need
 
@@ -85,7 +85,7 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <summary><b>Mac: good to know</b></summary>
 
 - **The cursor does not move after a rebuild?** macOS may ignore the old permission. Remove InputHop from the Accessibility list and allow it again.
-- `Win+L` locks the Windows PC. For `Cmd+L`, tick **Use Ctrl as Command** and press `Ctrl+L`.
+- `Win+L` locks the Windows PC. For `Cmd+L`, tick **Use Ctrl as Command** in **Settings** and press `Ctrl+L`.
 - The keyboard layout is the Mac's own. The Mac's keypad has no Num Lock: it always types digits.
 - The app is not signed with an Apple certificate, so macOS may warn about it.
 
@@ -117,7 +117,8 @@ C++20 with a shared core. The window is plain Win32 on Windows and AppKit on a M
   - `GuestInput`: replays it on the second computer.
   - `Link`: connection over TCP 45871, encrypted. `Crypto`: the keys and the encryption.
   - `Bridge`: connects and reconnects.
-  - `Desktop`, `Capture`, `Net`, `System`: what the core needs from the system.
+  - `Settings`, `Texts`: what the windows of all systems share.
+  - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
 - `src/win`: the same for Windows. `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.
 - `src/mac`: the same for a Mac, but only as the second computer. `src/posix`: what the Mac shares with a future Linux.
 - `tests/`: everything that works without a real mouse and keyboard.

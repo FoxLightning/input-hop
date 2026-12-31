@@ -1,19 +1,15 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <ServiceManagement/ServiceManagement.h>
-#include <algorithm>
 #include <memory>
 #include <string>
 
 #include "Bridge.h"
 #include "MacDesktop.h"
+#include "Texts.h"
 
 namespace
 {
-NSString* const KeyCodeText = @"code";
-NSString* const KeyAddress = @"address";
-NSString* const KeySpeed = @"speed";
-NSString* const KeySwapCtrl = @"ctrlAsCommand";
 NSString* const KeyRunning = @"running";
 constexpr CGFloat FieldWidth = 340;
 
@@ -32,36 +28,41 @@ public:
 
 std::wstring Wide(NSString* text)
 {
-    std::wstring out;
-    for (NSUInteger i = 0; i < text.length; ++i) out += static_cast<wchar_t>([text characterAtIndex:i]);
-    return out;
+    NSData* data = [text dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+    return {static_cast<const wchar_t*>(data.bytes), data.length / sizeof(wchar_t)};
 }
 
-NSString* StatusText(Status status)
+NSString* FromWide(const std::wstring& text)
 {
-    switch (status)
+    return [[NSString alloc] initWithBytes:text.data()
+                                    length:text.size() * sizeof(wchar_t)
+                                  encoding:NSUTF32LittleEndianStringEncoding];
+}
+
+class PreferencesStore final : public SettingsStore
+{
+public:
+    // Also reads the numbers and yes or no that older versions have written: as "100" and "1".
+    [[nodiscard]] std::wstring Read(const wchar_t* name) const override
     {
-    case Status::Connecting: return @"Connecting...";
-    case Status::Connected: return @"Connected.";
-    case Status::WrongVersion: return @"Different InputHop versions. Install the same one on both computers.";
-    case Status::WrongCode: return @"The codes on the two computers do not match.";
-    case Status::HostNotFound: return @"No computer with this name. Try its IP address.";
-    case Status::Unreachable:
-        return @"No connection. Check the address, the firewall on the other computer, and System Settings > "
-               @"Privacy & Security > Local Network.";
-    default: return @"Stopped.";
+        return Wide([NSUserDefaults.standardUserDefaults stringForKey:FromWide(name)]);
     }
-}
+    void Write(const wchar_t* name, const std::wstring& text) override
+    {
+        [NSUserDefaults.standardUserDefaults setObject:FromWide(text) forKey:FromWide(name)];
+    }
+};
 
-NSString* PingText(const PingStats& ping)
+NSString* StatusLine(Status status)
 {
-    if (!ping.count) return @"Ping: no reply in the last second";
-    return [NSString stringWithFormat:@"Ping: %.1f ms. Average %.1f, maximum %.1f", ping.lastUs / 1000.0, ping.averageUs / 1000.0,
-                                      ping.maxUs / 1000.0];
+    NSString* text = FromWide(StatusText(status, false));
+    // Only macOS asks whether a program may use the local network.
+    if (status != Status::Unreachable) return text;
+    return [text stringByAppendingString:@" Also check System Settings > Privacy & Security > Local Network."];
 }
 }
 
-@interface AppDelegate : NSObject <NSApplicationDelegate>
+@interface AppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
 
 @implementation AppDelegate {
@@ -72,13 +73,16 @@ NSString* PingText(const PingStats& ping)
     NSWindow* _window;
     NSTextField* _codeField;
     NSTextField* _addressField;
-    NSTextField* _speedField;
-    NSButton* _swapBox;
-    NSButton* _loginBox;
     NSButton* _startButton;
     NSTextField* _statusLabel;
     NSTextField* _pingLabel;
 
+    NSWindow* _settingsWindow;
+    NSTextField* _speedField;
+    NSButton* _swapBox;
+    NSButton* _loginBox;
+
+    PreferencesStore _store;
     std::unique_ptr<MacDesktop> _desktop;
     NoCapture _capture;
     std::unique_ptr<Bridge> _bridge;
@@ -105,7 +109,8 @@ NSString* PingText(const PingStats& ping)
     [self buildMainMenu];
     [self buildStatusItem];
     [self buildWindow];
-    [self show:StatusText(Status::Stopped)];
+    [self buildSettingsWindow];
+    [self show:StatusLine(Status::Stopped)];
     if ([NSUserDefaults.standardUserDefaults boolForKey:KeyRunning]) [self start];
     else [self showWindow];
 }
@@ -166,24 +171,40 @@ NSString* PingText(const PingStats& ping)
     _statusItem.menu = menu;
 }
 
+- (NSWindow*)windowWithTitle:(NSString*)title views:(NSArray<NSView*>*)views
+{
+    NSStackView* stack = [NSStackView stackViewWithViews:views];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    stack.spacing = 10;
+    stack.edgeInsets = NSEdgeInsetsMake(20, 20, 20, 20);
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [stack.widthAnchor constraintEqualToConstant:FieldWidth + 40].active = YES;
+
+    const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
+    NSWindow* window = [[NSWindow alloc] initWithContentRect:NSZeroRect styleMask:style backing:NSBackingStoreBuffered defer:NO];
+    window.title = title;
+    window.releasedWhenClosed = NO;
+    window.contentView = stack;
+    [window setContentSize:stack.fittingSize];
+    [window center];
+    return window;
+}
+
 - (void)buildWindow
 {
-    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
-    _codeField = [NSTextField textFieldWithString:[defaults stringForKey:KeyCodeText] ?: @""];
+    const Settings settings = [self settings];
+    _codeField = [NSTextField textFieldWithString:FromWide(settings.code)];
     _codeField.placeholderString = @"ABCD-EFGH-JKLM-NP";
-    _addressField = [NSTextField textFieldWithString:[defaults stringForKey:KeyAddress] ?: @""];
+    _addressField = [NSTextField textFieldWithString:FromWide(settings.address)];
     _addressField.placeholderString = @"192.168.1.10";
-    const NSInteger speed = [defaults objectForKey:KeySpeed] ? [defaults integerForKey:KeySpeed] : 100;
-    _speedField = [NSTextField textFieldWithString:[NSString stringWithFormat:@"%ld", static_cast<long>(speed)]];
-    _swapBox = [NSButton checkboxWithTitle:@"Use Ctrl as Command (Ctrl+C copies)" target:nil action:nil];
-    _swapBox.state = [defaults boolForKey:KeySwapCtrl] ? NSControlStateValueOn : NSControlStateValueOff;
-    _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:self action:@selector(toggleLogin)];
-    [self updateLoginBox];
     _startButton = [NSButton buttonWithTitle:@"Start" target:self action:@selector(toggle)];
     _startButton.keyEquivalent = @"\r";
+    NSButton* settingsButton = [NSButton buttonWithTitle:@"Settings..." target:self action:@selector(showSettings)];
     _statusLabel = [NSTextField wrappingLabelWithString:@""];
     _statusLabel.preferredMaxLayoutWidth = FieldWidth;
     _pingLabel = [NSTextField labelWithString:@""];
+    _pingLabel.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     _pingLabel.textColor = NSColor.secondaryLabelColor;
 
     NSTextField* hint =
@@ -193,39 +214,58 @@ NSString* PingText(const PingStats& ping)
     hint.textColor = NSColor.secondaryLabelColor;
     hint.preferredMaxLayoutWidth = FieldWidth;
 
-    NSStackView* speedRow = [NSStackView stackViewWithViews:@[ [NSTextField labelWithString:@"Cursor speed, %:"], _speedField ]];
-    NSStackView* stack = [NSStackView stackViewWithViews:@[
-        [NSTextField labelWithString:@"Pairing code from the computer with the mouse:"],
-        _codeField,
-        [NSTextField labelWithString:@"Address of the computer with the mouse:"],
-        _addressField,
-        speedRow,
-        _swapBox,
-        _loginBox,
-        _startButton,
-        _statusLabel,
-        _pingLabel,
-        hint,
-    ]];
-    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    stack.alignment = NSLayoutAttributeLeading;
-    stack.spacing = 10;
-    stack.edgeInsets = NSEdgeInsetsMake(20, 20, 20, 20);
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
     [NSLayoutConstraint activateConstraints:@[
         [_codeField.widthAnchor constraintEqualToConstant:FieldWidth],
         [_addressField.widthAnchor constraintEqualToConstant:FieldWidth],
-        [_speedField.widthAnchor constraintEqualToConstant:60],
-        [stack.widthAnchor constraintEqualToConstant:FieldWidth + 40],
     ]];
+    _window = [self windowWithTitle:@"InputHop"
+                              views:@[
+                                  [NSTextField labelWithString:@"Pairing code from the computer with the mouse:"],
+                                  _codeField,
+                                  [NSTextField labelWithString:@"Address of the computer with the mouse:"],
+                                  _addressField,
+                                  [NSStackView stackViewWithViews:@[ _startButton, settingsButton ]],
+                                  _statusLabel,
+                                  _pingLabel,
+                                  hint,
+                              ]];
+}
 
-    const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
-    _window = [[NSWindow alloc] initWithContentRect:NSZeroRect styleMask:style backing:NSBackingStoreBuffered defer:NO];
-    _window.title = @"InputHop";
-    _window.releasedWhenClosed = NO;
-    _window.contentView = stack;
-    [_window setContentSize:stack.fittingSize];
-    [_window center];
+// The role and the side are not here: they matter only on the computer with the mouse.
+- (void)buildSettingsWindow
+{
+    const Settings settings = [self settings];
+    _speedField = [NSTextField textFieldWithString:FromWide(std::to_wstring(settings.speedPercent))];
+    _speedField.target = self;
+    _speedField.action = @selector(applySettings);
+    // Not only on Enter, but also when the cursor leaves the field.
+    [_speedField.cell setSendsActionOnEndEditing:YES];
+    [_speedField.widthAnchor constraintEqualToConstant:60].active = YES;
+    _swapBox = [NSButton checkboxWithTitle:@"Use Ctrl as Command (Ctrl+C copies)" target:self action:@selector(applySettings)];
+    _swapBox.state = settings.swapCtrlAndWin ? NSControlStateValueOn : NSControlStateValueOff;
+    _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:self action:@selector(toggleLogin)];
+
+    NSTextField* speedLabel = [NSTextField labelWithString:@"Cursor speed, %:"];
+    _settingsWindow = [self windowWithTitle:@"InputHop settings"
+                                      views:@[
+                                          [NSStackView stackViewWithViews:@[ speedLabel, _speedField ]],
+                                          _swapBox,
+                                          _loginBox,
+                                      ]];
+    _settingsWindow.delegate = self;
+}
+
+- (void)showSettings
+{
+    [self updateLoginBox];
+    [_settingsWindow makeKeyAndOrderFront:nil];
+}
+
+// The settings window was closed or left: take over the speed that is still being typed.
+- (void)windowDidResignKey:(NSNotification*)notification
+{
+    (void)notification;
+    [_settingsWindow makeFirstResponder:nil];
 }
 
 - (void)showWindow
@@ -244,7 +284,7 @@ NSString* PingText(const PingStats& ping)
 
 - (void)updateControls
 {
-    for (NSControl* control in @[ _codeField, _addressField, _speedField, _swapBox ]) control.enabled = !_running;
+    for (NSControl* control in @[ _codeField, _addressField ]) control.enabled = !_running;
     _startButton.title = _running ? @"Stop" : @"Start";
     _menuToggle.title = _startButton.title;
     _statusItem.button.appearsDisabled = !_running;
@@ -266,6 +306,25 @@ NSString* PingText(const PingStats& ping)
     [self updateLoginBox];
 }
 
+// MARK: Settings
+
+- (Settings)settings
+{
+    Settings settings = LoadSettings(_store);
+    settings.isHost = false; // See NoCapture.
+    return settings;
+}
+
+- (void)applySettings
+{
+    Settings settings = [self settings];
+    settings.speedPercent = ParseSpeed(Wide(_speedField.stringValue), settings.speedPercent);
+    settings.swapCtrlAndWin = _swapBox.state == NSControlStateValueOn;
+    SaveSettings(_store, settings);
+    _bridge->Update(settings);
+    _speedField.stringValue = FromWide(std::to_wstring(settings.speedPercent));
+}
+
 // MARK: Connection
 
 - (void)toggle
@@ -273,37 +332,24 @@ NSString* PingText(const PingStats& ping)
     if (!_running) return [self start];
     [self halt];
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:KeyRunning];
-    [self show:StatusText(Status::Stopped)];
+    [self show:StatusLine(Status::Stopped)];
 }
 
 - (void)start
 {
-    Settings settings;
-    settings.isHost = false;
+    Settings settings = [self settings];
     settings.code = Wide(_codeField.stringValue);
-    NSString* address =
-        [_addressField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    settings.address = Wide(address);
-    const std::string code = NormalizePairingCode(settings.code);
-    if (code.empty())
-        return [self refuse:@"Enter the pairing code from the computer with the mouse: 14 letters and digits. "
-                            @"If the code there is shorter, update InputHop on that computer."
-                      field:_codeField];
-    if (settings.address.empty()) return [self refuse:@"Enter the address of the computer with the mouse." field:_addressField];
-    const int entered = _speedField.intValue;
-    settings.speedPercent = entered ? std::clamp(entered, 10, 500) : 100;
-    _speedField.stringValue = [NSString stringWithFormat:@"%d", settings.speedPercent];
-    settings.swapCtrlAndWin = _swapBox.state == NSControlStateValueOn;
+    settings.address =
+        Wide([_addressField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
+    const Missing missing = FindMissing(settings);
+    if (missing != Missing::Nothing)
+        return [self refuse:FromWide(MissingText(missing)) field:missing == Missing::Code ? _codeField : _addressField];
 
     Key256 master;
-    if (!DeriveMasterKey(code, master)) return [self refuse:@"Not enough memory to start." field:_codeField];
-
-    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
-    [defaults setObject:_codeField.stringValue forKey:KeyCodeText];
-    [defaults setObject:address forKey:KeyAddress];
-    [defaults setInteger:settings.speedPercent forKey:KeySpeed];
-    [defaults setBool:settings.swapCtrlAndWin forKey:KeySwapCtrl];
-    [defaults setBool:YES forKey:KeyRunning];
+    if (!DeriveMasterKey(NormalizePairingCode(settings.code), master))
+        return [self refuse:@"Not enough memory to start." field:_codeField];
+    SaveSettings(_store, settings);
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:KeyRunning];
 
     _running = YES;
     [self updateControls];
@@ -314,14 +360,14 @@ NSString* PingText(const PingStats& ping)
 
     // Without the permission the cursor would leave the first computer and get stuck here.
     NSDictionary* prompt = @{(__bridge NSString*)kAXTrustedCheckOptionPrompt : @YES};
-    if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)prompt)) return [self connect:settings key:master];
+    if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)prompt)) return [self connect:master];
     [self show:@"Allow InputHop in System Settings > Privacy & Security > Accessibility."];
     __weak AppDelegate* weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1
                                              repeats:YES
                                                block:^(NSTimer* timer) {
                                                  (void)timer;
-                                                 if (AXIsProcessTrusted()) [weakSelf connect:settings key:master];
+                                                 if (AXIsProcessTrusted()) [weakSelf connect:master];
                                                }];
 }
 
@@ -332,10 +378,11 @@ NSString* PingText(const PingStats& ping)
     [_window makeFirstResponder:field];
 }
 
-- (void)connect:(const Settings&)settings key:(const Key256&)master
+- (void)connect:(const Key256&)master
 {
     [_timer invalidate];
-    _bridge->Start(settings, master);
+    // Read again: they may have changed while macOS was asking for the permission.
+    _bridge->Start([self settings], master);
     __weak AppDelegate* weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1
                                              repeats:YES
@@ -364,12 +411,12 @@ NSString* PingText(const PingStats& ping)
     if (!_running) return;
     _connected = status == Status::Connected;
     _pingLabel.stringValue = @"";
-    [self show:StatusText(status)];
+    [self show:StatusLine(status)];
 }
 
 - (void)showPing
 {
-    if (_connected) _pingLabel.stringValue = PingText(_bridge->TakePing());
+    if (_connected) _pingLabel.stringValue = FromWide(PingText(_bridge->TakePing()));
 }
 
 @end

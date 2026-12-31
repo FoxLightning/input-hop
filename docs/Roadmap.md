@@ -14,8 +14,8 @@ Windows, the Mac and later Linux can do the same: be the computer with the mouse
 | 1. Shared core on Windows | done, in `main` |
 | 2. Protocol 3: USB HID keys, Monocypher | done, in `main` |
 | 3. Mac guest on the shared core, no Swift | done, in `main` |
-| 4. The same settings and windows | **next** |
-| 5. Linux | after that |
+| 4. The same settings and windows | done, in `main`. One open question |
+| 5. Linux | **next** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
 
 A Windows host and a Mac guest, both on 3.0.0, were tried on real computers and work together.
@@ -26,11 +26,12 @@ Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.
 
 | Part | What it does |
 |---|---|
-| `src/core/Bridge` | starts, stops, reconnects, reports `Status`. The only thing a window talks to |
+| `src/core/Bridge` | starts, stops, reconnects, reports `Status` |
 | `src/core/HostInput` | host: when the cursor leaves, what is sent |
 | `src/core/GuestInput` | guest: replays the input, returns the cursor, swaps Ctrl and Win |
 | `src/core/Link`, `Crypto` | connection and encryption |
-| `src/core/Desktop.h`, `Capture` in `HostInput.h`, `Net.h`, `System.h` | what every system has to provide |
+| `src/core/Settings`, `Texts` | what both windows share: the settings with their limits, and the texts |
+| `src/core/Desktop.h`, `Capture` in `HostInput.h`, `SettingsStore` in `Settings.h`, `Net.h`, `System.h` | what every system has to provide |
 | `src/win` | all of it for Windows. Window: `main.cpp`, settings dialog: `res/app.rc` |
 | `src/mac` | all of it for a Mac except the capture: `NoCapture` in `main.mm` refuses to be the host |
 | `src/posix` | sockets, random numbers and threads for the Mac and Linux |
@@ -45,27 +46,21 @@ Rules that keep it working:
 
 ## Step 4. The same settings and windows
 
-Now they differ:
+Done. The owner built it on a Mac and tried it as the guest of a Windows host on 2026-12-31. That host still ran the 3.0.0 build from before this step. The new Windows dialog was only tried alone, not while connected to a Mac.
 
-| | Windows | Mac |
-|---|---|---|
-| Swap Ctrl and Win/Command | not in the window, the core can do it (`Settings::swapCtrlAndWin`) | has it |
-| Cursor speed | changes while connected | only while stopped, although `Bridge::Update` can do it |
-| Settings window | separate dialog | everything in one window |
-| After a restart | connects only when started with `--tray`, as "Start with Windows" does | connects if it was running before |
-| Loading, limits, texts | `LoadSettings`, `StatusText`, `ShowPing` in `src/win/main.cpp` | the same once more in `src/mac/main.mm` |
+What both windows share:
 
-To do:
+| | Where |
+|---|---|
+| Loading, saving, limits, what has to be entered before Start | `src/core/Settings`, over a small `SettingsStore` |
+| Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
+| Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
 
-1. Move loading, saving and limits of `Settings` to the core, behind a small interface that reads and writes a text by its name. Windows keeps `settings.ini`, the Mac keeps its preferences (`code`, `address`, `speed`, `ctrlAsCommand`, `running`), so nobody types the code again.
-2. Move what is the same in both windows to the core: checking the code and the address before Start, the status and ping texts. Leave room for a text that only one system needs, like Local Network on a Mac.
-3. Windows: add the Ctrl and Win checkbox to the settings dialog. It matters only on the second computer, like the speed.
-4. Mac: move the speed, the checkbox and "Start at login" to a settings window, and let the speed change while connected.
-5. Do not show the role and the side on a Mac: they only matter for a host.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`. The Mac also has `running`, see the question below.
 
-Open question for the owner: should both systems connect by themselves after a restart if they were running before, as the Mac does now?
+The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
 
-Done when: both windows offer the same for a second computer, the settings and the texts exist once, the settings logic has tests, and a Windows host with a Mac guest was tried by hand.
+Open question for the owner: should both systems connect by themselves after a restart if they were running before? Now the Mac does, and Windows connects only when started with `--tray`, as "Start with Windows" does.
 
 ## Step 5. Linux
 
