@@ -14,7 +14,7 @@ void GuestInput::Handle(const Msg& msg)
         m_returnSide = Opposite(static_cast<Side>(msg.a));
         m_inside = true;
         m_restX = m_restY = 0;
-        PlaceCursor(EdgePoint(m_desktop, m_returnSide, msg.x));
+        PlaceCursor(EdgePoint(m_desktop, m_returnSide, msg.x), 0, 0);
         break;
     case MsgType::Leave:
         ReleaseAll();
@@ -36,11 +36,11 @@ void GuestInput::Handle(const Msg& msg)
     }
 }
 
-void GuestInput::PlaceCursor(Point p)
+void GuestInput::PlaceCursor(ScreenPoint p, int32_t dx, int32_t dy)
 {
     m_pos = p;
     m_lastMove = m_desktop.NowMs();
-    m_desktop.MoveCursor(p);
+    m_desktop.MoveCursor(p, dx, dy);
 }
 
 void GuestInput::Move(int32_t dx, int32_t dy)
@@ -56,7 +56,7 @@ void GuestInput::Move(int32_t dx, int32_t dy)
     m_restY -= stepY;
     if (!stepX && !stepY) return;
 
-    Point to{m_pos.x + stepX, m_pos.y + stepY};
+    ScreenPoint to{m_pos.x + stepX, m_pos.y + stepY};
     const bool towardsHost = m_returnSide == Side::Left  ? stepX < 0
                            : m_returnSide == Side::Right ? stepX > 0
                            : m_returnSide == Side::Top   ? stepY < 0
@@ -73,7 +73,7 @@ void GuestInput::Move(int32_t dx, int32_t dy)
         return;
     }
     if (!m_desktop.HasMonitor(to)) to = ClampTo(to, m_desktop.MonitorRect(to));
-    PlaceCursor(to);
+    PlaceCursor(to, stepX, stepY);
 }
 
 void GuestInput::Button(uint8_t index, bool down)
@@ -89,6 +89,7 @@ void GuestInput::Button(uint8_t index, bool down)
 void GuestInput::Key(KeyUsage key, bool down)
 {
     if (!IsPossibleKey(key)) return;
+    if (m_swapCtrlAndWin) key = SwapCtrlAndWin(key);
     const auto held = std::ranges::find(m_heldKeys, key);
     if (down && held == m_heldKeys.end()) m_heldKeys.push_back(key);
     if (!down)
@@ -102,8 +103,13 @@ void GuestInput::Key(KeyUsage key, bool down)
 
 void GuestInput::ReleaseAll()
 {
-    for (const KeyUsage key : m_heldKeys) m_desktop.PressKey(key, false);
-    m_heldKeys.clear();
+    // The last pressed goes first, so that a held shortcut does not turn into a plain letter.
+    while (!m_heldKeys.empty())
+    {
+        const KeyUsage key = m_heldKeys.back();
+        m_heldKeys.pop_back();
+        m_desktop.PressKey(key, false);
+    }
     for (uint8_t i = 0; i < ButtonCount; ++i)
         if (m_held & (1u << i)) Button(i, false);
 }

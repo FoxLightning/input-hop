@@ -12,5 +12,5 @@ public:
     [[nodiscard]] bool AnyButtonDown() const override;
     [[nodiscard]] bool CursorIsCaptured() const override;
     void Hold() override;
-    void Release(Point p) override;
+    void Release(ScreenPoint p) override;
 };

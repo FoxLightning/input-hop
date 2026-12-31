@@ -15,6 +15,7 @@ struct Settings
     std::wstring code;
     std::wstring address;
     int speedPercent = 100;
+    bool swapCtrlAndWin = false; // On the second computer. A change works after the next Start.
 };
 
 enum class Status {

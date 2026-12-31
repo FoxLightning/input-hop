@@ -36,8 +36,6 @@ sequenceDiagram
 
 The code is in `src/core/Crypto.cpp` and `src/core/Link.cpp`. The algorithms come from [Monocypher](https://monocypher.org), a small library that Cure53 [audited](https://monocypher.org/quality-assurance/audit) in 2020. Why it was chosen: [ADR 003](ADR/003_Protocol3.md).
 
-This page describes InputHop 3. The Mac app still uses the older protocol 2, see the same document.
-
 ## What someone can do
 
 | Who | What they can do |

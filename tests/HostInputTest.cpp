@@ -50,7 +50,7 @@ protected:
 
 TEST_F(HostInputTest, GoesThroughTheChosenEdge)
 {
-    const std::tuple<Side, Point, Point, std::string> cases[] = {
+    const std::tuple<Side, ScreenPoint, ScreenPoint, std::string> cases[] = {
         {Side::Right, {990, 799 / 2}, {1005, 799 / 2}, "Enter x32726"},
         {Side::Left, {5, 799 / 2}, {-3, 799 / 2}, "Enter a1 x32726"},
         {Side::Top, {999 / 2, 5}, {999 / 2, -3}, "Enter a2 x32734"},

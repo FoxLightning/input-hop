@@ -9,9 +9,6 @@
 
 using Key256 = std::array<uint8_t, 32>;
 
-// From the secure generator of the system. Every system has its own.
-bool RandomBytes(void* out, size_t size);
-
 // 14 characters from a 32-character alphabet = 70 bits of randomness. The slow DeriveMasterKey is what makes brute force expensive.
 std::wstring GeneratePairingCode();
 // Empty string if the code is not valid.

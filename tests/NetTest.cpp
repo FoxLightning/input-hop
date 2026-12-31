@@ -30,23 +30,23 @@ using NetTest = LoopbackTest;
 
 TEST_F(NetTest, WaitReadableSeesDataAndClose)
 {
-    SOCKET a = INVALID_SOCKET, b = INVALID_SOCKET;
+    Socket a = NoSocket, b = NoSocket;
     ASSERT_NO_FATAL_FAILURE(MakePair(a, b));
     EXPECT_FALSE(WaitReadable(b, 10));
     EXPECT_TRUE(SendAll(a, "x", 1));
     EXPECT_TRUE(WaitReadable(b, 1000));
     char c = 0;
-    EXPECT_EQ(recv(b, &c, 1, 0), 1);
+    EXPECT_TRUE(ReceiveAll(b, &c, 1));
     EXPECT_EQ(c, 'x');
-    closesocket(a);
+    Close(a);
     EXPECT_TRUE(WaitReadable(b, 1000));
-    closesocket(b);
+    Close(b);
 }
 
 TEST_F(NetTest, ConnectStopsWhenAsked)
 {
     const std::atomic<bool> stop{true};
-    EXPECT_EQ(Connect(INADDR_LOOPBACK, 9, 60'000, stop), NoSocket);
+    EXPECT_EQ(Connect(ThisComputer, 9, 60'000, stop), NoSocket);
 }
 
 TEST_F(NetTest, ResolvesAnAddress)

@@ -31,7 +31,7 @@ public:
     // Hide the cursor and hide the input from this computer.
     virtual void Hold() = 0;
     // Give the input back and put the cursor at p.
-    virtual void Release(Point p) = 0;
+    virtual void Release(ScreenPoint p) = 0;
 };
 
 // Computer with the mouse: decides when the cursor goes to the second computer and sends the input there.
@@ -48,7 +48,7 @@ public:
     [[nodiscard]] bool Remote() const { return m_remote; }
 
     // The cursor at from tries to reach to. True if it has gone to the second computer.
-    bool TryEnter(Point from, Point to);
+    bool TryEnter(ScreenPoint from, ScreenPoint to);
     void Enter(int32_t ratio);
     void Leave(int32_t ratio);
     // When the connection ends: the cursor returns to where it left.

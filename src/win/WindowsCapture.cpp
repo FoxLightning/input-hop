@@ -215,7 +215,7 @@ bool WindowsCapture::CursorIsCaptured() const
     if (GetCursorInfo(&info) && info.flags == 0) return true;
 
     RECT clip;
-    const Rect screen = g_desktop.VirtualScreen();
+    const ScreenRect screen = g_desktop.VirtualScreen();
     return GetClipCursor(&clip)
         && (clip.left > screen.left || clip.top > screen.top || clip.right < screen.right || clip.bottom < screen.bottom);
 }
@@ -224,12 +224,12 @@ void WindowsCapture::Hold()
 {
     g_parkSettled = false;
     GetCursorPos(&g_edge);
-    const Rect m = g_desktop.MonitorRect({0, 0});
+    const ScreenRect m = g_desktop.MonitorRect({0, 0});
     g_park = {(m.left + m.right) / 2, (m.top + m.bottom) / 2};
     PostThreadMessageW(g_threadId, MsgEnter, 0, 0);
 }
 
-void WindowsCapture::Release(Point p)
+void WindowsCapture::Release(ScreenPoint p)
 {
     ShowWindow(g_cover, SW_HIDE);
     g_edge = {p.x, p.y};

@@ -114,6 +114,17 @@ TEST_F(BridgeTest, ReleasesHeldKeysWhenTheHostStops)
     EXPECT_THAT(guestDesktop.Take(), ElementsAre("move 4,4", "key 70004 down", "key 70004 up"));
 }
 
+TEST_F(BridgeTest, StopsAtOnceWhileLookingForAName)
+{
+    Settings settings;
+    settings.isHost = false;
+    settings.address = L"no-such-computer-here";
+    const auto start = std::chrono::steady_clock::now();
+    guest.Start(settings, master);
+    guest.Stop();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 1s);
+}
+
 TEST_F(BridgeTest, BothSidesNoticeAnotherCode)
 {
     Key256 other = master;

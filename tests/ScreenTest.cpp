@@ -31,7 +31,7 @@ TEST(Screen, EdgePointIsSlightlyInside)
     const FakeDesktop desktop;
     const auto at = [&](Side side)
     {
-        const Point p = EdgePoint(desktop, side, EdgeScale / 2);
+        const ScreenPoint p = EdgePoint(desktop, side, EdgeScale / 2);
         return std::pair{p.x, p.y};
     };
     EXPECT_EQ(at(Side::Left), (std::pair{4, 399}));

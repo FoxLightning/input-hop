@@ -12,6 +12,19 @@ constexpr KeyUsage NoKey = 0;
 constexpr KeyUsage KeyHome = KeyboardPage | 0x4A;
 constexpr KeyUsage KeyLeftCtrl = KeyboardPage | 0xE0, KeyLeftAlt = KeyboardPage | 0xE2;
 constexpr KeyUsage KeyRightCtrl = KeyboardPage | 0xE4, KeyRightAlt = KeyboardPage | 0xE6;
+constexpr KeyUsage KeyLeftWin = KeyboardPage | 0xE3, KeyRightWin = KeyboardPage | 0xE7; // Command on a Mac.
+
+constexpr KeyUsage SwapCtrlAndWin(KeyUsage key)
+{
+    switch (key)
+    {
+    case KeyLeftCtrl: return KeyLeftWin;
+    case KeyLeftWin: return KeyLeftCtrl;
+    case KeyRightCtrl: return KeyRightWin;
+    case KeyRightWin: return KeyRightCtrl;
+    default: return key;
+    }
+}
 
 // The other computer may send anything.
 constexpr bool IsPossibleKey(KeyUsage key)

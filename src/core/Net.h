@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// A socket of the system. Every system has its own Net.cpp.
+// A socket of the system. Windows has its own Net.cpp, the Mac and Linux share one.
 using Socket = uintptr_t;
 constexpr Socket NoSocket = ~Socket{0};
 
@@ -14,8 +14,11 @@ using Ip4 = uint32_t;
 constexpr Ip4 AnyAddress = 0, ThisComputer = 0x7F000001;
 
 // Private, loopback and link-local addresses.
-bool IsLocalNetwork(Ip4 ip);
-// Empty if there is no computer with this name.
+constexpr bool IsLocalNetwork(Ip4 ip)
+{
+    return (ip >> 24) == 10 || (ip >> 24) == 127 || (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8 || (ip >> 16) == 0xA9FE;
+}
+// Empty if there is no computer with this name. May take many seconds.
 std::vector<Ip4> Resolve(const std::wstring& name);
 
 // NoSocket if the port is used by another program.

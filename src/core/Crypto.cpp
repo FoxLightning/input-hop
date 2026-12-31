@@ -4,6 +4,8 @@
 #include <memory>
 #include <new>
 
+#include "System.h"
+
 namespace
 {
 constexpr char CodeAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

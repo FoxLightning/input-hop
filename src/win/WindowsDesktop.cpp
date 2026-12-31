@@ -24,13 +24,13 @@ INPUT MouseInput(DWORD flags, DWORD data = 0, LONG x = 0, LONG y = 0)
 void Send(INPUT in) { SendInput(1, &in, sizeof(in)); }
 }
 
-Rect WindowsDesktop::VirtualScreen() const
+ScreenRect WindowsDesktop::VirtualScreen() const
 {
     const int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
     return {x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
 }
 
-Rect WindowsDesktop::MonitorRect(Point p) const
+ScreenRect WindowsDesktop::MonitorRect(ScreenPoint p) const
 {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
@@ -39,16 +39,16 @@ Rect WindowsDesktop::MonitorRect(Point p) const
     return {r.left, r.top, r.right, r.bottom};
 }
 
-bool WindowsDesktop::HasMonitor(Point p) const { return MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONULL) != nullptr; }
+bool WindowsDesktop::HasMonitor(ScreenPoint p) const { return MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONULL) != nullptr; }
 
-void WindowsDesktop::ReadCursor(Point& p) const
+void WindowsDesktop::ReadCursor(ScreenPoint& p) const
 {
     if (POINT cursor; GetCursorPos(&cursor)) p = {cursor.x, cursor.y};
 }
 
 uint64_t WindowsDesktop::NowMs() const { return GetTickCount64(); }
 
-void WindowsDesktop::MoveCursor(Point p) { Send(CursorInput(p, VirtualScreen())); }
+void WindowsDesktop::MoveCursor(ScreenPoint p, int32_t /*dx*/, int32_t /*dy*/) { Send(CursorInput(p, VirtualScreen())); }
 
 void WindowsDesktop::PressButton(uint8_t index, bool down) { Send(ButtonInput(index, down)); }
 
@@ -59,7 +59,7 @@ void WindowsDesktop::PressKey(KeyUsage key, bool down)
     if (WindowsFromUsage(key).scan) Send(KeyInput(key, down, GetAsyncKeyState(VK_CONTROL) < 0));
 }
 
-INPUT WindowsDesktop::CursorInput(Point p, const Rect& v)
+INPUT WindowsDesktop::CursorInput(ScreenPoint p, const ScreenRect& v)
 {
     return MouseInput(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, 0,
                       ToAbsolute(p.x, v.left, v.right - v.left), ToAbsolute(p.y, v.top, v.bottom - v.top));

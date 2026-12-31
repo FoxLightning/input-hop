@@ -18,11 +18,6 @@ sockaddr_in SocketAddress(Ip4 address, uint16_t port)
 }
 }
 
-bool IsLocalNetwork(Ip4 ip)
-{
-    return (ip >> 24) == 10 || (ip >> 24) == 127 || (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8 || (ip >> 16) == 0xA9FE;
-}
-
 std::vector<Ip4> Resolve(const std::wstring& name)
 {
     addrinfoW hints{}, *found = nullptr;

@@ -29,7 +29,7 @@ public:
     [[nodiscard]] bool AnyButtonDown() const override { return buttonDown; }
     [[nodiscard]] bool CursorIsCaptured() const override { return cursorCaptured; }
     void Hold() override { m_log.emplace_back("hold"); }
-    void Release(Point p) override { m_log.push_back("release " + std::to_string(p.x) + "," + std::to_string(p.y)); }
+    void Release(ScreenPoint p) override { m_log.push_back("release " + std::to_string(p.x) + "," + std::to_string(p.y)); }
 
 private:
     std::vector<std::string> m_log;

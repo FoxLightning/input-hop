@@ -10,7 +10,7 @@ Protocol 2 sends keys as Windows codes, so a Mac with the mouse would have to pr
 
 ## Decision
 
-1. A key is sent as a **USB HID usage**: the page in the high half, the key in the low one. It names the place of the key, so the layout stays that of the computer that receives it. Every system has one table, `WindowsKeys.cpp` on Windows.
+1. A key is sent as a **USB HID usage**: the page in the high half, the key in the low one. It names the place of the key, so the layout stays that of the computer that receives it. Every system has one table: `WindowsKeys.cpp`, `MacKeys.cpp`.
 2. The encryption is [Monocypher](https://monocypher.org) 4.0.3, two files in `third_party/monocypher`, compiled into the app:
 
 | For | Protocol 2 | Protocol 3 |
@@ -32,5 +32,5 @@ Protocol 2 sends keys as Windows codes, so a Mac with the mouse would have to pr
 
 - This is the first third-party library in the app. Its [list of known bugs](https://monocypher.org/bugs) has to be watched.
 - InputHop 2 and 3 do not connect. They say "Different InputHop versions".
-- **The Mac app still speaks protocol 2.** It cannot connect until it moves to the shared core, which is the next step.
+- The Mac app moves from Swift to the shared core in the same version, so there is no second implementation to keep in step.
 - A key that is not in the table is not sent.

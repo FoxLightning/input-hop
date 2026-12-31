@@ -10,7 +10,6 @@
 #include "FakeDesktop.h"
 #include "KeyNames.h"
 
-// The same scenarios as in mac/Sources/InputHopChecks: both second computers must behave alike.
 namespace
 {
 using testing::ElementsAre;
@@ -81,6 +80,7 @@ TEST_F(GuestInputTest, MovesAndStopsAtTheScreenEdge)
     Move(100, 10);
     Move(0, 5000);
     EXPECT_THAT(desktop.Take(), ElementsAre("move 104,409", "move 104,799"));
+    EXPECT_EQ(desktop.lastStep, (ScreenPoint{0, 5000})) << "a game needs the whole movement";
     EXPECT_THAT(sent, IsEmpty());
 }
 
@@ -128,7 +128,6 @@ TEST_F(GuestInputTest, SlowSpeedKeepsFractions)
     EXPECT_THAT(desktop.Take(), ElementsAre("move 5,4", "move 6,4"));
 }
 
-// Only on Windows: the Mac app reads the speed once, when it starts.
 TEST_F(GuestInputTest, SpeedChangesWithoutReconnecting)
 {
     Enter(Side::Right, 0);
@@ -197,6 +196,18 @@ TEST_F(GuestInputTest, Keys)
                 ElementsAre("key 70004 down", "key 70004 down", "key 70004 up", "key C00E9 down", "key C00E9 up"));
 }
 
+TEST_F(GuestInputTest, SwapsCtrlAndWin)
+{
+    GuestInput swapped{desktop, [](const Msg&) {}, speed, true};
+    swapped.Handle(Message(MsgType::Enter));
+    desktop.Take();
+    for (const KeyUsage key : {UsageLeftCtrl, UsageRightCtrl, UsageLeftWin, UsageA})
+        swapped.Handle(Message(MsgType::Key, 0, 1, static_cast<int32_t>(key)));
+    EXPECT_THAT(desktop.Take(), ElementsAre("key 700E3 down", "key 700E7 down", "key 700E0 down", "key 70004 down"));
+    swapped.ReleaseAll();
+    EXPECT_THAT(desktop.Take(), ElementsAre("key 70004 up", "key 700E0 up", "key 700E7 up", "key 700E3 up"));
+}
+
 TEST_F(GuestInputTest, IgnoresImpossibleKeys)
 {
     Enter();
@@ -215,7 +226,7 @@ TEST_F(GuestInputTest, ReleasesEverythingOnLeave)
     Button(0, true);
     desktop.Take();
     input.Handle(Message(MsgType::Leave));
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 700E2 up", "key 70004 up", "left up"));
+    EXPECT_THAT(desktop.Take(), ElementsAre("key 70004 up", "key 700E2 up", "left up"));
     input.ReleaseAll();
     EXPECT_THAT(desktop.Take(), IsEmpty()) << "released twice";
 }

@@ -11,7 +11,7 @@ namespace
 {
 TEST(WindowsDesktop, LandsOnTheExactPixel)
 {
-    for (const Rect& v : {Rect{0, 0, 1920, 1080}, Rect{0, 0, 1366, 768}, Rect{-2560, -300, 3440, 1440}})
+    for (const ScreenRect& v : {ScreenRect{0, 0, 1920, 1080}, ScreenRect{0, 0, 1366, 768}, ScreenRect{-2560, -300, 3440, 1440}})
     {
         // This is how Windows turns 0..65535 back into pixels.
         const auto pixel = [](LONG absolute, int32_t origin, int32_t size)

@@ -6,6 +6,8 @@
 #include <string>
 #include <thread>
 
+#include "System.h"
+
 namespace
 {
 constexpr size_t FrameSize = sizeof(Msg) + CipherStream::TagSize;
@@ -182,6 +184,7 @@ PingStats Link::TakePing()
 // A 1000-8000 Hz mouse would flood Wi-Fi with packets, so movements within MinSendInterval are merged.
 void Link::SendLoop(CipherStream& tx)
 {
+    KeepThreadFast();
     std::vector<Msg> batch;
     auto nextPing = std::chrono::steady_clock::now();
     for (;;)

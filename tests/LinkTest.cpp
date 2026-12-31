@@ -43,7 +43,7 @@ protected:
     }
 
     Key256 master{};
-    SOCKET guestSocket = INVALID_SOCKET, hostSocket = INVALID_SOCKET;
+    Socket guestSocket = NoSocket, hostSocket = NoSocket;
     Link host, guest;
 };
 
@@ -119,17 +119,18 @@ TEST_F(LinkTest, NoticesAnotherVersion)
     constexpr std::array<uint8_t, 20> Old = {'M', 'B', 'R', '2', 1, 2, 3};
     for (const bool isHost : {true, false})
     {
-        SOCKET peer = INVALID_SOCKET, own = INVALID_SOCKET;
+        Socket peer = NoSocket, own = NoSocket;
         ASSERT_NO_FATAL_FAILURE(MakePair(peer, own));
         ASSERT_TRUE(SendAll(peer, Old.data(), Old.size()));
         Link link;
         EXPECT_EQ(
             link.Run(own, master, isHost, [] { ADD_FAILURE() << "connected"; }, [](const Msg&) {}), LinkResult::WrongVersion);
         // The other side gets the greeting, so it can notice the same, and nothing after it.
-        std::array<char, 64> got{};
-        EXPECT_EQ(recv(peer, got.data(), static_cast<int>(got.size()), MSG_WAITALL), 20);
+        std::array<char, 20> got{};
+        EXPECT_TRUE(ReceiveAll(peer, got.data(), got.size()));
         EXPECT_EQ(std::memcmp(got.data(), "MBR3", 4), 0);
-        closesocket(peer);
+        EXPECT_FALSE(ReceiveAll(peer, got.data(), 1));
+        Close(peer);
     }
 }
 
@@ -139,7 +140,7 @@ TEST_F(LinkTest, RefusesAnotherProgram)
     const std::string request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
     EXPECT_TRUE(SendAll(guestSocket, request.data(), request.size()));
     EXPECT_EQ(result.get(), LinkResult::HandshakeFailed);
-    closesocket(guestSocket);
+    Close(guestSocket);
 }
 
 TEST_F(LinkTest, MeasuresPing)
@@ -209,14 +210,11 @@ protected:
 
     void TearDown() override
     {
-        closesocket(guestSocket);
+        Close(guestSocket);
         if (result.valid()) result.get();
     }
 
-    bool Receive(void* data, size_t size) const
-    {
-        return recv(guestSocket, static_cast<char*>(data), static_cast<int>(size), MSG_WAITALL) == static_cast<int>(size);
-    }
+    bool Receive(void* data, size_t size) const { return ReceiveAll(guestSocket, data, size); }
 
     bool Send(const std::array<uint8_t, 12>& plain)
     {

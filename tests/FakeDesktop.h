@@ -11,16 +11,16 @@
 class FakeDesktop final : public Desktop
 {
 public:
-    std::vector<Rect> monitors{{0, 0, 1000, 800}};
-    Point cursor{};
+    std::vector<ScreenRect> monitors{{0, 0, 1000, 800}};
+    ScreenPoint cursor{};
     uint64_t now = 1000;
 
     std::vector<std::string> Take() { return std::exchange(m_log, {}); }
 
-    [[nodiscard]] Rect VirtualScreen() const override
+    [[nodiscard]] ScreenRect VirtualScreen() const override
     {
-        Rect all = monitors.front();
-        for (const Rect& m : monitors)
+        ScreenRect all = monitors.front();
+        for (const ScreenRect& m : monitors)
         {
             all.left = std::min(all.left, m.left);
             all.top = std::min(all.top, m.top);
@@ -30,9 +30,9 @@ public:
         return all;
     }
 
-    [[nodiscard]] Rect MonitorRect(Point p) const override
+    [[nodiscard]] ScreenRect MonitorRect(ScreenPoint p) const override
     {
-        const auto distance = [p](const Rect& m)
+        const auto distance = [p](const ScreenRect& m)
         {
             const long long dx = p.x - std::clamp(p.x, m.left, m.right - 1), dy = p.y - std::clamp(p.y, m.top, m.bottom - 1);
             return dx * dx + dy * dy;
@@ -40,18 +40,21 @@ public:
         return *std::ranges::min_element(monitors, {}, distance);
     }
 
-    [[nodiscard]] bool HasMonitor(Point p) const override
+    [[nodiscard]] bool HasMonitor(ScreenPoint p) const override
     {
-        return std::ranges::any_of(monitors, [p](const Rect& m)
+        return std::ranges::any_of(monitors, [p](const ScreenRect& m)
                                    { return p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.bottom; });
     }
 
-    void ReadCursor(Point& p) const override { p = cursor; }
+    void ReadCursor(ScreenPoint& p) const override { p = cursor; }
     [[nodiscard]] uint64_t NowMs() const override { return now; }
 
-    void MoveCursor(Point p) override
+    ScreenPoint lastStep{};
+
+    void MoveCursor(ScreenPoint p, int32_t dx, int32_t dy) override
     {
         cursor = p;
+        lastStep = {dx, dy};
         m_log.push_back("move " + std::to_string(p.x) + "," + std::to_string(p.y));
     }
 

@@ -9,7 +9,7 @@ namespace
 constexpr int32_t CornerGuard = 40;
 }
 
-bool HostInput::TryEnter(Point from, Point to)
+bool HostInput::TryEnter(ScreenPoint from, ScreenPoint to)
 {
     const Side side = m_side;
     if (m_remote || !CrossesEdge(m_desktop, from, to, side, CornerGuard)) return false;

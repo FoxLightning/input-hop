@@ -1,9 +1,27 @@
 #include "Bridge.h"
 
 #include <chrono>
+#include <future>
 
 #include "GuestInput.h"
 #include "Net.h"
+#include "System.h"
+
+namespace
+{
+// A name lookup cannot be interrupted, so it has its own thread, which may live longer than the Bridge.
+std::vector<Ip4> ResolveUntilStopped(const std::wstring& name, const std::atomic<bool>& stop)
+{
+    // An exception is not lost: packaged_task passes it to result.get().
+    // NOLINTNEXTLINE(bugprone-exception-escape)
+    std::packaged_task<std::vector<Ip4>()> lookup([name] { return Resolve(name); });
+    auto result = lookup.get_future();
+    std::thread(std::move(lookup)).detach();
+    while (!stop)
+        if (result.wait_for(std::chrono::milliseconds(100)) == std::future_status::ready) return result.get();
+    return {};
+}
+}
 
 void Bridge::Start(const Settings& settings, const Key256& master)
 {
@@ -12,7 +30,12 @@ void Bridge::Start(const Settings& settings, const Key256& master)
     Update(settings.side, settings.speedPercent);
     m_master = master;
     m_stop = false;
-    m_thread = std::thread([this] { m_settings.isHost ? HostLoop() : GuestLoop(); });
+    m_thread = std::thread(
+        [this]
+        {
+            KeepThreadFast();
+            m_settings.isHost ? HostLoop() : GuestLoop();
+        });
 }
 
 void Bridge::Stop()
@@ -76,7 +99,8 @@ void Bridge::GuestLoop()
     m_onStatus(Status::Connecting);
     while (!m_stop)
     {
-        const std::vector<Ip4> addresses = Resolve(m_settings.address);
+        const std::vector<Ip4> addresses = ResolveUntilStopped(m_settings.address, m_stop);
+        if (m_stop) break;
         if (addresses.empty())
         {
             m_onStatus(Status::HostNotFound);
@@ -93,7 +117,7 @@ void Bridge::GuestLoop()
             continue;
         }
 
-        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent);
+        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent, m_settings.swapCtrlAndWin);
         const LinkResult result = m_link.Run(
             s, m_master, false,
             [&]
