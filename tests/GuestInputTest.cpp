@@ -3,6 +3,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <tuple>
 
@@ -33,7 +34,8 @@ class GuestInputTest : public testing::Test
 protected:
     FakeDesktop desktop;
     std::vector<Msg> sent;
-    GuestInput input{desktop, [this](const Msg& msg) { sent.push_back(msg); }, 100};
+    std::atomic<int> speed{100};
+    GuestInput input{desktop, [this](const Msg& msg) { sent.push_back(msg); }, speed};
 
     void Enter(Side side = Side::Right, int32_t ratio = Middle)
     {
@@ -140,10 +142,20 @@ TEST_F(GuestInputTest, LandsOnTheExactPixel)
 
 TEST_F(GuestInputTest, SlowSpeedKeepsFractions)
 {
-    GuestInput slow(desktop, [](const Msg&) {}, 50);
-    slow.Handle(Message(MsgType::Enter, 0, 0, 0));
-    for (int i = 0; i < 4; ++i) slow.Handle(Message(MsgType::Move, 0, 0, 1));
-    EXPECT_THAT(desktop.Take(), ElementsAre("move 4,4", "move 5,4", "move 6,4"));
+    speed = 50;
+    Enter(Side::Right, 0);
+    for (int i = 0; i < 4; ++i) Move(1);
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 5,4", "move 6,4"));
+}
+
+// Only on Windows: the Mac app reads the speed once, when it starts.
+TEST_F(GuestInputTest, SpeedChangesWithoutReconnecting)
+{
+    Enter(Side::Right, 0);
+    Move(10);
+    speed = 200;
+    Move(10);
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 14,4", "move 34,4"));
 }
 
 TEST_F(GuestInputTest, NoticesATouchpadAfterAPause)

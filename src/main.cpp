@@ -22,14 +22,14 @@ constexpr UINT WM_APP_TRAY = WM_APP + 11;
 constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr int ClientWidth = 440, ClientHeight = 404;
+constexpr int ClientWidth = 440, ClientHeight = 364;
 constexpr UINT_PTR PingTimer = 1;
 
 // clang-format off
 enum ControlId
 {
-    IdRoleHost = 100, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdSideLabel, IdSide, IdNameLabel, IdNames,
-    IdAddressLabel, IdAddress, IdSpeedLabel, IdSpeed, IdSpeedPercent, IdAutostart, IdStart, IdStatus, IdHint,
+    IdRoleHost = 100, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdNameLabel, IdNames,
+    IdAddressLabel, IdAddress, IdStart, IdSettings, IdStatus, IdHint,
     IdTrayOpen, IdTrayExit, IdPing
 };
 // clang-format on
@@ -53,25 +53,20 @@ const ControlDef Controls[] = {
     {IdCode, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 96, 290, 24, 0},
     {IdNewCode, L"BUTTON", L"New code", WS_TABSTOP, 314, 95, 110, 26, 1},
 
-    {IdSideLabel, L"STATIC", L"The second computer is:", 0, 16, 137, 160, 18, 1},
-    {IdSide, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 180, 133, 126, 140, 1},
-    {IdNameLabel, L"STATIC", L"On the second computer, enter one of these addresses:", 0, 16, 172, 408, 18, 1},
-    {IdNames, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 16, 192, 408, 24, 1},
+    {IdNameLabel, L"STATIC", L"On the second computer, enter one of these addresses:", 0, 16, 134, 408, 18, 1},
+    {IdNames, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 16, 154, 408, 24, 1},
 
     {IdAddressLabel, L"STATIC", L"Address of the computer with the mouse:", 0, 16, 134, 408, 18, 2},
     {IdAddress, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 154, 290, 24, 2},
-    {IdSpeedLabel, L"STATIC", L"Cursor speed:", 0, 16, 195, 120, 18, 2},
-    {IdSpeed, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_NUMBER, 140, 192, 50, 24, 2},
-    {IdSpeedPercent, L"STATIC", L"%", 0, 196, 195, 20, 18, 2},
 
-    {IdAutostart, L"BUTTON", L"Start with Windows", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 228, 408, 22, 0},
-    {IdStart, L"BUTTON", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 262, 130, 32, 0},
-    {IdStatus, L"STATIC", L"", 0, 160, 262, 264, 34, 0},
-    {IdPing, L"STATIC", L"", 0, 16, 300, 408, 18, 0},
+    {IdStart, L"BUTTON", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 194, 130, 32, 0},
+    {IdSettings, L"BUTTON", L"Settings...", WS_TABSTOP, 154, 194, 110, 32, 0},
+    {IdStatus, L"STATIC", L"", 0, 16, 238, 408, 18, 0},
+    {IdPing, L"STATIC", L"", 0, 16, 258, 408, 18, 0},
     {IdHint, L"STATIC",
      L"Ctrl+Alt+Home on the computer with the mouse switches it manually.\r\n"
      L"Closing the window leaves the program running in the tray. To exit, right-click its icon.",
-     0, 16, 324, 408, 66, 0},
+     0, 16, 284, 408, 66, 0},
 };
 // clang-format on
 
@@ -125,15 +120,18 @@ Settings LoadSettings()
     return s;
 }
 
+void WriteSetting(const wchar_t* key, const std::wstring& value)
+{
+    WritePrivateProfileStringW(AppName, key, value.c_str(), SettingsPath().c_str());
+}
+
 void SaveSettings(const Settings& s)
 {
-    const auto write = [](const wchar_t* key, const std::wstring& value)
-    { WritePrivateProfileStringW(AppName, key, value.c_str(), SettingsPath().c_str()); };
-    write(L"role", s.isHost ? L"host" : L"guest");
-    write(L"side", std::to_wstring(static_cast<int>(s.side)));
-    write(L"code", s.code);
-    write(L"address", s.address);
-    write(L"speed", std::to_wstring(s.speedPercent));
+    WriteSetting(L"role", s.isHost ? L"host" : L"guest");
+    WriteSetting(L"side", std::to_wstring(static_cast<int>(s.side)));
+    WriteSetting(L"code", s.code);
+    WriteSetting(L"address", s.address);
+    WriteSetting(L"speed", std::to_wstring(s.speedPercent));
 }
 
 bool AutostartEnabled()
@@ -274,7 +272,7 @@ void UpdateControls()
     for (const auto& c : Controls)
     {
         if (c.role) ShowWindow(Ctl(c.id), (c.role == 1) == host ? SW_SHOW : SW_HIDE);
-        if (c.id != IdStart && c.id != IdAutostart && c.id != IdStatus && c.id != IdPing && c.id != IdHint && c.id != IdNames)
+        if (c.id != IdStart && c.id != IdSettings && c.id != IdStatus && c.id != IdPing && c.id != IdHint && c.id != IdNames)
             EnableWindow(Ctl(c.id), !running);
     }
     SendMessageW(Ctl(IdCode), EM_SETREADONLY, host, 0);
@@ -299,18 +297,16 @@ void ShowMainWindow()
 {
     SetWindowTextW(Ctl(IdNames), LocalAddresses().c_str());
     ShowWindow(g_window, SW_SHOWNORMAL);
-    SetForegroundWindow(g_window);
+    // While a dialog is open, the main window is disabled: show the dialog.
+    SetForegroundWindow(GetLastActivePopup(g_window));
 }
 
 void StartBridge()
 {
-    Settings s;
+    Settings s = LoadSettings();
     s.isHost = HostSelected();
-    s.side = static_cast<Side>(std::max(0, ComboBox_GetCurSel(Ctl(IdSide))));
     s.code = GetText(IdCode);
     s.address = GetText(IdAddress);
-    s.speedPercent = std::clamp(_wtoi(GetText(IdSpeed).c_str()), 10, 500);
-    SetWindowTextW(Ctl(IdSpeed), std::to_wstring(s.speedPercent).c_str());
 
     const auto fail = [&](const wchar_t* text, int focus)
     {
@@ -348,23 +344,54 @@ void ShowTrayMenu()
     DestroyMenu(menu);
 }
 
+INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
+{
+    HWND side = GetDlgItem(dlg, IDC_SIDE);
+    if (msg == WM_INITDIALOG)
+    {
+        const Settings s = LoadSettings();
+        for (const wchar_t* text : {L"On the right", L"On the left", L"Above", L"Below"}) ComboBox_AddString(side, text);
+        ComboBox_SetCurSel(side, static_cast<int>(s.side));
+        SetDlgItemInt(dlg, IDC_SPEED, static_cast<UINT>(s.speedPercent), FALSE);
+        CheckDlgButton(dlg, IDC_AUTOSTART, AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
+        // The side matters only on the computer with the mouse, the speed only on the second one.
+        EnableWindow(side, HostSelected());
+        EnableWindow(GetDlgItem(dlg, IDC_SPEED), !HostSelected());
+        return TRUE;
+    }
+    if (msg != WM_COMMAND) return FALSE;
+    switch (LOWORD(wParam))
+    {
+    case IDOK:
+    {
+        WriteSetting(L"side", std::to_wstring(ComboBox_GetCurSel(side)));
+        BOOL entered = FALSE;
+        const UINT speed = GetDlgItemInt(dlg, IDC_SPEED, &entered, FALSE);
+        if (entered) WriteSetting(L"speed", std::to_wstring(std::clamp(speed, 10u, 500u)));
+        const Settings s = LoadSettings();
+        g_bridge->Update(s.side, s.speedPercent);
+        const bool autostart = IsDlgButtonChecked(dlg, IDC_AUTOSTART) == BST_CHECKED;
+        if (autostart != AutostartEnabled()) SetAutostart(autostart);
+        EndDialog(dlg, IDOK);
+        return TRUE;
+    }
+    case IDCANCEL: EndDialog(dlg, IDCANCEL); return TRUE;
+    }
+    return FALSE;
+}
+
 void CreateControls()
 {
     for (const auto& c : Controls)
         CreateWindowExW(0, c.cls, c.text, WS_CHILD | (c.role ? 0 : WS_VISIBLE) | c.style, 0, 0, 10, 10, g_window,
                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(c.id)), g_instance, nullptr);
 
-    for (const wchar_t* side : {L"on the right", L"on the left", L"above", L"below"}) ComboBox_AddString(Ctl(IdSide), side);
-
     Settings s = LoadSettings();
     if (s.isHost && NormalizePairingCode(s.code).empty()) s.code = GeneratePairingCode();
     CheckRadioButton(g_window, IdRoleHost, IdRoleGuest, s.isHost ? IdRoleHost : IdRoleGuest);
-    ComboBox_SetCurSel(Ctl(IdSide), static_cast<int>(s.side));
     SetWindowTextW(Ctl(IdCode), s.code.c_str());
     SetWindowTextW(Ctl(IdAddress), s.address.c_str());
-    SetWindowTextW(Ctl(IdSpeed), std::to_wstring(s.speedPercent).c_str());
     SetWindowTextW(Ctl(IdNames), LocalAddresses().c_str());
-    Button_SetCheck(Ctl(IdAutostart), AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
     ShowStatus(Status::Stopped);
 }
 
@@ -382,7 +409,7 @@ void OnCommand(int id)
         UpdateControls();
         break;
     case IdNewCode: SetWindowTextW(Ctl(IdCode), GeneratePairingCode().c_str()); break;
-    case IdAutostart: SetAutostart(Button_GetCheck(Ctl(IdAutostart)) == BST_CHECKED); break;
+    case IdSettings: DialogBoxParamW(g_instance, MAKEINTRESOURCEW(IDD_SETTINGS), g_window, SettingsProc, 0); break;
     case IdStart:
         if (g_bridge->Running())
         {
@@ -416,7 +443,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (wParam == PingTimer) ShowPing();
         return 0;
     case WM_APP_TRAY:
-        if (lParam == WM_LBUTTONUP) ShowMainWindow();
+        // Start and Exit must not work behind an open dialog.
+        if (lParam == WM_LBUTTONUP || (lParam == WM_RBUTTONUP && !IsWindowEnabled(hwnd))) ShowMainWindow();
         else if (lParam == WM_RBUTTONUP) ShowTrayMenu();
         return 0;
     case WM_DPICHANGED:

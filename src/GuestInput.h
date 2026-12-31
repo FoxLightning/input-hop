@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <atomic>
 #include <functional>
 #include <vector>
 
@@ -10,9 +11,9 @@
 class GuestInput
 {
 public:
-    // post sends a message to the computer with the mouse.
-    GuestInput(Desktop& desktop, std::function<void(const Msg&)> post, int speedPercent)
-        : m_desktop(desktop), m_post(std::move(post)), m_speed(speedPercent / 100.0)
+    // post sends a message to the computer with the mouse. The speed may change at any moment.
+    GuestInput(Desktop& desktop, std::function<void(const Msg&)> post, const std::atomic<int>& speedPercent)
+        : m_desktop(desktop), m_post(std::move(post)), m_speedPercent(speedPercent)
     {
     }
 
@@ -29,7 +30,7 @@ private:
 
     Desktop& m_desktop;
     std::function<void(const Msg&)> m_post;
-    double m_speed;
+    const std::atomic<int>& m_speedPercent;
     double m_restX = 0, m_restY = 0;
     bool m_inside = false;
     Side m_returnSide = Side::Left;

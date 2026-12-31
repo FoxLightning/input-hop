@@ -82,8 +82,9 @@ void GuestInput::Move(int32_t dx, int32_t dy)
     // A touchpad may have moved the cursor during the pause.
     if (m_desktop.NowMs() - m_lastMove > 100) m_desktop.ReadCursor(m_pos);
 
-    m_restX += dx * m_speed;
-    m_restY += dy * m_speed;
+    const double speed = m_speedPercent / 100.0;
+    m_restX += dx * speed;
+    m_restY += dy * speed;
     const LONG stepX = static_cast<LONG>(std::trunc(m_restX)), stepY = static_cast<LONG>(std::trunc(m_restY));
     m_restX -= stepX;
     m_restY -= stepY;
