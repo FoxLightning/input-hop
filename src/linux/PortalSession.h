@@ -25,9 +25,8 @@ public:
 
     // CreateSession. Some portals want other arguments before the options.
     void Create(const QVariantList& before, QVariantMap options, std::function<void()> onCreated);
-    // A question that is answered later, maybe by the user. A refusal closes the session, unless there is onRefused.
-    void Ask(const QString& method, const QVariantList& before, QVariantMap options, const QVariantList& after, Answer onAnswer,
-             std::function<void()> onRefused = {});
+    // A question that is answered later, maybe by the user. A refusal ends the session: the portal closes it too.
+    void Ask(const QString& method, const QVariantList& before, QVariantMap options, const QVariantList& after, Answer onAnswer);
     // A message without an answer.
     void Tell(const QString& method, const QVariantMap& options);
     // The connection for libei, or -1.
@@ -42,7 +41,7 @@ private slots:
 private:
     void End(PortalEnd end);
     void Request(const QString& method, const QVariantList& before, QVariantMap options, const QVariantList& after,
-                 Answer onAnswer, std::function<void()> onRefused);
+                 Answer onAnswer);
 
     const QString m_interface;
     std::function<void(PortalEnd)> m_onClosed; // Empty after the end.

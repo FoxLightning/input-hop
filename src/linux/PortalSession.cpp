@@ -5,6 +5,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDBusUnixFileDescriptor>
 #include <fcntl.h>
 #include <atomic>
@@ -66,6 +67,10 @@ private:
 PortalSession::PortalSession(QString interface, std::function<void(PortalEnd)> onClosed)
     : m_interface(std::move(interface)), m_onClosed(std::move(onClosed))
 {
+    // A portal that has crashed answers nothing and closes nothing. Without this the input could stay caught.
+    const auto* watcher =
+        new QDBusServiceWatcher(PortalService, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForUnregistration, this);
+    connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] { End(PortalEnd::Failure); });
 }
 
 void PortalSession::Create(const QVariantList& before, QVariantMap options, std::function<void()> onCreated)
@@ -81,34 +86,30 @@ void PortalSession::Create(const QVariantList& before, QVariantMap options, std:
             {
                 m_path = QDBusObjectPath(path);
                 onCreated();
-            },
-            {});
+            });
 }
 
 void PortalSession::Ask(const QString& method, const QVariantList& before, QVariantMap options, const QVariantList& after,
-                        Answer onAnswer, std::function<void()> onRefused)
+                        Answer onAnswer)
 {
-    Request(method, QVariantList{QVariant::fromValue(m_path)} + before, std::move(options), after, std::move(onAnswer),
-            std::move(onRefused));
+    Request(method, QVariantList{QVariant::fromValue(m_path)} + before, std::move(options), after, std::move(onAnswer));
 }
 
 void PortalSession::Request(const QString& method, const QVariantList& before, QVariantMap options, const QVariantList& after,
-                            Answer onAnswer, std::function<void()> onRefused)
+                            Answer onAnswer)
 {
     const QString token = NewToken();
     options[QStringLiteral("handle_token")] = token;
     const QString path = PathOf(QStringLiteral("request"), token);
     m_requests.push_back(path);
-    auto* answer = new PortalAnswer(
-        this, path,
-        [this, path, onAnswer = std::move(onAnswer), onRefused = std::move(onRefused)](uint response, const QVariantMap& results)
-        {
-            std::erase(m_requests, path);
-            if (!m_onClosed) return;
-            if (response == Success) onAnswer(results);
-            else if (onRefused) onRefused();
-            else End(response == RefusedByUser ? PortalEnd::ByUser : PortalEnd::Failure);
-        });
+    auto* answer = new PortalAnswer(this, path,
+                                    [this, path, onAnswer = std::move(onAnswer)](uint response, const QVariantMap& results)
+                                    {
+                                        std::erase(m_requests, path);
+                                        if (!m_onClosed) return;
+                                        if (response == Success) onAnswer(results);
+                                        else End(response == RefusedByUser ? PortalEnd::ByUser : PortalEnd::Failure);
+                                    });
 
     QDBusMessage message = QDBusMessage::createMethodCall(PortalService, PortalPath, m_interface, method);
     message.setArguments(before + QVariantList{options} + after);

@@ -30,11 +30,12 @@ GTK 3 was considered: the app would be as small, but would look foreign in KDE a
 
 ## What KDE 6.6 does differently
 
-This comes from its source code. The held button, the held key and the exact position were also seen in tests.
+This comes from its source code. The held button, the held key, the layout and the exact position were also seen in tests.
 
 - **`Disable` enables.** The portal calls the wrong function, so the capture is stopped with an empty list of barriers.
 - **A barrier must cover the whole edge of a screen.** So there is no guard near the corners, and an edge that is covered in part by another monitor has no barrier.
 - **A held button or key does not stop the crossing**, and the first computer never hears that it was released. InputHop cannot see or repair this.
+- **Caps Lock, Num Lock and layout keys also change the host.** KDE updates its own keyboard before it gives the key to InputHop. InputHop cannot prevent this.
 - **The lock screen does not stop the crossing.** The host stays locked, but the client can be used.
 - **Another keyboard keeps the held keys.** When its settings change, KDE takes the keyboard back and gives a new one, and still expects the releases.
 - **An exact position is not a movement.** Games that hold the mouse do not notice it. So every step is sent twice: as a movement, then as a position.
@@ -44,6 +45,8 @@ This comes from its source code. The held button, the held key and the exact pos
 ## Consequences
 
 - `Ctrl+Alt+Home` only brings the cursor back: a program cannot start the capture itself.
+- A portal that has crashed says nothing, and before Plasma 6.6.7 the input could stay caught ([KDE bug](https://bugs.kde.org/show_bug.cgi?id=523515)). So `PortalSession` watches the portal and treats its end as the end of the session. That closes the libei connection, and KWin gives the input back.
+- The portal ends the whole session if barriers are placed for screens that have just changed. So `LinuxCapture` waits for the new screens first.
 - If the portal of the client crashes, InputHop asks for a new session by itself, up to five times in a row. The stored permission makes this possible without a question. If the user stops the session in KDE, it stays stopped. The host would have to ask, so it waits for **Start**.
 - Wayland does not tell where the cursor is. If the mouse of the second computer has moved it, the cursor jumps back at the next movement.
 - Building needs Qt 6 and libei, the tests also libeis.

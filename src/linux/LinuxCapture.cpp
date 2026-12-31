@@ -104,6 +104,7 @@ private:
     Side m_side = Side::Right;
     std::vector<ScreenRect> m_screens;
     uint m_zoneSet = 0;
+    bool m_screensOld = false; // They have changed, and the new ones are not known yet.
     int m_placing = 0; // The number of the last PlaceBarriers. The answers to the earlier ones do not count.
     HostInput* m_host = nullptr; // Only while connected to the second computer.
     std::function<void(bool)> m_started;
@@ -161,6 +162,7 @@ void CaptureWorker::AskZones()
                   {
                       m_screens = ReadZones(results[QStringLiteral("zones")]);
                       m_zoneSet = results[QStringLiteral("zone_set")].toUInt();
+                      m_screensOld = m_screensTimer->isActive();
                       m_desktop.SetScreens(m_screens);
                       if (const auto onReady = std::exchange(m_onReady, {})) onReady();
                       if (m_host) PlaceBarriers();
@@ -170,26 +172,22 @@ void CaptureWorker::AskZones()
 // With no second computer there are no barriers. The portal also has Disable, but in KDE 6.6 it enables instead.
 void CaptureWorker::PlaceBarriers()
 {
+    const int placing = ++m_placing;
+    // The portal ends the whole session if the barriers are for the old screens. AskZones comes back here with the new ones.
+    if (m_screensOld) return;
     QList<QVariantMap> barriers;
     if (m_host)
         for (const Barrier& b : BarriersAt(m_side, m_screens))
             barriers.append({{QStringLiteral("barrier_id"), static_cast<uint>(barriers.size() + 1)},
                              {QStringLiteral("position"), QVariant::fromValue(b)}});
-    const int placing = ++m_placing;
-    m_portal->Ask(
-        QStringLiteral("SetPointerBarriers"), {}, {}, {QVariant::fromValue(barriers), m_zoneSet},
-        [this, placing, placed = barriers.size()](const QVariantMap& results)
-        {
-            if (!m_host || placing != m_placing) return;
-            const auto failed = qdbus_cast<QList<uint>>(results[QStringLiteral("failed_barriers")]);
-            if (failed.size() < placed) m_portal->Tell(QStringLiteral("Enable"), {});
-            ReportStart(failed.size() < placed);
-        },
-        // The screens have just changed. New barriers follow when the desktop has reported it.
-        [this, placing]
-        {
-            if (placing == m_placing) ReportStart(false);
-        });
+    m_portal->Ask(QStringLiteral("SetPointerBarriers"), {}, {}, {QVariant::fromValue(barriers), m_zoneSet},
+                  [this, placing, placed = barriers.size()](const QVariantMap& results)
+                  {
+                      if (!m_host || placing != m_placing) return;
+                      const auto failed = qdbus_cast<QList<uint>>(results[QStringLiteral("failed_barriers")]);
+                      if (failed.size() < placed) m_portal->Tell(QStringLiteral("Enable"), {});
+                      ReportStart(failed.size() < placed);
+                  });
 }
 
 void CaptureWorker::ReportStart(bool ok)
@@ -254,7 +252,9 @@ void CaptureWorker::OnDisabled(const QDBusObjectPath& session, const QVariantMap
 
 void CaptureWorker::OnZonesChanged(const QDBusObjectPath& session, const QVariantMap& /*options*/)
 {
-    if (IsMine(session)) m_screensTimer->start();
+    if (!IsMine(session)) return;
+    m_screensOld = true;
+    m_screensTimer->start();
 }
 
 void CaptureWorker::Release(ScreenPoint p)
@@ -285,6 +285,7 @@ void CaptureWorker::Close()
     m_portal.reset();
     m_input = {};
     m_active = false;
+    m_screensOld = false;
 }
 
 LinuxCapture::LinuxCapture(LinuxDesktop& desktop) : m_worker(new CaptureWorker(desktop))
