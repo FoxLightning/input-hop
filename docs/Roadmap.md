@@ -17,7 +17,7 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
-| 7. Several clients | step 1 of 4 is written, see [ADR 005](ADR/005_SeveralClients.md). **Next: build it on Windows and on a Mac, then step 2** |
+| 7. Several clients | step 1 of 4 is written, see [ADR 005](ADR/005_SeveralClients.md). Built and tried on Windows. **Next: build it on a Mac, then step 2** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
@@ -105,10 +105,10 @@ Not known: which macOS version the experiment ran on. [Reports about macOS 27.3]
 
 The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). Step 1 changes nothing for the user: `HostInput` and `Capture` can do several sides, Manual clients and the shortcuts for them, but `Bridge` still gives them one client with a side. The protocol is the same, so it works with 3.0.0.
 
-Step 1 was built and tested only on Linux, without a real mouse. The Windows capture was only tried against an imitation of Windows, the code for the Mac was never compiled. To be done by hand:
+Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. The code for the Mac was never compiled. To be done by hand:
 
-1. Build it on Windows and on a Mac. `Capture` has changed, so `WindowsCapture.cpp` and `NoCapture` in `main.mm` have too.
-2. On a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
+1. Build it on a Mac. `Capture` has changed, so `NoCapture` in `main.mm` has too.
+2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
 
 ## Not checked, small things
 

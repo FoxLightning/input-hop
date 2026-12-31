@@ -114,8 +114,7 @@ void ForgetReleasedKeys()
 LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam)
 {
     const auto& e = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
-    if (code != HC_ACTION || (e.flags & LLKHF_INJECTED) || e.vkCode > 255)
-        return CallNextHookEx(nullptr, code, wParam, lParam);
+    if (code != HC_ACTION || (e.flags & LLKHF_INJECTED) || e.vkCode > 255) return CallNextHookEx(nullptr, code, wParam, lParam);
 
     const bool down = !(e.flags & LLKHF_UP);
     if (e.vkCode == g_shortcutKey)

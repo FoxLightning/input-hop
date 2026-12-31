@@ -86,7 +86,7 @@ This comes from its source code.
 
 | Step | State |
 |---|---|
-| 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux, not built on Windows and on a Mac yet |
+| 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux and Windows, not built on a Mac yet |
 | 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | to be done |
 | 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | to be done |
 | 4. README, Security.md, Roadmap | to be done |

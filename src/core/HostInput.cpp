@@ -230,10 +230,10 @@ Shortcut HostInput::Key(KeyUsage key, bool down)
     if (!IsPossibleKey(key)) return Shortcut::None;
     if (down && (Held(KeyLeftCtrl) || Held(KeyRightCtrl)) && (Held(KeyLeftAlt) || Held(KeyRightAlt)))
     {
-        const Shortcut shortcut = key == KeyHome                      ? Shortcut::Toggle
+        const Shortcut shortcut = key == KeyHome                    ? Shortcut::Toggle
                                 : key == KeyPageDown && HasManual() ? Shortcut::Next
                                 : key == KeyPageUp && HasManual()   ? Shortcut::Previous
-                                                                      : Shortcut::None;
+                                                                    : Shortcut::None;
         if (shortcut != Shortcut::None)
         {
             // Not again for the auto-repeat.
