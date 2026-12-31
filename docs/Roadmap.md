@@ -4,7 +4,7 @@ What is done, what comes next, and what you need to know to continue. Written on
 
 ## Goal
 
-Windows, the Mac and later Linux can do the same: be the computer with the mouse (the *host*) or the second computer (the *guest*, called *client* in the window), with the same settings. The app logic does not depend on the window, on how input is caught, or on how it is sent. Old versions do not have to work with new ones.
+Windows, the Mac and Linux can do the same: be the computer with the mouse (the *host*) or the second computer (the *guest*, called *client* in the window), with the same settings. The app logic does not depend on the window, on how input is caught, or on how it is sent. Old versions do not have to work with new ones.
 
 ## State
 
@@ -15,12 +15,12 @@ Windows, the Mac and later Linux can do the same: be the computer with the mouse
 | 2. Protocol 3: USB HID keys, Monocypher | done, in `main` |
 | 3. Mac guest on the shared core, no Swift | done, in `main` |
 | 4. The same settings and windows | done, in `main`. One open question |
-| 5. Linux | **next** |
+| 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
 
-A Windows host and a Mac guest, both on 3.0.0, were tried on real computers and work together.
+A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
-Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md). How the connection is protected: [Security.md](Security.md).
+Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md). How the connection is protected: [Security.md](Security.md).
 
 ## How the code fits together
 
@@ -34,12 +34,13 @@ Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.
 | `src/core/Desktop.h`, `Capture` in `HostInput.h`, `SettingsStore` in `Settings.h`, `Net.h`, `System.h` | what every system has to provide |
 | `src/win` | all of it for Windows. Window: `main.cpp`, settings dialog: `res/app.rc` |
 | `src/mac` | all of it for a Mac except the capture: `NoCapture` in `main.mm` refuses to be the host |
+| `src/linux` | all of it for Linux, see [ADR 004](ADR/004_Linux.md). Window: `main.cpp` |
 | `src/posix` | sockets, random numbers and threads for the Mac and Linux |
 
 Rules that keep it working:
 
 - `src/core` includes no system headers.
-- `Capture` reports events, `HostInput` decides. On Wayland the system decides when the edge is crossed, and then the capture calls `HostInput::Enter` itself.
+- `Capture` reports events, `HostInput` decides. On Linux the system decides when the edge is crossed, and then the capture calls `HostInput::Enter` itself.
 - Threads: `Capture` calls `HostInput` always on one thread. `Capture::GuestLeft` comes from another one and must pass the event over.
 - Keys travel as USB HID usages (`Keys.h`). Every system translates its own codes in one table.
 - Raise `ProtocolVersion` in `Link.cpp` when an older InputHop cannot work with the new one, and the first number of the app version with it (`res/app.rc`, `res/app.manifest`, `mac/Info.plist`).
@@ -56,35 +57,28 @@ What both windows share:
 | Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
 | Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`. The Mac also has `running`, see the question below.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
 
 The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
 
-Open question for the owner: should both systems connect by themselves after a restart if they were running before? Now the Mac does, and Windows connects only when started with `--tray`, as "Start with Windows" does.
+Open question for the owner: should both systems connect by themselves after a restart if they were running before? Now the Mac does. Windows and Linux connect only when started with `--tray`, as "Start with Windows" and "Start at login" do.
 
 ## Step 5. Linux
 
-Ready: the core and `src/posix`. **Nothing has been compiled on Linux yet.** So first build the core and the tests there:
+Written for KDE Plasma on Wayland, both as the computer with the mouse and as the second one. The owner chose Qt 6 for the window. Why it is built this way, and what KDE does differently: [ADR 004](ADR/004_Linux.md). How to build and install it: [README](../README.md#linux).
 
-```sh
-cmake -S . -B build/linux -DINPUTHOP_TESTS=ON
-cmake --build build/linux -j
-ctest --test-dir build/linux --output-on-failure
-```
+Tried on 2026-12-31 between two separate KDE Plasma 6.6 desktops without a screen, on one computer: crossing and returning, buttons, wheel, keys and their repeat, `Ctrl+Alt+Home`, `Meta+Shift+Esc`, a game that holds the mouse, another side and another screen scale while connected, a refused permission, a crash of the portal, reconnecting.
 
-Then:
+On the same day the owner tried it on real computers: Linux as the second computer of a Windows host. Mouse and keyboard work. That host ran a 3.0.0 build from before this step.
 
-1. A table from USB HID to evdev codes.
-2. `Desktop` for the guest: the RemoteDesktop portal with libei on Wayland. It may not tell where the cursor is. `ReadCursor` is allowed to change nothing.
-3. `Capture` for the host: the InputCapture portal. The app places a barrier at the edge, the system says when it was crossed.
-4. A window and a tray icon.
+**Not tried yet:**
 
-Know before you start:
+1. Linux as the computer with a real mouse, keyboard and touchpad.
+2. Linux together with a Mac. The protocol is the same, so version 3.0.0 has to work.
+3. Several monitors.
+4. GNOME. The portals are the same, but [turning a session on again](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.InputCapture.html) had a problem in xdg-desktop-portal-gnome 46.0.
 
-- Support depends on the desktop, so do not promise "any Linux". Begin with one.
-- GNOME: [the portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.InputCapture.html) had a problem with turning a session on again in xdg-desktop-portal-gnome 46.0. KDE: [input can stay captured](https://bugs.kde.org/show_bug.cgi?id=523515) if the portal crashes.
-
-Open questions for the owner: which desktop first, whether X11 matters, what the window is made with. Flutter for all systems was discussed and not chosen: the windows are small, and the input, autostart and permissions stay native anyway.
+When KDE gets version 2 of the InputCapture portal, `LinuxCapture` can use `CreateSession2` and `Start` with a restore token. Then the computer with the mouse will not ask after every **Start**.
 
 ## Step 6. Mac as the host
 
@@ -125,7 +119,16 @@ cmake --build --preset clang --target format-check
 cmake --build --preset clang --target tidy
 ```
 
-On a Mac: `mac/build.sh`. The Mac code cannot be compiled on Windows, so a change in `src/mac` or `src/posix` is not finished until it was built on a Mac.
+On Linux, with the packages from the README:
+
+```sh
+cmake -S . -B build/linux -G Ninja -DINPUTHOP_TESTS=ON
+cmake --build build/linux
+ctest --test-dir build/linux --output-on-failure -j 4
+clang-format --dry-run --Werror src/linux/*.cpp src/linux/*.h tests/*.cpp tests/*.h
+```
+
+On a Mac: `mac/build.sh`. The code of one system cannot be compiled on another, so a change in `src/mac` is not finished until it was built on a Mac, and a change in `src/posix` until it was built on a Mac and on Linux.
 
 Traps that already cost time:
 
@@ -133,4 +136,5 @@ Traps that already cost time:
 - `template` is a keyword in Objective-C++: write `[image setTemplate:YES]`.
 - After every build macOS may ignore the old Accessibility permission. Remove InputHop from the list and allow it again.
 - The expected values in `CryptoTest.cpp` come from OpenSSL and Python. If they stop matching, the code is wrong, not the test.
+- `kwin_wayland --virtual` with its own `dbus-run-session` and `XDG_RUNTIME_DIR` is a whole KDE desktop without a screen. InputHop can be tried there without losing your own mouse.
 - Tests listen only on 127.0.0.1. Otherwise the Windows firewall asks about them.

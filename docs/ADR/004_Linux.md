@@ -1,0 +1,47 @@
+# 004. Linux: KDE Plasma on Wayland, portals and Qt
+
+- Status: accepted
+- Date: 2026-12-31
+- Version: InputHop 3.0.0
+
+## Context
+
+On Wayland a program cannot catch the mouse or move the cursor by itself. It has to ask the desktop, and every desktop supports this to a different degree. "Any Linux" cannot be promised, so one desktop had to be the first.
+
+## Decision
+
+1. **KDE Plasma on Wayland first.** The owner uses it. X11 is not supported.
+2. **Portals and libei.** The second computer uses the RemoteDesktop portal, the computer with the mouse the InputCapture portal. The input itself goes through libei. No root and no driver.
+3. **Qt 6 for the window and D-Bus.** It is native to KDE and has a tray icon. The app stays small, because Qt comes from the system.
+4. **Permission first, connection second.** Otherwise the cursor would leave the first computer and get stuck. The question is asked once per **Start**, not once per connection.
+
+GTK 3 was considered: the app would be as small, but would look foreign in KDE and need another library for the tray.
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| `PortalSession` | one permission of the user: asks, waits, notices the end |
+| `RemoteControl` | second computer: gets the permission, connects `LinuxDesktop` |
+| `LinuxDesktop` | replays the input, knows the screens |
+| `LinuxCapture` | computer with the mouse: gets the permission, places barriers at the edge, runs on its own thread |
+| `CapturedInput` | passes the caught input to `HostInput` |
+| `Barriers` | finds the edges with no other screen behind them |
+
+## What KDE 6.6 does differently
+
+This comes from its source code. The held button and the exact position were also seen in tests.
+
+- **`Disable` enables.** The portal calls the wrong function, so the capture is stopped with an empty list of barriers.
+- **A barrier must cover the whole edge of a screen.** So there is no guard near the corners, and an edge that is covered in part by another monitor has no barrier.
+- **A held button does not stop the crossing**, and the first computer never hears that the button was released. InputHop cannot see or repair this.
+- **An exact position is not a movement.** Games that hold the mouse do not notice it. So every step is sent twice: as a movement, then as a position.
+- **No answer is remembered for InputCapture.** KDE has version 1 of the portal, and only version 2 can restore a permission. RemoteDesktop can.
+- **The first question decides the name.** The portals remember who asked first, so Qt must introduce InputHop before that. They also ignore a `.desktop` file if they cannot find the program in it, so the file has the whole path.
+
+## Consequences
+
+- `Ctrl+Alt+Home` only brings the cursor back: a program cannot start the capture itself.
+- Wayland does not tell where the cursor is. If the mouse of the second computer has moved it, the cursor jumps back at the next movement.
+- Building needs Qt 6 and libei, the tests also libeis.
+- The same portals exist in GNOME. It has not been tried.

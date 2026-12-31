@@ -20,8 +20,8 @@ In InputHop 2 it did not. A Mac could only be the second computer. The connectio
 
 | | Windows | Mac | Linux |
 |---|---|---|---|
-| Second computer | works | on the shared core | to be done |
-| Has the mouse | works | **to be done, put off** | to be done |
+| Second computer | works | works | on KDE Plasma, see [004](004_Linux.md) |
+| Has the mouse | works | **to be done, put off** | on KDE Plasma, see [004](004_Linux.md) |
 
 ## Can a Mac have the mouse?
 
