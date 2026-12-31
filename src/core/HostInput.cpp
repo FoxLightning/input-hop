@@ -1,11 +1,12 @@
 #include "HostInput.h"
 
+#include <algorithm>
+
 #include "Screen.h"
 
 namespace
 {
 constexpr int32_t CornerGuard = 40;
-constexpr int32_t KeyHome = 0x24, KeyLeftCtrl = 0xA2, KeyRightCtrl = 0xA3, KeyLeftAlt = 0xA4, KeyRightAlt = 0xA5;
 }
 
 bool HostInput::TryEnter(Point from, Point to)
@@ -20,7 +21,7 @@ bool HostInput::TryEnter(Point from, Point to)
 void HostInput::Enter(int32_t ratio)
 {
     m_remote = true;
-    m_sentKeys.reset();
+    m_heldKeys.clear();
     m_ratio = ratio;
     m_capture.Hold();
 
@@ -81,20 +82,19 @@ void HostInput::Wheel(int32_t delta, bool horizontal)
     m_post(msg);
 }
 
-bool HostInput::Key(const KeyCode& key, bool down)
+bool HostInput::Key(KeyUsage key, bool down)
 {
-    if (key.virtualCode < 0 || key.virtualCode > 0xFF) return false;
-    if (down && key.virtualCode == KeyHome && (m_sentKeys[KeyLeftCtrl] || m_sentKeys[KeyRightCtrl])
-        && (m_sentKeys[KeyLeftAlt] || m_sentKeys[KeyRightAlt]))
+    if (!IsPossibleKey(key)) return false;
+    const auto held = [this](KeyUsage k) { return std::ranges::find(m_heldKeys, k) != m_heldKeys.end(); };
+    if (down && key == KeyHome && (held(KeyLeftCtrl) || held(KeyRightCtrl)) && (held(KeyLeftAlt) || held(KeyRightAlt)))
         return true;
 
-    m_sentKeys[static_cast<size_t>(key.virtualCode)] = down;
+    if (!down) std::erase(m_heldKeys, key);
+    else if (!held(key)) m_heldKeys.push_back(key);
     Msg msg;
     msg.type = MsgType::Key;
-    msg.a = key.extended ? 1 : 0;
     msg.b = down ? 1 : 0;
-    msg.x = key.scan;
-    msg.y = key.virtualCode;
+    msg.x = static_cast<int32_t>(key);
     m_post(msg);
     return false;
 }

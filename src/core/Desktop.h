@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "Keys.h"
 #include "Message.h"
 
 struct Point
@@ -37,5 +38,5 @@ public:
     virtual void PressButton(uint8_t index, bool down) = 0;
     // 120 is one notch.
     virtual void TurnWheel(int32_t delta, bool horizontal) = 0;
-    virtual void PressKey(const KeyCode& key, bool down) = 0;
+    virtual void PressKey(KeyUsage key, bool down) = 0;
 };

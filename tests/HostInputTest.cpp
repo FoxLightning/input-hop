@@ -10,16 +10,12 @@
 
 #include "FakeCapture.h"
 #include "FakeDesktop.h"
+#include "KeyNames.h"
 
 namespace
 {
 using testing::ElementsAre;
 using testing::IsEmpty;
-
-constexpr KeyCode A{.scan = 0x1E, .virtualCode = 'A'};
-constexpr KeyCode LeftCtrl{.scan = 0x1D, .virtualCode = 0xA2}, RightCtrl{.scan = 0x1D, .virtualCode = 0xA3, .extended = true};
-constexpr KeyCode LeftAlt{.scan = 0x38, .virtualCode = 0xA4}, RightAlt{.scan = 0x38, .virtualCode = 0xA5, .extended = true};
-constexpr KeyCode Home{.scan = 0x47, .virtualCode = 0x24, .extended = true};
 
 // The type and the fields that are not zero.
 std::string Text(const Msg& msg)
@@ -155,27 +151,27 @@ TEST_F(HostInputTest, SendsTheMouse)
 TEST_F(HostInputTest, SendsKeys)
 {
     EnterRight();
-    EXPECT_FALSE(input.Key(A, true));
-    EXPECT_FALSE(input.Key(A, false));
-    EXPECT_FALSE(input.Key(RightCtrl, true));
-    EXPECT_FALSE(input.Key({.scan = 1, .virtualCode = 256}, true));
-    EXPECT_THAT(sent, ElementsAre("Key b1 x30 y65", "Key x30 y65", "Key a1 b1 x29 y163"));
+    EXPECT_FALSE(input.Key(UsageA, true));
+    EXPECT_FALSE(input.Key(UsageA, false));
+    EXPECT_FALSE(input.Key(UsageRightCtrl, true));
+    EXPECT_FALSE(input.Key(NoKey, true));
+    EXPECT_THAT(sent, ElementsAre("Key b1 x458756", "Key x458756", "Key b1 x458980"));
 }
 
 TEST_F(HostInputTest, RecognizesCtrlAltHome)
 {
-    for (const KeyCode& ctrl : {LeftCtrl, RightCtrl})
+    for (const KeyUsage ctrl : {UsageLeftCtrl, UsageRightCtrl})
     {
-        for (const KeyCode& alt : {LeftAlt, RightAlt})
+        for (const KeyUsage alt : {UsageLeftAlt, UsageRightAlt})
         {
             EnterRight();
             EXPECT_FALSE(input.Key(ctrl, true));
-            EXPECT_FALSE(input.Key(Home, true)) << "without Alt";
+            EXPECT_FALSE(input.Key(UsageHome, true)) << "without Alt";
             EXPECT_FALSE(input.Key(alt, true));
             sent.clear();
-            EXPECT_TRUE(input.Key(Home, true));
+            EXPECT_TRUE(input.Key(UsageHome, true));
             EXPECT_THAT(sent, IsEmpty()) << "Home must not reach the second computer";
-            EXPECT_FALSE(input.Key(Home, false));
+            EXPECT_FALSE(input.Key(UsageHome, false));
             input.Reset();
         }
     }
@@ -184,19 +180,19 @@ TEST_F(HostInputTest, RecognizesCtrlAltHome)
 TEST_F(HostInputTest, ForgetsHeldKeysAfterLeaving)
 {
     EnterRight();
-    EXPECT_FALSE(input.Key(LeftCtrl, true));
-    EXPECT_FALSE(input.Key(LeftAlt, true));
+    EXPECT_FALSE(input.Key(UsageLeftCtrl, true));
+    EXPECT_FALSE(input.Key(UsageLeftAlt, true));
     input.Reset();
     EnterRight();
-    EXPECT_FALSE(input.Key(Home, true));
+    EXPECT_FALSE(input.Key(UsageHome, true));
 }
 
 TEST_F(HostInputTest, ReleasedCtrlDoesNotCount)
 {
     EnterRight();
-    EXPECT_FALSE(input.Key(LeftCtrl, true));
-    EXPECT_FALSE(input.Key(LeftAlt, true));
-    EXPECT_FALSE(input.Key(LeftCtrl, false));
-    EXPECT_FALSE(input.Key(Home, true));
+    EXPECT_FALSE(input.Key(UsageLeftCtrl, true));
+    EXPECT_FALSE(input.Key(UsageLeftAlt, true));
+    EXPECT_FALSE(input.Key(UsageLeftCtrl, false));
+    EXPECT_FALSE(input.Key(UsageHome, true));
 }
 }

@@ -5,11 +5,6 @@
 
 #include "Screen.h"
 
-void GuestInput::SendKey(const Msg& key, bool down)
-{
-    m_desktop.PressKey({.scan = key.x, .virtualCode = key.y, .extended = key.a != 0}, down);
-}
-
 void GuestInput::Handle(const Msg& msg)
 {
     switch (msg.type)
@@ -35,7 +30,7 @@ void GuestInput::Handle(const Msg& msg)
         if (m_inside) m_desktop.TurnWheel(msg.x, msg.a != 0);
         break;
     case MsgType::Key:
-        if (m_inside) Key(msg);
+        if (m_inside) Key(static_cast<KeyUsage>(msg.x), msg.b != 0);
         break;
     default: break;
     }
@@ -91,27 +86,23 @@ void GuestInput::Button(uint8_t index, bool down)
     m_desktop.PressButton(index, down);
 }
 
-void GuestInput::Key(const Msg& msg)
+void GuestInput::Key(KeyUsage key, bool down)
 {
-    if (msg.x < 0 || msg.x > 0xFF || msg.y < 0 || msg.y > 0xFF) return;
-    // The virtual code of a key can change while it is held, so the scan code is compared.
-    const auto held =
-        std::ranges::find_if(m_heldKeys, [&](const Msg& k) { return k.x == msg.x && k.a == msg.a && (msg.x || k.y == msg.y); });
-    if (msg.b)
+    if (!IsPossibleKey(key)) return;
+    const auto held = std::ranges::find(m_heldKeys, key);
+    if (down && held == m_heldKeys.end()) m_heldKeys.push_back(key);
+    if (!down)
     {
-        if (held == m_heldKeys.end()) m_heldKeys.push_back(msg);
-        SendKey(msg, true);
-    }
-    else if (held != m_heldKeys.end())
-    {
-        SendKey(*held, false);
+        if (held == m_heldKeys.end()) return;
         m_heldKeys.erase(held);
     }
+    // A press of a held key is the auto-repeat.
+    m_desktop.PressKey(key, down);
 }
 
 void GuestInput::ReleaseAll()
 {
-    for (const Msg& key : m_heldKeys) SendKey(key, false);
+    for (const KeyUsage key : m_heldKeys) m_desktop.PressKey(key, false);
     m_heldKeys.clear();
     for (uint8_t i = 0; i < ButtonCount; ++i)
         if (m_held & (1u << i)) Button(i, false);

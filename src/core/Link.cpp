@@ -10,8 +10,8 @@ namespace
 {
 constexpr size_t FrameSize = sizeof(Msg) + CipherStream::TagSize;
 constexpr char Magic[3] = {'M', 'B', 'R'};
-// Raise it when an older InputHop cannot work with this one, here and in Link.swift. See docs/ADR/001_ProtocolVersion.md.
-constexpr char ProtocolVersion = '2';
+// Raise it when an older InputHop cannot work with this one. See docs/ADR/001_ProtocolVersion.md.
+constexpr char ProtocolVersion = '3';
 constexpr uint32_t DeadPeerTimeoutMs = 3500;
 constexpr std::chrono::milliseconds MinSendInterval{4};
 constexpr std::chrono::milliseconds PingInterval{100};
@@ -32,12 +32,12 @@ struct Greeting
 };
 static_assert(sizeof(Greeting) == 20, "wire format");
 
-bool DeriveSessionKey(const Key256& master, const char* label, const Greeting& host, const Greeting& guest, Key256& out)
+Key256 SessionKey(const Key256& master, const char* label, const Greeting& host, const Greeting& guest)
 {
-    std::string input(label);
-    input.append(reinterpret_cast<const char*>(host.nonce), sizeof(host.nonce));
-    input.append(reinterpret_cast<const char*>(guest.nonce), sizeof(guest.nonce));
-    return HmacSha256(master.data(), master.size(), input.data(), input.size(), out);
+    std::string text(label);
+    text.append(reinterpret_cast<const char*>(host.nonce), sizeof(host.nonce));
+    text.append(reinterpret_cast<const char*>(guest.nonce), sizeof(guest.nonce));
+    return DeriveKey(master, text);
 }
 }
 
@@ -58,10 +58,10 @@ bool Link::Handshake(const Key256& master, bool isHost, CipherStream& tx, Cipher
 
     const Greeting& host = isHost ? mine : theirs;
     const Greeting& guest = isHost ? theirs : mine;
-    Key256 hostToGuest, guestToHost;
-    if (!DeriveSessionKey(master, "host->guest", host, guest, hostToGuest)) return false;
-    if (!DeriveSessionKey(master, "guest->host", host, guest, guestToHost)) return false;
-    if (!tx.Init(isHost ? hostToGuest : guestToHost) || !rx.Init(isHost ? guestToHost : hostToGuest)) return false;
+    const Key256 hostToGuest = SessionKey(master, "host->guest", host, guest);
+    const Key256 guestToHost = SessionKey(master, "guest->host", host, guest);
+    tx.Init(isHost ? hostToGuest : guestToHost);
+    rx.Init(isHost ? guestToHost : hostToGuest);
 
     // Both sides prove that they know the code: a Hello made with another code does not decrypt.
     Msg hello;
@@ -224,8 +224,6 @@ bool Link::SendMessages(CipherStream& tx, const std::vector<Msg>& messages) cons
 {
     std::vector<uint8_t> wire(messages.size() * FrameSize);
     for (size_t i = 0; i < messages.size(); ++i)
-    {
-        if (!tx.Seal(reinterpret_cast<const uint8_t*>(&messages[i]), sizeof(Msg), &wire[i * FrameSize])) return false;
-    }
+        tx.Seal(reinterpret_cast<const uint8_t*>(&messages[i]), sizeof(Msg), &wire[i * FrameSize]);
     return SendAll(m_socket, wire.data(), wire.size());
 }

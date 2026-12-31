@@ -2,7 +2,7 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-// Must match src/win/Crypto.cpp.
+// Must match src/core/Crypto.cpp.
 public enum Pairing {
     static let alphabet = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
     static let codeLength = 14

@@ -1,5 +1,7 @@
 #include "WindowsDesktop.h"
 
+#include "WindowsKeys.h"
+
 namespace
 {
 // Rounding up lands on the exact pixel after Windows converts the value back.
@@ -52,7 +54,10 @@ void WindowsDesktop::PressButton(uint8_t index, bool down) { Send(ButtonInput(in
 
 void WindowsDesktop::TurnWheel(int32_t delta, bool horizontal) { Send(WheelInput(delta, horizontal)); }
 
-void WindowsDesktop::PressKey(const KeyCode& key, bool down) { Send(KeyInput(key, down)); }
+void WindowsDesktop::PressKey(KeyUsage key, bool down)
+{
+    if (WindowsFromUsage(key).scan) Send(KeyInput(key, down, GetAsyncKeyState(VK_CONTROL) < 0));
+}
 
 INPUT WindowsDesktop::CursorInput(Point p, const Rect& v)
 {
@@ -79,14 +84,18 @@ INPUT WindowsDesktop::WheelInput(int32_t delta, bool horizontal)
     return MouseInput(horizontal ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL, static_cast<DWORD>(delta));
 }
 
-INPUT WindowsDesktop::KeyInput(const KeyCode& key, bool down)
+INPUT WindowsDesktop::KeyInput(KeyUsage usage, bool down, bool ctrlHeld)
 {
+    WindowsKey key = WindowsFromUsage(usage);
+    // A real keyboard sends another code for Pause while Ctrl is held. Console programs know it as Ctrl+Break.
+    if (key.virtualCode == VK_PAUSE && ctrlHeld) key = {.scan = 0x46, .extended = true, .virtualCode = VK_CANCEL};
+
     INPUT in{};
     in.type = INPUT_KEYBOARD;
     in.ki.dwFlags = (key.extended ? KEYEVENTF_EXTENDEDKEY : 0) | (down ? 0 : KEYEVENTF_KEYUP);
-    in.ki.wScan = static_cast<WORD>(key.scan);
-    // The scan code makes the key follow this computer's layout. Pause and NumLock share one, and some media keys have none.
-    if (key.scan && key.virtualCode != VK_PAUSE && key.virtualCode != VK_NUMLOCK) in.ki.dwFlags |= KEYEVENTF_SCANCODE;
-    else in.ki.wVk = static_cast<WORD>(key.virtualCode);
+    in.ki.wScan = key.scan;
+    // The scan code makes the key follow this computer's layout.
+    if (key.virtualCode) in.ki.wVk = key.virtualCode;
+    else in.ki.dwFlags |= KEYEVENTF_SCANCODE;
     return in;
 }

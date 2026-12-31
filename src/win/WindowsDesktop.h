@@ -15,11 +15,12 @@ public:
     void MoveCursor(Point p) override;
     void PressButton(uint8_t index, bool down) override;
     void TurnWheel(int32_t delta, bool horizontal) override;
-    void PressKey(const KeyCode& key, bool down) override;
+    void PressKey(KeyUsage key, bool down) override;
 
     // What the functions above send to Windows.
     static INPUT CursorInput(Point p, const Rect& virtualScreen);
     static INPUT ButtonInput(uint8_t index, bool down);
     static INPUT WheelInput(int32_t delta, bool horizontal);
-    static INPUT KeyInput(const KeyCode& key, bool down);
+    // Only for a key that Windows has, see WindowsKeys.
+    static INPUT KeyInput(KeyUsage usage, bool down, bool ctrlHeld);
 };

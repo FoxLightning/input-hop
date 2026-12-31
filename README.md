@@ -22,6 +22,8 @@ Now move the cursor past the right edge. Is the second PC on another side? Choos
 
 ## MacBook as the second computer
 
+> **Not in this version yet.** The Mac app does not connect to InputHop 3 for Windows. It works with InputHop 2.
+
 The mouse and keyboard stay on the Windows PC. There is no ready-made Mac app to download yet: you build it with one script.
 
 1. Windows PC: run `InputHop.exe`, press **Start**.
@@ -110,17 +112,17 @@ How the connection is protected: [docs/Security.md](docs/Security.md). Settings 
 <details>
 <summary><b>How the code is organized</b></summary>
 
-Windows: C++20, plain Win32. Mac: Swift. No third-party libraries in the apps; the Windows tests use GoogleTest.
+Windows: C++20, plain Win32. Mac: Swift. The only third-party library in the app is [Monocypher](https://monocypher.org), for encryption; the tests use GoogleTest.
 
 - `src/core`: everything that does not depend on the system. It includes no system headers.
   - `HostInput`: decides when the cursor leaves the first PC, and sends the input.
   - `GuestInput`: replays it on the second PC.
-  - `Link`: connection over TCP 45871, AES-256-GCM. `Bridge`: connects and reconnects.
-  - `Desktop`, `Capture`, `Net`, `Crypto`: what the core needs from the system.
-- `src/win`: the same four for Windows. `main.cpp`: window and tray.
+  - `Link`: connection over TCP 45871, encrypted. `Crypto`: the keys and the encryption. `Bridge`: connects and reconnects.
+  - `Desktop`, `Capture`, `Net`, `RandomBytes`: what the core needs from the system.
+- `src/win`: the same four for Windows, and `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.
 - `tests/`: everything that works without a real mouse and keyboard.
-- `mac/`: the app for a Mac as the second computer. It speaks the same protocol, so change `Link` and `Crypto` in both places.
-- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md).
+- `mac/`: the app for a Mac as the second computer. It still speaks protocol 2 and will move to `src/core`.
+- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md).
 
 </details>
 

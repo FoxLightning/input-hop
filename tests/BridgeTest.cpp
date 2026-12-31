@@ -12,6 +12,7 @@
 
 #include "FakeCapture.h"
 #include "FakeDesktop.h"
+#include "KeyNames.h"
 #include "Loopback.h"
 
 // Both computers inside one test, with an invented mouse and invented screens.
@@ -106,11 +107,11 @@ TEST_F(BridgeTest, ReleasesHeldKeysWhenTheHostStops)
     ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected) && guestStatus.Has(Status::Connected); }));
     HostInput& input = *hostCapture.host;
     input.Enter(0);
-    EXPECT_FALSE(input.Key({.scan = 0x1E, .virtualCode = 'A'}, true));
+    EXPECT_FALSE(input.Key(UsageA, true));
     std::this_thread::sleep_for(200ms);
     host.Stop();
     guest.Stop();
-    EXPECT_THAT(guestDesktop.Take(), ElementsAre("move 4,4", "key 1E/41 down", "key 1E/41 up"));
+    EXPECT_THAT(guestDesktop.Take(), ElementsAre("move 4,4", "key 70004 down", "key 70004 up"));
 }
 
 TEST_F(BridgeTest, BothSidesNoticeAnotherCode)

@@ -1,8 +1,8 @@
 #pragma once
 #include <atomic>
-#include <bitset>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 #include "Desktop.h"
 #include "Message.h"
@@ -61,7 +61,7 @@ public:
     void Button(uint8_t index, bool down);
     void Wheel(int32_t delta, bool horizontal);
     // True if this is Ctrl+Alt+Home. It is not sent, and the caller must call Toggle, now or a little later.
-    [[nodiscard]] bool Key(const KeyCode& key, bool down);
+    [[nodiscard]] bool Key(KeyUsage key, bool down);
 
 private:
     const Desktop& m_desktop;
@@ -70,5 +70,5 @@ private:
     const std::atomic<Side>& m_side;
     bool m_remote = false;
     int32_t m_ratio = 0;
-    std::bitset<256> m_sentKeys; // Virtual codes of the keys currently held on the second computer.
+    std::vector<KeyUsage> m_heldKeys; // On the second computer.
 };

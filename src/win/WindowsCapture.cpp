@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "WindowsDesktop.h"
+#include "WindowsKeys.h"
 
 namespace
 {
@@ -102,11 +103,9 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam)
     // Fake Ctrl and Shift that Windows adds to AltGr and the numeric keypad. The second computer will add its own.
     if (e.scanCode > 0xFF) return 1;
 
-    KeyCode key;
-    key.scan = static_cast<int32_t>(e.scanCode);
-    key.virtualCode = static_cast<int32_t>(e.vkCode);
     // The hook marks right Shift as extended, although no such scan code exists.
-    key.extended = (e.flags & LLKHF_EXTENDED) && e.vkCode != VK_RSHIFT;
+    const bool extended = (e.flags & LLKHF_EXTENDED) && e.vkCode != VK_RSHIFT;
+    const KeyUsage key = UsageFromWindows(e.scanCode, extended, e.vkCode);
     // RegisterHotKey would not work here: Ctrl and Alt are swallowed.
     if (g_host->Key(key, down)) PostThreadMessageW(g_threadId, WM_HOTKEY, HotkeyToggle, 0);
     return 1;

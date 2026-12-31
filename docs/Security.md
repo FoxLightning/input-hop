@@ -28,20 +28,22 @@ sequenceDiagram
 ```
 
 1. **Code.** The PC with the mouse makes it from the Windows secure random generator: 14 characters out of 32 possible, or 70 bits. Similar-looking characters (`I`, `O`, `0`, `1`) are not used.
-2. **Master key.** The code goes through PBKDF2-HMAC-SHA256 with 1,000,000 rounds. You wait a fraction of a second once. An attacker pays that price for every guess.
+2. **Master key.** The code goes through Argon2id with 64 MB of memory and 3 passes. You wait a fraction of a second once. An attacker pays that price, in time and memory, for every guess.
 3. **Greeting.** Each side sends its [protocol version](ADR/001_ProtocolVersion.md) and 16 random bytes. This is the only part that is not encrypted.
-4. **Connection keys.** HMAC-SHA256 mixes the master key with the random bytes of both sides. Every connection gets new keys, one for each direction.
+4. **Connection keys.** Keyed BLAKE2b mixes the master key with the random bytes of both sides. Every connection gets new keys, one for each direction.
 5. **Proof.** Each side sends an encrypted Hello. Only someone with the same code can make it.
-6. **Input.** Every message is encrypted with AES-256-GCM and numbered. A changed, repeated, skipped or reordered message ends the connection.
+6. **Input.** Every message is encrypted with ChaCha20-Poly1305, and the key changes after every message. A changed, repeated, skipped or reordered message ends the connection.
 
-The code is in `src/win/Crypto.cpp` and `src/core/Link.cpp`, and for the Mac in `Crypto.swift` and `Link.swift`. The algorithms come from Windows (CNG) and macOS (CryptoKit, CommonCrypto).
+The code is in `src/core/Crypto.cpp` and `src/core/Link.cpp`. The algorithms come from [Monocypher](https://monocypher.org), a small library that Cure53 [audited](https://monocypher.org/quality-assurance/audit) in 2020. Why it was chosen: [ADR 003](ADR/003_Protocol3.md).
+
+This page describes InputHop 3. The Mac app still uses the older protocol 2, see the same document.
 
 ## What someone can do
 
 | Who | What they can do |
 |---|---|
 | Listens on your network | Sees that InputHop is running, its protocol version, and when and how much you type or move the mouse. Not what you type. |
-| Records traffic and guesses codes later | Has to try up to 2^70 codes, each with a million rounds. |
+| Records traffic and guesses codes later | Has to try up to 2^70 codes, each with 64 MB of memory. |
 | Changes the traffic | Can break the connection. Cannot add a click or a key. |
 | Connects without the code | Is refused. Can get in the way while trying, because connections are handled one at a time. |
 | Knows the code | Can pretend to be either computer: control the second one or receive your typing. Can also read traffic recorded earlier with the same code. |

@@ -23,9 +23,8 @@ public:
 private:
     void Move(int32_t dx, int32_t dy);
     void Button(uint8_t index, bool down);
-    void Key(const Msg& msg);
+    void Key(KeyUsage key, bool down);
     void PlaceCursor(Point p);
-    void SendKey(const Msg& key, bool down);
 
     Desktop& m_desktop;
     std::function<void(const Msg&)> m_post;
@@ -36,5 +35,5 @@ private:
     Point m_pos{};
     uint64_t m_lastMove = 0;
     unsigned m_held = 0;
-    std::vector<Msg> m_heldKeys;
+    std::vector<KeyUsage> m_heldKeys;
 };

@@ -4,7 +4,6 @@
 
 #include <cstring>
 #include <numeric>
-#include <string_view>
 #include <vector>
 
 namespace
@@ -55,12 +54,13 @@ TEST(PairingCode, GeneratedCodeIsValidAndNew)
     EXPECT_NE(code, GeneratePairingCode());
 }
 
-// Calculated with .NET. The Mac app and the Windows app connect only while these values stay the same.
-TEST(Keys, MatchAnIndependentImplementation)
+// Calculated with OpenSSL: openssl kdf -kdfopt iter:3 -kdfopt lanes:1 -kdfopt memcost:65536 ... ARGON2ID.
+// Two computers connect only while these values stay the same.
+TEST(Keys, MasterKeyMatchesAnIndependentImplementation)
 {
     Key256 master;
     ASSERT_TRUE(DeriveMasterKey("ABCDEFGHJKLMNP", master));
-    EXPECT_EQ(Hex(master), "da1f8b7bfe90738948fac96682d0c0387cf76a057838e452ea23c678db1fe887");
+    EXPECT_EQ(Hex(master), "b723d0f0969c6c58dfc4fec0c00232e6684648257af4d10a489eb194a930dab0");
 }
 
 TEST(Keys, EmptyCodeIsRefused)
@@ -69,25 +69,28 @@ TEST(Keys, EmptyCodeIsRefused)
     EXPECT_FALSE(DeriveMasterKey("", master));
 }
 
-TEST(Keys, HmacSha256MatchesRfc4231)
+// Calculated with Python: hashlib.blake2b(text, key=key, digest_size=32).
+TEST(Keys, DerivedKeyMatchesAnIndependentImplementation)
 {
-    constexpr std::string_view Key = "Jefe", Data = "what do ya want for nothing?";
-    Key256 out;
-    ASSERT_TRUE(HmacSha256(Key.data(), Key.size(), Data.data(), Data.size(), out));
-    EXPECT_EQ(Hex(out), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    std::string text = "host->guest";
+    for (const uint8_t b : Counting<32>()) text += static_cast<char>(b);
+    EXPECT_EQ(Hex(DeriveKey(Counting<32>(), text)), "1bfce14a3bbe19c37ec65e62a7d071228dd3510c166c0a75ef37c119b2185226");
 }
 
-// Calculated with .NET: AES-256-GCM, the nonce is 4 zero bytes and a little-endian counter.
+// Calculated with OpenSSL and Python from RFC 8439. The next key is bytes 32-63 of the block that gives the Poly1305 key.
 TEST(CipherStream, MatchesAnIndependentImplementation)
 {
     CipherStream stream;
-    ASSERT_TRUE(stream.Init(Counting<32>()));
+    stream.Init(Counting<32>());
     const Plain plain = Counting<12>();
-    Sealed out;
-    ASSERT_TRUE(stream.Seal(plain.data(), plain.size(), out.data()));
-    EXPECT_EQ(Hex(out), "0ebdb7ddb12985ba00a1a33e3b61014f8a3b6d45421dd686fc0438d4");
-    ASSERT_TRUE(stream.Seal(plain.data(), plain.size(), out.data()));
-    EXPECT_EQ(Hex(out), "e59677337ac4180f5694457dd95887ac7dc76cc9a1bc073228d8c364");
+    for (const char* expected :
+         {"18b94032a9e3a0d61b68566ab67b282976fa90b2c02dd581b728cb16", "12ebe33be0e5f97dba10b670657024ecb458c00683b2d331d1d11039",
+          "2404a0a11d708cf7557d8850ba975ddea1d0aa972be695da6d35ff90"})
+    {
+        Sealed out;
+        stream.Seal(plain.data(), plain.size(), out.data());
+        EXPECT_EQ(Hex(out), expected);
+    }
 }
 
 class CipherPair : public testing::Test
@@ -95,10 +98,10 @@ class CipherPair : public testing::Test
 protected:
     void SetUp() override
     {
-        ASSERT_TRUE(tx.Init(Counting<32>()));
-        ASSERT_TRUE(rx.Init(Counting<32>()));
-        ASSERT_TRUE(tx.Seal(plain.data(), plain.size(), first.data()));
-        ASSERT_TRUE(tx.Seal(plain.data(), plain.size(), second.data()));
+        tx.Init(Counting<32>());
+        rx.Init(Counting<32>());
+        tx.Seal(plain.data(), plain.size(), first.data());
+        tx.Seal(plain.data(), plain.size(), second.data());
     }
     bool Open(const Sealed& sealed) { return rx.Open(sealed.data(), opened.size(), opened.data()); }
 

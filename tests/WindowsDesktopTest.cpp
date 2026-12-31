@@ -4,6 +4,8 @@
 
 #include <tuple>
 
+#include "KeyNames.h"
+
 // What would be sent to Windows. Nothing is really sent.
 namespace
 {
@@ -49,21 +51,31 @@ TEST(WindowsDesktop, Wheel)
 
 TEST(WindowsDesktop, KeysUseScanCodes)
 {
-    const INPUT a = WindowsDesktop::KeyInput({.scan = 0x1E, .virtualCode = 'A'}, true);
+    const INPUT a = WindowsDesktop::KeyInput(UsageA, true, false);
     EXPECT_EQ(a.ki.dwFlags, static_cast<DWORD>(KEYEVENTF_SCANCODE));
     EXPECT_EQ(a.ki.wScan, 0x1E);
     EXPECT_EQ(a.ki.wVk, 0);
-    const INPUT win = WindowsDesktop::KeyInput({.scan = 0x5B, .virtualCode = VK_LWIN, .extended = true}, false);
+    const INPUT win = WindowsDesktop::KeyInput(UsageLeftWin, false, false);
     EXPECT_EQ(win.ki.dwFlags, static_cast<DWORD>(KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP));
+    EXPECT_EQ(win.ki.wScan, 0x5B);
 }
 
-TEST(WindowsDesktop, KeysWithoutTheirOwnScanCodeUseVirtualCodes)
+TEST(WindowsDesktop, SomeKeysNeedVirtualCodes)
 {
-    for (const KeyCode& key : {KeyCode{0x45, VK_PAUSE, false}, KeyCode{0x45, VK_NUMLOCK, true}, KeyCode{0, VK_VOLUME_UP, false}})
+    const std::tuple<KeyUsage, WORD, DWORD> keys[] = {{UsagePause, VK_PAUSE, 0},
+                                                      {UsageNumLock, VK_NUMLOCK, KEYEVENTF_EXTENDEDKEY},
+                                                      {UsageVolumeUp, VK_VOLUME_UP, KEYEVENTF_EXTENDEDKEY}};
+    for (const auto& [usage, virtualCode, flags] : keys)
     {
-        const INPUT in = WindowsDesktop::KeyInput(key, true);
-        EXPECT_EQ(in.ki.wVk, key.virtualCode);
-        EXPECT_EQ(in.ki.dwFlags, static_cast<DWORD>(key.extended ? KEYEVENTF_EXTENDEDKEY : 0));
+        const INPUT in = WindowsDesktop::KeyInput(usage, true, false);
+        EXPECT_EQ(in.ki.wVk, virtualCode);
+        EXPECT_EQ(in.ki.dwFlags, flags);
     }
+}
+
+TEST(WindowsDesktop, CtrlPauseIsBreak)
+{
+    EXPECT_EQ(WindowsDesktop::KeyInput(UsagePause, true, true).ki.wVk, VK_CANCEL);
+    EXPECT_EQ(WindowsDesktop::KeyInput(UsageA, true, true).ki.wScan, 0x1E);
 }
 }

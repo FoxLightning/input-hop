@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "FakeDesktop.h"
+#include "KeyNames.h"
 
 // The same scenarios as in mac/Sources/InputHopChecks: both second computers must behave alike.
 namespace
@@ -44,17 +45,14 @@ protected:
     }
     void Move(int32_t dx, int32_t dy = 0) { input.Handle(Message(MsgType::Move, 0, 0, dx, dy)); }
     void Button(uint8_t index, bool down) { input.Handle(Message(MsgType::Button, index, down)); }
-    void Key(int32_t scan, int32_t vk, bool down, bool extended = false)
-    {
-        input.Handle(Message(MsgType::Key, extended, down, scan, vk));
-    }
+    void Key(KeyUsage key, bool down) { input.Handle(Message(MsgType::Key, 0, down, static_cast<int32_t>(key))); }
 };
 
 TEST_F(GuestInputTest, NothingHappensBeforeEnter)
 {
     Move(5);
     Button(0, true);
-    Key(0x1E, 'A', true);
+    Key(UsageA, true);
     input.Handle(Message(MsgType::Wheel, 0, 0, 120));
     EXPECT_THAT(desktop.Take(), IsEmpty());
 }
@@ -189,47 +187,35 @@ TEST_F(GuestInputTest, Wheel)
 TEST_F(GuestInputTest, Keys)
 {
     Enter();
-    Key(0x1E, 'A', true);
-    Key(0x1E, 'A', true);
-    Key(0x1E, 'A', false);
-    Key(0x5B, 0x5B, true, true);
-    Key(0x5B, 0x5B, false, true);
-    Key(0, 0xAF, true);
-    Key(0, 0xAF, false);
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 1E/41 down", "key 1E/41 down", "key 1E/41 up", "key 5B/5B ext down",
-                                            "key 5B/5B ext up", "key 00/AF down", "key 00/AF up"));
-}
-
-TEST_F(GuestInputTest, ReleasesAKeyWhoseVirtualCodeChanged)
-{
-    Enter();
-    Key(0x52, 0x60, true);
-    Key(0x52, 0x2D, false);
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 52/60 down", "key 52/60 up"));
-    Key(0x52, 0x2D, false);
-    EXPECT_THAT(desktop.Take(), IsEmpty()) << "already released";
+    Key(UsageA, true);
+    Key(UsageA, true);
+    Key(UsageA, false);
+    Key(UsageA, false);
+    Key(UsageVolumeUp, true);
+    Key(UsageVolumeUp, false);
+    EXPECT_THAT(desktop.Take(),
+                ElementsAre("key 70004 down", "key 70004 down", "key 70004 up", "key C00E9 down", "key C00E9 up"));
 }
 
 TEST_F(GuestInputTest, IgnoresImpossibleKeys)
 {
     Enter();
-    Key(0x100, 'A', true);
-    Key(-1, 'A', true);
-    Key(0x1E, 0x100, true);
-    Key(0x1E, -1, true);
+    for (const KeyUsage key :
+         {0U, 0x0007'0000U, 0x0007'0003U, 0x0007'00E8U, 0x000C'0000U, 0x000C'0400U, 0x0001'0030U, 0xFFFF'FFFFU})
+        Key(key, true);
     EXPECT_THAT(desktop.Take(), IsEmpty());
 }
 
 TEST_F(GuestInputTest, ReleasesEverythingOnLeave)
 {
     Enter();
-    Key(0x38, 0xA4, true);
-    Key(0x1E, 'A', true);
-    Key(0x1E, 'A', true); // Auto-repeat: still one key to release.
+    Key(UsageLeftAlt, true);
+    Key(UsageA, true);
+    Key(UsageA, true); // Auto-repeat: still one key to release.
     Button(0, true);
     desktop.Take();
     input.Handle(Message(MsgType::Leave));
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 38/A4 up", "key 1E/41 up", "left up"));
+    EXPECT_THAT(desktop.Take(), ElementsAre("key 700E2 up", "key 70004 up", "left up"));
     input.ReleaseAll();
     EXPECT_THAT(desktop.Take(), IsEmpty()) << "released twice";
 }
@@ -237,10 +223,10 @@ TEST_F(GuestInputTest, ReleasesEverythingOnLeave)
 TEST_F(GuestInputTest, ReleasesKeysWhenTheCursorLeaves)
 {
     Enter();
-    Key(0x1D, 0xA2, true);
+    Key(UsageLeftCtrl, true);
     desktop.Take();
     Move(-50);
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 1D/A2 up"));
+    EXPECT_THAT(desktop.Take(), ElementsAre("key 700E0 up"));
     EXPECT_EQ(sent.size(), 1U);
 }
 }

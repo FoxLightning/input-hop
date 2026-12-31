@@ -1,4 +1,4 @@
-// Plays the Windows computer with the mouse. The protocol is written again from src/core/Link.cpp and src/win/Crypto.cpp,
+// Plays the Windows computer with the mouse. The protocol is written again from src/core/Link.cpp and src/core/Crypto.cpp,
 // so a mistake in the Swift version cannot hide. Usage: node mac/test/fake-host.mjs (after swift build)
 import { createCipheriv, createDecipheriv, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';

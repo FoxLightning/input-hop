@@ -66,11 +66,10 @@ public:
         m_log.push_back((horizontal ? "hwheel " : "wheel ") + std::to_string(delta));
     }
 
-    void PressKey(const KeyCode& key, bool down) override
+    void PressKey(KeyUsage key, bool down) override
     {
-        char text[64];
-        std::snprintf(text, sizeof(text), "key %02X/%02X%s %s", static_cast<unsigned>(key.scan),
-                      static_cast<unsigned>(key.virtualCode), key.extended ? " ext" : "", down ? "down" : "up");
+        char text[32];
+        std::snprintf(text, sizeof(text), "key %X %s", key, down ? "down" : "up");
         m_log.emplace_back(text);
     }
 
