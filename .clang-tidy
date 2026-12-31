@@ -23,6 +23,6 @@ Checks: >
   readability-make-member-function-const,
   readability-qualified-auto
 WarningsAsErrors: '*'
-HeaderFilterRegex: '[\\/](src|tests)[\\/][^\\/]+\.h$'
+HeaderFilterRegex: '[\\/](src[\\/](core|win)|tests)[\\/][^\\/]+\.h$'
 CheckOptions:
   misc-const-correctness.AllowedTypes: '::std::scoped_lock;::std::unique_lock'

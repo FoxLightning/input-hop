@@ -112,14 +112,15 @@ How the connection is protected: [docs/Security.md](docs/Security.md). Settings 
 
 Windows: C++20, plain Win32. Mac: Swift. No third-party libraries in the apps; the Windows tests use GoogleTest.
 
-- `HostInput`: catches the mouse and keyboard on the first PC.
-- `GuestInput`: replays them on the second PC. `Desktop`: what it needs from Windows, so that tests can replace it.
-- `Link`: connection over TCP 45871, AES-256-GCM.
-- `SystemProxy`: only cleans up after InputHop 1.0.0, which could turn on a proxy on the second PC.
-- `Bridge`: connects and reconnects. `main.cpp`: window and tray.
+- `src/core`: everything that does not depend on the system. It includes no system headers.
+  - `HostInput`: decides when the cursor leaves the first PC, and sends the input.
+  - `GuestInput`: replays it on the second PC.
+  - `Link`: connection over TCP 45871, AES-256-GCM. `Bridge`: connects and reconnects.
+  - `Desktop`, `Capture`, `Net`, `Crypto`: what the core needs from the system.
+- `src/win`: the same four for Windows. `main.cpp`: window and tray.
 - `tests/`: everything that works without a real mouse and keyboard.
 - `mac/`: the app for a Mac as the second computer. It speaks the same protocol, so change `Link` and `Crypto` in both places.
-- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md).
+- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md).
 
 </details>
 

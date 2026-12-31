@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// The same edge rules as in src/Screen.h. Coordinates are global points with the origin at the top left.
+/// The same edge rules as in src/core/Screen.h. Coordinates are global points with the origin at the top left.
 struct Screen {
     static let edgeScale: Int32 = 65535
 

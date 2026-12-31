@@ -34,7 +34,7 @@ sequenceDiagram
 5. **Proof.** Each side sends an encrypted Hello. Only someone with the same code can make it.
 6. **Input.** Every message is encrypted with AES-256-GCM and numbered. A changed, repeated, skipped or reordered message ends the connection.
 
-The code is in `src/Crypto.cpp` and `src/Link.cpp`, and for the Mac in `Crypto.swift` and `Link.swift`. The algorithms come from Windows (CNG) and macOS (CryptoKit, CommonCrypto).
+The code is in `src/win/Crypto.cpp` and `src/core/Link.cpp`, and for the Mac in `Crypto.swift` and `Link.swift`. The algorithms come from Windows (CNG) and macOS (CryptoKit, CommonCrypto).
 
 ## What someone can do
 

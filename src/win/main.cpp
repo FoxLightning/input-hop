@@ -12,7 +12,8 @@
 #include <vector>
 
 #include "Bridge.h"
-#include "SystemProxy.h"
+#include "WindowsCapture.h"
+#include "WindowsDesktop.h"
 #include "resource.h"
 
 namespace
@@ -151,21 +152,6 @@ void SetAutostart(bool enable)
     const std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --tray";
     RegSetKeyValueW(HKEY_CURRENT_USER, RunKey, AppName, REG_SZ, cmd.c_str(),
                     static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
-}
-
-// The program used to have another name. Moves its settings and autostart over once.
-void ImportOldName()
-{
-    constexpr wchar_t OldName[] = L"MouseBridge";
-    const std::wstring path = SettingsPath();
-    std::wstring oldPath = path;
-    oldPath.replace(oldPath.rfind(AppName), std::size(AppName) - 1, OldName);
-    wchar_t section[2048];
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES
-        && GetPrivateProfileSectionW(OldName, section, ARRAYSIZE(section), oldPath.c_str()))
-        WritePrivateProfileSectionW(AppName, section, path.c_str());
-
-    if (RegDeleteKeyValueW(HKEY_CURRENT_USER, RunKey, OldName) == ERROR_SUCCESS) SetAutostart(true);
 }
 
 // Only adapters with a gateway: this leaves out the virtual networks of WSL, Hyper-V and VirtualBox.
@@ -489,12 +475,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     const INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&icc);
 
-    SystemProxy::Restore();
-    ImportOldName();
-
     g_instance = instance;
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
-    Bridge bridge([](Status s) { PostMessageW(g_window, WM_APP_STATUS, static_cast<WPARAM>(s), 0); });
+    WindowsDesktop desktop;
+    WindowsCapture capture;
+    Bridge bridge(desktop, capture, [](Status s) { PostMessageW(g_window, WM_APP_STATUS, static_cast<WPARAM>(s), 0); });
     g_bridge = &bridge;
 
     WNDCLASSEXW wc{};

@@ -1,0 +1,113 @@
+#include "Bridge.h"
+
+#include <chrono>
+
+#include "GuestInput.h"
+#include "Net.h"
+
+void Bridge::Start(const Settings& settings, const Key256& master)
+{
+    Stop();
+    m_settings = settings;
+    Update(settings.side, settings.speedPercent);
+    m_master = master;
+    m_stop = false;
+    m_thread = std::thread([this] { m_settings.isHost ? HostLoop() : GuestLoop(); });
+}
+
+void Bridge::Stop()
+{
+    if (!m_thread.joinable()) return;
+    m_stop = true;
+    m_link.Interrupt();
+    m_thread.join();
+    m_onStatus(Status::Stopped);
+}
+
+void Bridge::Update(Side side, int speedPercent)
+{
+    m_side = side;
+    m_speedPercent = speedPercent;
+}
+
+void Bridge::Pause(int ms) const
+{
+    constexpr int Step = 100;
+    for (int t = 0; t < ms && !m_stop; t += Step) std::this_thread::sleep_for(std::chrono::milliseconds(Step));
+}
+
+void Bridge::HostLoop()
+{
+    const Socket listener = Listen(m_port, m_listenOn);
+    if (listener == NoSocket) return m_onStatus(Status::PortBusy);
+
+    m_onStatus(Status::Waiting);
+    while (!m_stop)
+    {
+        if (!WaitReadable(listener, 300)) continue;
+        const Socket s = AcceptLocal(listener);
+        if (s == NoSocket) continue;
+
+        HostInput input(m_desktop, m_capture, [this](const Msg& msg) { m_link.Post(msg); }, m_side);
+        bool captured = true;
+        const LinkResult result = m_link.Run(
+            s, m_master, true,
+            [&]
+            {
+                captured = m_capture.Start(input);
+                m_onStatus(captured ? Status::Connected : Status::HookFailed);
+                if (!captured || m_stop) m_link.Interrupt();
+            },
+            [&](const Msg& msg)
+            {
+                if (msg.type == MsgType::Leave) m_capture.GuestLeft(msg.x);
+            });
+        m_capture.Stop();
+        if (m_stop) break;
+        if (result == LinkResult::WrongVersion) m_onStatus(Status::WrongVersion);
+        else if (result == LinkResult::WrongCode) m_onStatus(Status::WrongCode);
+        else if (result == LinkResult::Disconnected && captured) m_onStatus(Status::Waiting);
+    }
+    Close(listener);
+}
+
+void Bridge::GuestLoop()
+{
+    m_onStatus(Status::Connecting);
+    while (!m_stop)
+    {
+        const std::vector<Ip4> addresses = Resolve(m_settings.address);
+        if (addresses.empty())
+        {
+            m_onStatus(Status::HostNotFound);
+            Pause(3000);
+            continue;
+        }
+        Socket s = NoSocket;
+        for (const Ip4 address : addresses)
+            if (s == NoSocket && !m_stop) s = Connect(address, m_port, 3000, m_stop);
+        if (s == NoSocket)
+        {
+            m_onStatus(Status::Unreachable);
+            Pause(2000);
+            continue;
+        }
+
+        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent);
+        const LinkResult result = m_link.Run(
+            s, m_master, false,
+            [&]
+            {
+                m_onStatus(Status::Connected);
+                if (m_stop) m_link.Interrupt();
+            },
+            [&](const Msg& msg) { input.Handle(msg); });
+        input.ReleaseAll();
+        if (m_stop) break;
+        m_onStatus(result == LinkResult::WrongVersion   ? Status::WrongVersion
+                   : result == LinkResult::WrongCode    ? Status::WrongCode
+                   : result == LinkResult::Disconnected ? Status::Connecting
+                                                        : Status::Unreachable);
+        Pause(1500);
+    }
+}

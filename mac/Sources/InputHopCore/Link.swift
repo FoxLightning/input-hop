@@ -13,10 +13,10 @@ enum LinkResult { case handshakeFailed, wrongVersion, wrongCode, disconnected }
 /// Wraps around every 71 minutes, so it is only good for differences.
 private func nowUs() -> UInt32 { UInt32(truncatingIfNeeded: DispatchTime.now().uptimeNanoseconds / 1000) }
 
-/// The guest end of the connection described in src/Link.cpp. One object serves one Client session.
+/// The guest end of the connection described in src/core/Link.cpp. One object serves one Client session.
 final class Link {
     private static let magic = Array("MBR".utf8)
-    /// Must match src/Link.cpp. See docs/ADR/001_ProtocolVersion.md.
+    /// Must match src/core/Link.cpp. See docs/ADR/001_ProtocolVersion.md.
     private static let protocolVersion = UInt8(ascii: "2")
     private static let nonceSize = 16
     private static let frameSize = Msg.size + CipherStream.tagSize

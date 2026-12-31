@@ -1,4 +1,4 @@
-// Must match src/Link.h.
+// Must match src/core/Message.h.
 public enum MsgType: UInt8 { case hello = 1, ping, enter, leave, move, button, wheel, pong, key }
 
 /// A side of the screen.
@@ -17,7 +17,7 @@ public enum Side: UInt8 {
     var isHorizontal: Bool { self == .right || self == .left }
 }
 
-/// The meaning of the fields for every type is described in src/Link.h.
+/// The meaning of the fields for every type is described in src/core/Message.h.
 public struct Msg: Equatable {
     public static let size = 12
 

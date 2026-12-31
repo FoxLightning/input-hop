@@ -26,16 +26,16 @@ if(INPUTHOP_COVERAGE)
     include(cmake/Coverage.cmake)
 endif()
 
-# Everything except the window, so that the tests can link it.
+# Everything except the window, so that the tests can link it. src/core must not include system headers.
 add_library(InputHopCore STATIC
-    src/Bridge.cpp src/Crypto.cpp src/Desktop.cpp src/GuestInput.cpp src/HostInput.cpp src/Link.cpp
-    src/Net.cpp src/SystemProxy.cpp)
-target_include_directories(InputHopCore PUBLIC src)
+    src/core/Bridge.cpp src/core/GuestInput.cpp src/core/HostInput.cpp src/core/Link.cpp
+    src/win/Crypto.cpp src/win/Net.cpp src/win/WindowsCapture.cpp src/win/WindowsDesktop.cpp)
+target_include_directories(InputHopCore PUBLIC src/core src/win)
 target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(InputHopCore PUBLIC ws2_32 wininet bcrypt winmm user32 advapi32)
+target_link_libraries(InputHopCore PUBLIC ws2_32 bcrypt winmm user32 advapi32)
 
-add_executable(InputHop WIN32 src/main.cpp res/app.rc)
+add_executable(InputHop WIN32 src/win/main.cpp res/app.rc)
 target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 shell32 ole32 gdi32 uuid)
 
 if(MSVC)

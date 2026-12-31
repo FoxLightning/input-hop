@@ -1,14 +1,10 @@
 #include "Link.h"
 
-#include <ws2tcpip.h>
-#include <windows.h>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <string>
 #include <thread>
-
-#include "Net.h"
 
 namespace
 {
@@ -16,8 +12,8 @@ constexpr size_t FrameSize = sizeof(Msg) + CipherStream::TagSize;
 constexpr char Magic[3] = {'M', 'B', 'R'};
 // Raise it when an older InputHop cannot work with this one, here and in Link.swift. See docs/ADR/001_ProtocolVersion.md.
 constexpr char ProtocolVersion = '2';
-constexpr DWORD DeadPeerTimeoutMs = 3500;
-constexpr DWORD MinSendIntervalMs = 4;
+constexpr uint32_t DeadPeerTimeoutMs = 3500;
+constexpr std::chrono::milliseconds MinSendInterval{4};
 constexpr std::chrono::milliseconds PingInterval{100};
 
 // Wraps around every 71 minutes, so it is only good for differences.
@@ -36,19 +32,6 @@ struct Greeting
 };
 static_assert(sizeof(Greeting) == 20, "wire format");
 
-bool RecvAll(SOCKET s, void* data, size_t size)
-{
-    auto* p = static_cast<char*>(data);
-    while (size)
-    {
-        const int n = recv(s, p, static_cast<int>(size), 0);
-        if (n <= 0) return false;
-        p += n;
-        size -= static_cast<size_t>(n);
-    }
-    return true;
-}
-
 bool DeriveSessionKey(const Key256& master, const char* label, const Greeting& host, const Greeting& guest, Key256& out)
 {
     std::string input(label);
@@ -65,7 +48,7 @@ bool Link::Handshake(const Key256& master, bool isHost, CipherStream& tx, Cipher
     std::memcpy(mine.magic, Magic, sizeof(Magic));
     mine.version = ProtocolVersion;
     if (!RandomBytes(mine.nonce, sizeof(mine.nonce))) return false;
-    if (!SendAll(m_socket, &mine, sizeof(mine)) || !RecvAll(m_socket, &theirs, sizeof(theirs))) return false;
+    if (!SendAll(m_socket, &mine, sizeof(mine)) || !ReceiveAll(m_socket, &theirs, sizeof(theirs))) return false;
     if (std::memcmp(theirs.magic, Magic, sizeof(Magic)) != 0) return false;
     if (theirs.version != ProtocolVersion)
     {
@@ -84,7 +67,7 @@ bool Link::Handshake(const Key256& master, bool isHost, CipherStream& tx, Cipher
     Msg hello;
     hello.type = MsgType::Hello;
     uint8_t frame[FrameSize];
-    if (!SendMessages(tx, {hello}) || !RecvAll(m_socket, frame, sizeof(frame))) return false;
+    if (!SendMessages(tx, {hello}) || !ReceiveAll(m_socket, frame, sizeof(frame))) return false;
 
     Msg reply;
     if (rx.Open(frame, sizeof(Msg), reinterpret_cast<uint8_t*>(&reply)) && reply.type == MsgType::Hello) return true;
@@ -92,13 +75,10 @@ bool Link::Handshake(const Key256& master, bool isHost, CipherStream& tx, Cipher
     return false;
 }
 
-LinkResult Link::Run(SOCKET socket, const Key256& master, bool isHost, const std::function<void()>& onReady,
+LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, const std::function<void()>& onReady,
                      const std::function<void(const Msg&)>& onMessage)
 {
-    const BOOL noDelay = TRUE;
-    setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
-    setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&DeadPeerTimeoutMs), sizeof(DWORD));
-    setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&DeadPeerTimeoutMs), sizeof(DWORD));
+    PrepareForInput(socket, DeadPeerTimeoutMs);
     {
         std::scoped_lock lock(m_socketMutex);
         m_socket = socket;
@@ -119,7 +99,7 @@ LinkResult Link::Run(SOCKET socket, const Key256& master, bool isHost, const std
 
         uint8_t frame[FrameSize];
         Msg msg;
-        while (RecvAll(socket, frame, sizeof(frame)) && rx.Open(frame, sizeof(Msg), reinterpret_cast<uint8_t*>(&msg)))
+        while (ReceiveAll(socket, frame, sizeof(frame)) && rx.Open(frame, sizeof(Msg), reinterpret_cast<uint8_t*>(&msg)))
         {
             if (msg.type == MsgType::Ping)
             {
@@ -143,23 +123,23 @@ LinkResult Link::Run(SOCKET socket, const Key256& master, bool isHost, const std
             m_open = false;
         }
         m_queueSignal.notify_all();
-        shutdown(socket, SD_BOTH);
+        Shutdown(socket);
         sender.join();
         result = LinkResult::Disconnected;
     }
 
     {
         std::scoped_lock lock(m_socketMutex);
-        m_socket = INVALID_SOCKET;
+        m_socket = NoSocket;
     }
-    closesocket(socket);
+    Close(socket);
     return result;
 }
 
 void Link::Interrupt()
 {
     std::scoped_lock lock(m_socketMutex);
-    if (m_socket != INVALID_SOCKET) shutdown(m_socket, SD_BOTH);
+    if (m_socket != NoSocket) Shutdown(m_socket);
 }
 
 void Link::Post(const Msg& msg)
@@ -199,7 +179,7 @@ PingStats Link::TakePing()
     return stats;
 }
 
-// A 1000-8000 Hz mouse would flood Wi-Fi with packets, so movements within MinSendIntervalMs are merged.
+// A 1000-8000 Hz mouse would flood Wi-Fi with packets, so movements within MinSendInterval are merged.
 void Link::SendLoop(CipherStream& tx)
 {
     std::vector<Msg> batch;
@@ -236,7 +216,7 @@ void Link::SendLoop(CipherStream& tx)
             return;
         }
         // Service messages must not delay the movement that comes right after them.
-        if (hasInput) Sleep(MinSendIntervalMs);
+        if (hasInput) std::this_thread::sleep_for(MinSendInterval);
     }
 }
 

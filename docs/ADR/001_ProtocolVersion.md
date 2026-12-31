@@ -27,7 +27,7 @@ The fourth byte of the greeting is the protocol version:
 3. Versions must be equal. There is no list of supported versions and no fallback to an older one.
 4. The size and layout of the greeting never change, so any two versions can recognize each other.
 
-**When to raise it:** when an older InputHop cannot work with the new one. Examples: another message format, another code length, another way to make keys. Raise it in `src/Link.cpp`, `mac/Sources/InputHopCore/Link.swift` and `mac/test/fake-host.mjs` together, and raise the first number of the app version too.
+**When to raise it:** when an older InputHop cannot work with the new one. Examples: another message format, another code length, another way to make keys. Raise it in `src/core/Link.cpp`, `mac/Sources/InputHopCore/Link.swift` and `mac/test/fake-host.mjs` together, and raise the first number of the app version too.
 
 **The app version** is separate. It is in `res/app.rc`, `res/app.manifest` and `mac/Info.plist`. A release that keeps the protocol does not touch the protocol version.
 

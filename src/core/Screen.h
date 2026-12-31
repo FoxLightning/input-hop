@@ -1,9 +1,8 @@
 #pragma once
-#include <windows.h>
 #include <algorithm>
+#include <cstdint>
 
 #include "Desktop.h"
-#include "Link.h"
 
 inline Side Opposite(Side s)
 {
@@ -18,43 +17,42 @@ inline Side Opposite(Side s)
 
 inline bool IsHorizontal(Side s) { return s == Side::Right || s == Side::Left; }
 
-inline POINT ClampTo(POINT p, const RECT& r)
+inline Point ClampTo(Point p, const Rect& r)
 {
     return {std::clamp(p.x, r.left, r.right - 1), std::clamp(p.y, r.top, r.bottom - 1)};
 }
 
-inline int32_t EdgeRatio(const Desktop& desktop, POINT p, Side side)
+inline int32_t EdgeRatio(const Desktop& desktop, Point p, Side side)
 {
-    const RECT v = desktop.VirtualScreen();
+    const Rect v = desktop.VirtualScreen();
     const bool h = IsHorizontal(side);
-    const LONG pos = h ? p.y - v.top : p.x - v.left;
-    const LONG size = std::max<LONG>(1, (h ? v.bottom - v.top : v.right - v.left) - 1);
+    const int32_t pos = h ? p.y - v.top : p.x - v.left;
+    const int32_t size = std::max<int32_t>(1, (h ? v.bottom - v.top : v.right - v.left) - 1);
     return static_cast<int32_t>(std::clamp<long long>(static_cast<long long>(pos) * EdgeScale / size, 0, EdgeScale));
 }
 
 // A point slightly inside the edge, so that a shaking hand does not throw the cursor right back.
-inline POINT EdgePoint(const Desktop& desktop, Side side, int32_t ratio)
+inline Point EdgePoint(const Desktop& desktop, Side side, int32_t ratio)
 {
-    constexpr LONG Inset = 4;
-    const RECT v = desktop.VirtualScreen();
+    constexpr int32_t Inset = 4;
+    const Rect v = desktop.VirtualScreen();
     const long long r = std::clamp<int32_t>(ratio, 0, EdgeScale);
-    POINT p{v.left + static_cast<LONG>(r * (v.right - v.left - 1) / EdgeScale),
-            v.top + static_cast<LONG>(r * (v.bottom - v.top - 1) / EdgeScale)};
+    Point p{v.left + static_cast<int32_t>(r * (v.right - v.left - 1) / EdgeScale),
+            v.top + static_cast<int32_t>(r * (v.bottom - v.top - 1) / EdgeScale)};
     if (side == Side::Right) p.x = v.right - 1;
     if (side == Side::Left) p.x = v.left;
     if (side == Side::Top) p.y = v.top;
     if (side == Side::Bottom) p.y = v.bottom - 1;
 
-    RECT m = desktop.MonitorRect(p);
-    InflateRect(&m, -Inset, -Inset);
-    return ClampTo(p, m);
+    const Rect m = desktop.MonitorRect(p);
+    return ClampTo(p, {m.left + Inset, m.top + Inset, m.right - Inset, m.bottom - Inset});
 }
 
 // The cursor at from tries to reach to: does it hit the given side, with no other monitor behind it?
-inline bool CrossesEdge(const Desktop& desktop, POINT from, POINT to, Side side, LONG cornerGuard)
+inline bool CrossesEdge(const Desktop& desktop, Point from, Point to, Side side, int32_t cornerGuard)
 {
-    const RECT m = desktop.MonitorRect(from);
-    POINT outside = from;
+    const Rect m = desktop.MonitorRect(from);
+    Point outside = from;
     bool hit = false;
     // clang-format off
     switch (side)

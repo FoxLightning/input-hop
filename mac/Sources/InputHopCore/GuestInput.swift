@@ -17,7 +17,7 @@ public protocol InputOutput: AnyObject {
     func media(_ key: MediaKey, down: Bool, isRepeat: Bool)
 }
 
-/// Replays the received input and returns the mouse when the cursor goes back past the edge, like src/GuestInput.cpp.
+/// Replays the received input and returns the mouse when the cursor goes back past the edge, like src/core/GuestInput.cpp.
 /// Belongs to one thread.
 public final class GuestInput {
     private struct PhysicalKey: Hashable {

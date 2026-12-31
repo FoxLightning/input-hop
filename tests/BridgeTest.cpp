@@ -1,0 +1,142 @@
+#include "Bridge.h"
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <functional>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "FakeCapture.h"
+#include "FakeDesktop.h"
+#include "Loopback.h"
+
+// Both computers inside one test, with an invented mouse and invented screens.
+namespace
+{
+using namespace std::chrono_literals;
+using testing::ElementsAre;
+
+bool WaitFor(const std::function<bool()>& ready)
+{
+    for (int i = 0; i < 500 && !ready(); ++i) std::this_thread::sleep_for(10ms);
+    return ready();
+}
+
+class StatusLog
+{
+public:
+    void Add(Status s)
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_all.push_back(s);
+    }
+    bool Has(Status s)
+    {
+        const std::scoped_lock lock(m_mutex);
+        return std::ranges::find(m_all, s) != m_all.end();
+    }
+
+private:
+    std::mutex m_mutex;
+    std::vector<Status> m_all;
+};
+
+class BridgeTest : public LoopbackTest
+{
+protected:
+    BridgeTest() { master.fill(7); }
+
+    static uint16_t FreePort()
+    {
+        uint16_t port = 0;
+        Close(ListenAnywhere(port));
+        return port;
+    }
+
+    void StartHost() { host.Start(Settings{}, master); }
+    void StartGuest(const Key256& key)
+    {
+        Settings settings;
+        settings.isHost = false;
+        settings.address = L"127.0.0.1";
+        guest.Start(settings, key);
+    }
+
+    Key256 master{};
+    const uint16_t port = FreePort();
+    FakeDesktop hostDesktop, guestDesktop;
+    FakeCapture hostCapture, guestCapture;
+    StatusLog hostStatus, guestStatus;
+    Bridge host{hostDesktop, hostCapture, [this](Status s) { hostStatus.Add(s); }, port, ThisComputer};
+    Bridge guest{guestDesktop, guestCapture, [this](Status s) { guestStatus.Add(s); }, port};
+};
+
+TEST_F(BridgeTest, TheCursorGoesThereAndBack)
+{
+    StartHost();
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected) && guestStatus.Has(Status::Connected); }));
+
+    HostInput& input = *hostCapture.host;
+    ASSERT_TRUE(input.TryEnter({990, 399}, {999, 399}));
+    input.Move(100, 0);
+    input.Button(0, true);
+    input.Button(0, false);
+    input.Move(-500, 0);
+    ASSERT_TRUE(WaitFor([&] { return hostCapture.guestLeft >= 0; }));
+    input.Leave(hostCapture.guestLeft);
+
+    guest.Stop();
+    host.Stop();
+    // The place along the edge is rounded down on each computer.
+    EXPECT_THAT(hostCapture.Take(), ElementsAre("hold", "release 995,397"));
+    EXPECT_THAT(guestDesktop.Take(), ElementsAre("move 4,398", "move 104,398", "left down", "left up"));
+    EXPECT_EQ(guestCapture.host, nullptr) << "the second computer catches nothing";
+    EXPECT_TRUE(hostStatus.Has(Status::Stopped));
+}
+
+TEST_F(BridgeTest, ReleasesHeldKeysWhenTheHostStops)
+{
+    StartHost();
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected) && guestStatus.Has(Status::Connected); }));
+    HostInput& input = *hostCapture.host;
+    input.Enter(0);
+    EXPECT_FALSE(input.Key({.scan = 0x1E, .virtualCode = 'A'}, true));
+    std::this_thread::sleep_for(200ms);
+    host.Stop();
+    guest.Stop();
+    EXPECT_THAT(guestDesktop.Take(), ElementsAre("move 4,4", "key 1E/41 down", "key 1E/41 up"));
+}
+
+TEST_F(BridgeTest, BothSidesNoticeAnotherCode)
+{
+    Key256 other = master;
+    other[0] ^= 1;
+    StartHost();
+    StartGuest(other);
+    EXPECT_TRUE(WaitFor([&] { return hostStatus.Has(Status::WrongCode) && guestStatus.Has(Status::WrongCode); }));
+    EXPECT_EQ(hostCapture.host, nullptr);
+}
+
+TEST_F(BridgeTest, SaysThatTheMouseCannotBeCaptured)
+{
+    hostCapture.allowed = false;
+    StartHost();
+    StartGuest(master);
+    EXPECT_TRUE(WaitFor([&] { return hostStatus.Has(Status::HookFailed); }));
+}
+
+TEST_F(BridgeTest, SaysThatThePortIsBusy)
+{
+    const Socket busy = Listen(port, ThisComputer);
+    ASSERT_NE(busy, NoSocket);
+    StartHost();
+    EXPECT_TRUE(WaitFor([&] { return hostStatus.Has(Status::PortBusy); }));
+    Close(busy);
+}
+}

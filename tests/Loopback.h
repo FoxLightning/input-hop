@@ -25,15 +25,8 @@ protected:
         return addr;
     }
 
-    static SOCKET Connect(uint16_t port)
-    {
-        const sockaddr_in addr = Address(port);
-        const std::atomic<bool> stop{false};
-        return ConnectWithTimeout(reinterpret_cast<const sockaddr*>(&addr), sizeof(addr), 2000, stop);
-    }
-
-    // A listening socket on a free port.
-    static SOCKET Listen(uint16_t& port)
+    // A listening socket on a free port, only for this computer.
+    static Socket ListenAnywhere(uint16_t& port)
     {
         const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         sockaddr_in addr = Address(0);
@@ -45,14 +38,15 @@ protected:
         return listener;
     }
 
-    static void MakePair(SOCKET& a, SOCKET& b)
+    static void MakePair(Socket& a, Socket& b)
     {
         uint16_t port = 0;
-        const SOCKET listener = Listen(port);
-        a = Connect(port);
-        b = accept(listener, nullptr, nullptr);
-        closesocket(listener);
-        ASSERT_NE(a, INVALID_SOCKET);
-        ASSERT_NE(b, INVALID_SOCKET);
+        const Socket listener = ListenAnywhere(port);
+        const std::atomic<bool> stop{false};
+        a = Connect(INADDR_LOOPBACK, port, 2000, stop);
+        b = AcceptLocal(listener);
+        Close(listener);
+        ASSERT_NE(a, NoSocket);
+        ASSERT_NE(b, NoSocket);
     }
 };
