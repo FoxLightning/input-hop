@@ -6,7 +6,7 @@
 struct Settings
 {
     bool isHost = true;
-    Side side = Side::Right; // Matters only on the computer with the mouse.
+    Side side = Side::Right; // Of the first new client on the host. The rest is in ClientList.
     std::wstring code;
     std::wstring address;
     int speedPercent = 100;      // These two matter only on the second computer.

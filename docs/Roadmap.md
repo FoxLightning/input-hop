@@ -17,7 +17,7 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
-| 7. Several clients | steps 1 and 2 of 4 are written, see [ADR 005](ADR/005_SeveralClients.md). Step 1 was tried on Windows. **Next: build step 2 on Windows and on a Mac, then step 3** |
+| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Only step 1 was tried on Windows. **Next: build it on Windows and on a Mac, and try it with a real mouse** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
@@ -58,6 +58,7 @@ What both windows share:
 | Loading, saving, limits, what has to be entered before Start | `src/core/Settings`, over a small `SettingsStore` |
 | Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
 | Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
+| The texts for the list of the clients | `src/core/Texts` |
 
 The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`, `id`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
 
@@ -106,15 +107,18 @@ Not known: which macOS version the experiment ran on. [Reports about macOS 27.3]
 
 The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). **Step 1:** `HostInput` and `Capture` can do several sides, Manual clients and the shortcuts for them.
 
-**Step 2:** the host takes several clients at once, knows them again and stores their sides. The version is 4.0.0 and does not connect to 3.0.0. The windows do not show the list yet: the side in the settings is that of the first client, and the next ones get a free side by themselves, first the right, then the left, above, below. Manual cannot be chosen yet.
+**Step 2:** the host takes several clients at once, knows them again and stores their sides. The version is 4.0.0 and does not connect to 3.0.0. A new client gets a free side by itself: first the right, then the left, above, below, then Manual.
 
-Step 2 was built and tested only on Linux, with invented mice. In the windows of Windows and the Mac only the start of `Bridge` has changed, and Windows also stores the list.
+**Step 3:** the window of the host shows the clients, on Linux with `ClientTable`, on Windows with rows of controls in `main.cpp`. The side is no longer in the general settings. `side` in the store is only for the first new client, so that people keep it after the update from 3.0.0.
+
+Steps 2 and 3 were built and tested only on Linux, with invented mice. The real Linux window was driven by a program against an imitation of the portal. The Windows window was only checked against invented headers: it has never been on a screen.
 
 Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. The code for the Mac was never compiled. To be done by hand:
 
-1. Build both steps on a Mac, and step 2 on Windows.
+1. Build it on a Mac and on Windows. On Windows look at the list with none, one and several clients, at the dialog of a client, and at another screen scale.
 2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
-3. Two clients at once: each at its own edge, one goes while the cursor is on the other, and the sides stay after a restart.
+3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Stop** in a row, a swap of the sides, Manual, and the sides stay after a restart.
+4. Make a new `docs/window.png` for the README.
 
 ## Not checked, small things
 

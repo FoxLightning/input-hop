@@ -28,11 +28,11 @@ public:
     void Stop();
     // The clients of this computer. Can be asked and changed at any time.
     HostServer& Host() { return m_host; }
-    // Takes over the side, the speed, and Ctrl and Win, also while connected. The rest needs a new Start.
-    // The side is that of the first client, until the windows have the list. See docs/ADR/005_SeveralClients.md.
+    // Takes over the speed, and Ctrl and Win, also while connected. The rest needs a new Start.
     void Update(const Settings& settings);
     bool Running() const { return m_thread.joinable(); }
-    PingStats TakePing() { return m_settings.isHost ? m_host.TakePing() : m_link.TakePing(); }
+    // To the host. The host asks Host for each of its clients.
+    PingStats TakePing() { return m_link.TakePing(); }
 
 private:
     void GuestLoop();

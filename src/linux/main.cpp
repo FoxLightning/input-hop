@@ -1,7 +1,6 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDialog>
@@ -33,6 +32,7 @@
 #include <string>
 
 #include "Bridge.h"
+#include "ClientTable.h"
 #include "LinuxCapture.h"
 #include "LinuxDesktop.h"
 #include "RemoteControl.h"
@@ -161,6 +161,7 @@ private:
     void UpdateControls();
     void ShowStatus(const QString& text);
     void OnStatus(Status status);
+    void ClientsChanged();
 
     IniStore m_store;
     LinuxDesktop m_desktop;
@@ -169,7 +170,8 @@ private:
     Bridge m_bridge{m_desktop, m_capture,
                     // Called from the thread of the connection.
                     [this](Status status) { QMetaObject::invokeMethod(this, [this, status] { OnStatus(status); }); },
-                    [this] { QMetaObject::invokeMethod(this, [this] { SaveClients(m_store, m_bridge.Host().List()); }); }};
+                    // Later, also from the window's own thread: a button may still be in use.
+                    [this] { QMetaObject::invokeMethod(this, [this] { ClientsChanged(); }, Qt::QueuedConnection); }};
     bool m_running = false; // Also while the desktop is asking the user.
     int m_run = 0;          // What was reported for an earlier Start does not count.
     bool m_allowed = false; // Since Start.
@@ -188,6 +190,7 @@ private:
     QPushButton* m_startButton = new QPushButton;
     QLabel* m_status = new QLabel;
     QLabel* m_ping = new QLabel;
+    ClientTable* m_clients = nullptr;
     QLabel* m_hint = new QLabel;
     QTimer m_pingTimer;
     QMenu m_menu;
@@ -198,6 +201,8 @@ private:
 Window::Window()
 {
     setWindowTitle(AppName);
+    m_bridge.Host().SetList(LoadClients(m_store));
+    m_clients = new ClientTable(m_bridge.Host());
     m_code->setMinimumWidth(FieldWidth * 2 / 3);
     m_ip->setReadOnly(true);
     m_name->setReadOnly(true);
@@ -237,9 +242,9 @@ Window::Window()
     layout->addLayout(buttons);
     layout->addWidget(m_status);
     layout->addWidget(m_ping);
+    layout->addWidget(m_clients);
     layout->addWidget(m_hint);
 
-    m_bridge.Host().SetList(LoadClients(m_store));
     Settings s = LoadSettings(m_store);
     if (s.isHost && NormalizePairingCode(s.code).empty()) s.code = GeneratePairingCode();
     (s.isHost ? m_hostRole : m_guestRole)->setChecked(true);
@@ -254,7 +259,12 @@ Window::Window()
     m_startButton->setDefault(true);
 
     m_pingTimer.setInterval(1000);
-    connect(&m_pingTimer, &QTimer::timeout, this, [this] { m_ping->setText(FromWide(PingText(m_bridge.TakePing()))); });
+    connect(&m_pingTimer, &QTimer::timeout, this,
+            [this]
+            {
+                if (HostSelected()) m_clients->MeasurePing();
+                else m_ping->setText(FromWide(PingText(m_bridge.TakePing())));
+            });
 
     m_menu.addAction(QStringLiteral("Open"), this, &Window::Open);
     m_menuStart = m_menu.addAction(QString(), this, &Window::Toggle);
@@ -270,7 +280,7 @@ Window::Window()
     m_tray.show();
 
     UpdateControls();
-    ShowStatus(QString::fromWCharArray(StatusText(Status::Stopped, HostSelected())));
+    ShowStatus(QString::fromWCharArray(StatusText(Status::Stopped)));
 }
 
 void Window::Open()
@@ -309,6 +319,8 @@ void Window::UpdateControls()
     m_newCode->setVisible(host);
     m_hostFields->setVisible(host);
     m_guestFields->setVisible(!host);
+    m_ping->setVisible(!host);
+    m_clients->setVisible(host);
     // Wayland does not let a program take the mouse by itself, so here the keys work only in one direction.
     m_hint->setText(
         (host ? QStringLiteral("Ctrl+Alt+Home brings the cursor back from the client.")
@@ -331,14 +343,20 @@ void Window::OnStatus(Status status)
     m_ping->clear();
     if (status == Status::Connected) m_pingTimer.start();
     else m_pingTimer.stop();
-    ShowStatus(QString::fromWCharArray(StatusText(status, HostSelected())));
+    ShowStatus(QString::fromWCharArray(StatusText(status)));
+}
+
+void Window::ClientsChanged()
+{
+    SaveClients(m_store, m_bridge.Host().List());
+    m_clients->Refresh();
 }
 
 void Window::Toggle()
 {
     if (!m_running) return Start();
     Halt();
-    ShowStatus(QString::fromWCharArray(StatusText(Status::Stopped, HostSelected())));
+    ShowStatus(QString::fromWCharArray(StatusText(Status::Stopped)));
 }
 
 void Window::Start()
@@ -449,17 +467,12 @@ void Window::EditSettings()
     Settings s = LoadSettings(m_store);
     QDialog dialog(this);
     dialog.setWindowTitle(QStringLiteral("InputHop settings"));
-    auto* side = new QComboBox;
-    side->addItems(
-        {QStringLiteral("On the right"), QStringLiteral("On the left"), QStringLiteral("Above"), QStringLiteral("Below")});
-    side->setCurrentIndex(static_cast<int>(s.side));
     auto* speed = new QLineEdit(QString::number(s.speedPercent));
     auto* swap = new QCheckBox(QStringLiteral("Swap Ctrl and Win"));
     swap->setChecked(s.swapCtrlAndWin);
     auto* autostart = new QCheckBox(QStringLiteral("Start at login"));
     autostart->setChecked(AutostartEnabled());
-    // The side matters only on the host, the speed and the keys only on the client.
-    side->setEnabled(HostSelected());
+    // They matter only on the client.
     speed->setEnabled(!HostSelected());
     swap->setEnabled(!HostSelected());
 
@@ -467,7 +480,6 @@ void Window::EditSettings()
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto* form = new QFormLayout(&dialog);
-    form->addRow(QStringLiteral("Client position:"), side);
     form->addRow(QStringLiteral("Cursor speed, %:"), speed);
     form->addRow(swap);
     form->addRow(autostart);
@@ -476,7 +488,6 @@ void Window::EditSettings()
 
     // Read again: Start may have been pressed in the tray menu.
     s = LoadSettings(m_store);
-    s.side = static_cast<Side>(side->currentIndex());
     s.speedPercent = ParseSpeed(speed->text().toStdWString(), s.speedPercent);
     s.swapCtrlAndWin = swap->isChecked();
     SaveSettings(m_store, s);

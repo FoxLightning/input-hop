@@ -90,8 +90,7 @@ TEST_F(BridgeTest, TakesOverNewSettingsWhileConnected)
     changed.speedPercent = 200;
     changed.swapCtrlAndWin = true;
     guest.Update(changed);
-    changed.side = Side::Left;
-    host.Update(changed);
+    host.Host().Place({1}, Side::Left);
     ASSERT_TRUE(WaitForSide(Side::Left));
 
     HostInput& input = *hostCapture.host;
@@ -107,12 +106,7 @@ TEST_F(BridgeTest, TakesOverNewSettingsWhileConnected)
 
 TEST_F(BridgeTest, TakesOverASideThatChangesDuringTheStart)
 {
-    hostCapture.beforeStart = [this]
-    {
-        Settings changed;
-        changed.side = Side::Top;
-        host.Update(changed);
-    };
+    hostCapture.beforeStart = [this] { host.Host().Place({1}, Side::Top); };
     StartHost();
     StartGuest(master);
     EXPECT_TRUE(WaitForSide(Side::Top));
@@ -135,9 +129,7 @@ TEST_F(BridgeTest, TheNextConnectionStartsAtTheNewSide)
         }));
     EXPECT_FALSE(input.Remote()) << "the cursor comes back when the client is gone";
 
-    Settings changed;
-    changed.side = Side::Top;
-    host.Update(changed);
+    host.Host().Place({1}, Side::Top);
     StartGuest(master);
     ASSERT_TRUE(WaitFor([&] { return hostCapture.host != nullptr; }));
     EXPECT_FALSE(input.TryEnter({990, 399}, {999, 399}));

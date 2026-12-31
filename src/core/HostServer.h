@@ -43,10 +43,10 @@ public:
     void SetStopped(const ClientId& id, bool stopped);
     // False if the client is connected: it would come back at once.
     bool Forget(const ClientId& id);
-    // For the first client, and for new ones if it is free.
-    void SetSide(Side side);
-    // Of the first connected client.
-    PingStats TakePing();
+    // For new clients, if it is free.
+    void SetFirstSide(Side side);
+    // Measurements since the previous call. Empty if this client is not connected.
+    PingStats TakePing(const ClientId& id);
 
 private:
     struct Connection;

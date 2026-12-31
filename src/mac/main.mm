@@ -56,7 +56,7 @@ public:
 
 NSString* StatusLine(Status status)
 {
-    NSString* text = FromWide(StatusText(status, false));
+    NSString* text = FromWide(StatusText(status));
     // Only macOS asks whether a program may use the local network.
     if (status != Status::Unreachable) return text;
     return [text stringByAppendingString:@" Also check System Settings > Privacy & Security > Local Network."];

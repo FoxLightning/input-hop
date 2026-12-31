@@ -2,7 +2,7 @@
 
 **Push your cursor past the screen edge. Now you control your other computer.**
 
-One mouse. One keyboard. Your Windows or Linux PC, plus a second PC or a MacBook.
+One mouse. One keyboard. Your Windows or Linux PC, plus other PCs and MacBooks.
 
 ![Animation: the cursor crosses from the first PC to the second, and the keyboard types there](docs/demo.gif)
 
@@ -14,11 +14,21 @@ For two Windows PCs. Is one of them a Mac or a Linux PC? See [MacBook as the sec
 2. PC with the mouse: leave **Host** selected, press **Start**.
 3. Second PC: choose **Client**, type the code and the ID or IP from the first PC, press **Connect**.
 
-Now move the cursor past the right edge. Is the second PC on another side? Choose the side in **Settings** on the PC with the mouse.
+Now move the cursor past the right edge. Is the second PC on another side? On the PC with the mouse, press **Settings** next to its name and choose the side.
 
 ![InputHop windows: first PC on the left, second PC on the right](docs/window.png)
 
 **Cursor stuck on the other computer?** Press `Ctrl+Alt+Home`.
+
+## More than two computers
+
+Connect each one the same way, with the same code. The PC with the mouse shows them in a list:
+
+- **Active** is the one that has the cursor now.
+- **Stop** keeps the cursor away from a computer without disconnecting it.
+- **Settings** is where you choose its side: right, left, above, below or **Manual**. If the side is taken, the two computers swap. **Forget** removes a computer that is not connected.
+
+No edge leads to a **Manual** computer, and none leads back. `Ctrl+Alt+Page Down` and `Ctrl+Alt+Page Up` go from one to the next, `Ctrl+Alt+Home` brings the cursor back. This is good for games, and for more than four computers.
 
 ## MacBook as the second computer
 
@@ -88,7 +98,7 @@ cmake --install build/linux
 
 **"The codes on the two computers do not match"**: type the code again.
 
-**"Different InputHop versions"**: install the same version on both computers, the Mac too. InputHop 1.0.0 does not know this message: it shows "No connection" or keeps waiting. Its codes are also shorter: 8 characters, not 14.
+**"Different InputHop versions"**: install the same version on all computers, the Mac too. 4.0.0 does not connect to 3.0.0. InputHop 1.0.0 does not know this message: it shows "No connection" or keeps waiting. Its codes are also shorter: 8 characters, not 14.
 
 **"No connection"**:
 
@@ -120,9 +130,10 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 - **Do not cross the edge with a mouse button or a key held.** KDE does not stop the cursor then, and the first computer does not notice that you let go: a held key keeps typing there. Press the same button or key there once more to stop it.
 - **Caps Lock, Num Lock and layout keys like `Alt+Shift` work on both computers at once** when Linux is the first one: KDE sees them before InputHop does. Check the layout when you come back.
 - **Locking the first computer does not lock the second one.** The cursor can still cross from the lock screen. Lock both when you leave.
-- A game on the second computer may lose the mouse if you turn far towards the first computer. This is a [known problem](docs/Roadmap.md#known-problems-on-linux).
+- A game on the second computer may lose the mouse if you turn far towards the first computer. If the first computer runs Windows, choose **Manual** for the second one while you play. If it runs Linux, this helps only when another computer stands at an edge: nothing else leads to a **Manual** one.
 - The cursor crosses near the screen corners too.
 - `Ctrl+Alt+Home` only brings the cursor back. To go to the second computer, cross the edge.
+- `Ctrl+Alt+Page Down` and `Page Up` work only while the cursor is on another computer. So the way to a **Manual** one begins at an edge.
 - `Meta+Shift+Esc` is KDE's own way to get the cursor back.
 - KDE shows a notification every time the cursor crosses.
 - With several monitors, the cursor crosses only where no other monitor touches that edge of the screen.
@@ -134,6 +145,7 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <summary><b>Limits</b></summary>
 
 - A Mac can only be the second computer. It cannot control another one.
+- All computers use the same code, so connect only those that you trust equally. See [Security.md](docs/Security.md).
 - No clipboard or sound sharing.
 - `Ctrl+Alt+Del`, `Win+L`, the UAC prompt and the lock screen do not work on a second Windows PC.
 - The cursor does not cross while a button is held, near a screen corner, or while a game holds it. Linux is different, see above.
@@ -161,7 +173,7 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
   - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
 - `src/win`: the same for Windows. `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.
 - `src/mac`: the same for a Mac, but only as the second computer. `src/posix`: what the Mac shares with Linux.
-- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `main.cpp`: window and tray.
+- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window. `main.cpp`: window and tray.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.
 - `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md).

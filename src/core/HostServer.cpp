@@ -253,18 +253,15 @@ bool HostServer::Forget(const ClientId& id)
     return forgotten;
 }
 
-void HostServer::SetSide(Side side)
-{
-    Change(
-        [&](ClientList& list)
-        {
-            m_side = side;
-            if (!list.All().empty()) list.Place(list.All().front().id, side);
-        });
-}
-
-PingStats HostServer::TakePing()
+void HostServer::SetFirstSide(Side side)
 {
     const std::scoped_lock lock(m_mutex);
-    return m_online.empty() ? PingStats{} : m_online.front()->link.TakePing();
+    m_side = side;
+}
+
+PingStats HostServer::TakePing(const ClientId& id)
+{
+    const std::scoped_lock lock(m_mutex);
+    const ConnectionPtr connection = FindOnline(id);
+    return connection ? connection->link.TakePing() : PingStats{};
 }

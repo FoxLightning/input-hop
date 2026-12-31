@@ -1,6 +1,6 @@
 # 005. Several clients
 
-- Status: accepted, in progress
+- Status: accepted
 - Date: 2026-12-31
 - Version: InputHop 4.0.0
 
@@ -99,9 +99,9 @@ This comes from its source code.
 |---|---|
 | 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux and Windows, not built on a Mac yet |
 | 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | done on Linux, not built on Windows and on a Mac yet |
-| 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | to be done |
-| 4. README | to be done |
+| 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | done on Linux, not built on Windows yet |
+| 4. README | done, but its picture still shows the old window |
 
-Until step 3 the windows know only one client. Their side is that of the first client in the list, and the others get a free one.
+On a Linux host a row says "Connected, out of reach" when no connected client has a side: then nothing leads to the Manual ones.
 
-For step 3: on a Linux host, a row has to say when nothing leads to its client, because all connected clients are Manual.
+On Windows the list shows eight clients, because the window has to fit on the screen. The others appear when one of these is forgotten. On Linux the list scrolls.

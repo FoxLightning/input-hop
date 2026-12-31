@@ -1,12 +1,21 @@
 #include "Texts.h"
 
-const wchar_t* StatusText(Status status, bool isHost)
+namespace
+{
+std::wstring Milliseconds(uint32_t us)
+{
+    const uint32_t tenths = (us + 50) / 100;
+    return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
+}
+}
+
+const wchar_t* StatusText(Status status)
 {
     switch (status)
     {
-    case Status::Waiting: return L"Waiting for the client...";
+    case Status::Waiting: return L"Waiting for a client...";
     case Status::Connecting: return L"Connecting...";
-    case Status::Connected: return isHost ? L"Connected. Move the cursor past the screen edge." : L"Connected.";
+    case Status::Connected: return L"Connected.";
     case Status::WrongVersion: return L"Different InputHop versions. Install the same one on both computers.";
     case Status::WrongCode: return L"The codes on the two computers do not match.";
     case Status::HostNotFound: return L"No computer with this ID. Try its IP.";
@@ -38,10 +47,33 @@ const wchar_t* StartText(bool isHost, bool running)
 std::wstring PingText(const PingStats& ping)
 {
     if (!ping.count) return L"Ping: no reply in the last second";
-    const auto ms = [](uint32_t us)
+    return L"Ping: " + Milliseconds(ping.lastUs) + L" ms. Last second: average " + Milliseconds(ping.averageUs) + L", maximum "
+         + Milliseconds(ping.maxUs);
+}
+
+const wchar_t* ClientsTitle(bool empty)
+{
+    return empty ? L"No clients yet. Enter the code and the ID or IP on another computer." : L"Clients:";
+}
+
+const wchar_t* PositionText(const std::optional<Side>& side)
+{
+    if (!side) return L"Manual";
+    switch (*side)
     {
-        const uint32_t tenths = (us + 50) / 100;
-        return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
-    };
-    return L"Ping: " + ms(ping.lastUs) + L" ms. Last second: average " + ms(ping.averageUs) + L", maximum " + ms(ping.maxUs);
+    case Side::Right: return L"On the right";
+    case Side::Left: return L"On the left";
+    case Side::Top: return L"Above";
+    default: return L"Below";
+    }
+}
+
+std::wstring ClientText(const ClientState& client, const PingStats& ping, bool reachable)
+{
+    if (client.client.stopped) return L"Stopped";
+    if (!client.connected) return L"Offline";
+    if (!client.active && !reachable) return L"Connected, out of reach";
+    std::wstring text = client.active ? L"Active" : L"Connected";
+    if (ping.count) text += L", " + Milliseconds(ping.averageUs) + L" ms";
+    return text;
 }

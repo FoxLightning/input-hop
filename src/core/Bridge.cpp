@@ -27,6 +27,7 @@ void Bridge::Start(const Settings& settings, const Key256& master)
 {
     Stop();
     m_settings = settings;
+    m_host.SetFirstSide(settings.side);
     Update(settings);
     m_master = master;
     m_stop = false;
@@ -50,7 +51,6 @@ void Bridge::Stop()
 
 void Bridge::Update(const Settings& settings)
 {
-    m_host.SetSide(settings.side);
     m_speedPercent = settings.speedPercent;
     m_swapCtrlAndWin = settings.swapCtrlAndWin;
 }

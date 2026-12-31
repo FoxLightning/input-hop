@@ -193,9 +193,17 @@ TEST_F(HostServerTest, ALateReturnDoesNotTakeTheCursorFromAnotherClient)
 
 TEST_F(HostServerTest, TheFirstClientGetsTheSideFromTheSettings)
 {
-    Server().SetSide(Side::Left);
+    host.bridge.Stop();
+    Settings settings;
+    settings.side = Side::Left;
+    host.bridge.Start(settings, master);
     first.StartAsClient(master, 1);
     Expect("1 left connected");
+    // Another start does not move a client that has got another place since then.
+    Server().Place(Id(1), Side::Top);
+    host.bridge.Stop();
+    host.bridge.Start(settings, master);
+    Expect("1 top connected");
 }
 
 TEST_F(HostServerTest, TheWindowHearsWhatItHasToStore)
@@ -212,7 +220,8 @@ TEST_F(HostServerTest, MeasuresThePing)
 {
     first.StartAsClient(master, 1);
     bool measured = false;
-    EXPECT_TRUE(WaitFor([&] { return measured = measured || host.bridge.TakePing().count > 0; }));
+    EXPECT_TRUE(WaitFor([&] { return measured = measured || Server().TakePing(Id(1)).count > 0; }));
+    EXPECT_EQ(Server().TakePing(Id(2)).count, 0U) << "not connected";
 }
 
 TEST_F(HostServerTest, OnlyAShortcutLeadsToAManualClient)

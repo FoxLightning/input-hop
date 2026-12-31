@@ -84,7 +84,8 @@ else()
 
         find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Widgets)
         add_executable(InputHop
-            src/linux/LinuxCapture.cpp src/linux/main.cpp src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
+            src/linux/ClientTable.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp src/linux/PortalSession.cpp
+            src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
         target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Widgets)
         qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.eamirus.inputhop.png)
