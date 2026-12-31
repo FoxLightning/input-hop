@@ -4,7 +4,7 @@ What is done, what comes next, and what you need to know to continue. Written on
 
 ## Goal
 
-Windows, the Mac and later Linux can do the same: be the computer with the mouse (the *host*) or the second computer (the *guest*), with the same settings. The app logic does not depend on the window, on how input is caught, or on how it is sent. Old versions do not have to work with new ones.
+Windows, the Mac and later Linux can do the same: be the computer with the mouse (the *host*) or the second computer (the *guest*, called *client* in the window), with the same settings. The app logic does not depend on the window, on how input is caught, or on how it is sent. Old versions do not have to work with new ones.
 
 ## State
 
@@ -95,7 +95,7 @@ Put off. It is possible: the branch `mac-host-check` has the experiment (`mac/Ho
 3. Watch `AXIsProcessTrusted()` and remove the tap as soon as it is false. Otherwise the input may hang.
 4. Turn the tap on again after `kCGEventTapDisabledByTimeout`.
 5. Add the way back to `MacKeys`, from Mac codes to USB HID. Some Mac codes stand for two keys, like F13 and Print Screen: choose one.
-6. Add the role, the side, the addresses and "New code" to the window.
+6. Add the role, the side, the IP, the ID and "Generate new code" to the window.
 
 Not known: which macOS version the experiment ran on. [Reports about macOS 27.3](https://developer.apple.com/forums/thread/857997) say that active taps did not work in its test versions, so try the released one first.
 

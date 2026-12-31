@@ -23,15 +23,16 @@ constexpr UINT WM_APP_TRAY = WM_APP + 11;
 constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr int ClientWidth = 440, ClientHeight = 364;
+constexpr int ClientWidth = 440, ClientHeight = 376;
 constexpr UINT_PTR PingTimer = 1;
 
 // clang-format off
 enum ControlId
 {
-    IdRoleHost = 100, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdNameLabel, IdNames,
+    IdRoleHost = 100, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdNameLabel, IdName,
     IdAddressLabel, IdAddress, IdStart, IdSettings, IdStatus, IdHint,
-    IdTrayOpen, IdTrayExit, IdPing
+    IdTrayOpen, IdTrayExit, IdPing, // Another version may be running and gets IdTrayOpen: add new ones only after it.
+    IdIpLabel, IdIp
 };
 // clang-format on
 
@@ -42,32 +43,34 @@ struct ControlDef
     const wchar_t* text;
     DWORD style;
     int x, y, w, h;
-    int role; // 0 - always, 1 - only the computer with the mouse, 2 - only the second one
+    int role; // 0 - always, 1 - only the host, 2 - only the client
 };
 
 // clang-format off
 const ControlDef Controls[] = {
-    {IdRoleHost, L"BUTTON", L"The mouse is connected to this computer", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 16, 14, 408, 22, 0},
-    {IdRoleGuest, L"BUTTON", L"This is the second computer", BS_AUTORADIOBUTTON, 16, 38, 408, 22, 0},
+    {IdRoleHost, L"BUTTON", L"Host: the mouse and keyboard are connected here", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 16, 14, 408, 22, 0},
+    {IdRoleGuest, L"BUTTON", L"Client: controlled from the host", BS_AUTORADIOBUTTON, 16, 38, 408, 22, 0},
 
     {IdCodeLabel, L"STATIC", L"Pairing code (the same on both computers):", WS_GROUP, 16, 76, 408, 18, 0},
-    {IdCode, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 96, 290, 24, 0},
-    {IdNewCode, L"BUTTON", L"New code", WS_TABSTOP, 314, 95, 110, 26, 1},
+    {IdCode, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 96, 262, 24, 0},
+    {IdNewCode, L"BUTTON", L"Generate new code", WS_TABSTOP, 286, 95, 138, 26, 1},
 
-    {IdNameLabel, L"STATIC", L"On the second computer, enter one of these addresses:", 0, 16, 134, 408, 18, 1},
-    {IdNames, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 16, 154, 408, 24, 1},
+    {IdIpLabel, L"STATIC", L"Current IP:", 0, 16, 137, 80, 18, 1},
+    {IdIp, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 100, 134, 324, 24, 1},
+    {IdNameLabel, L"STATIC", L"Current ID:", 0, 16, 169, 80, 18, 1},
+    {IdName, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 100, 166, 324, 24, 1},
 
-    {IdAddressLabel, L"STATIC", L"Address of the computer with the mouse:", 0, 16, 134, 408, 18, 2},
-    {IdAddress, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 154, 290, 24, 2},
+    {IdAddressLabel, L"STATIC", L"Input host ID or IP:", 0, 16, 134, 408, 18, 2},
+    {IdAddress, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 154, 262, 24, 2},
 
-    {IdStart, L"BUTTON", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 194, 130, 32, 0},
-    {IdSettings, L"BUTTON", L"Settings...", WS_TABSTOP, 154, 194, 110, 32, 0},
-    {IdStatus, L"STATIC", L"", 0, 16, 238, 408, 18, 0},
-    {IdPing, L"STATIC", L"", 0, 16, 258, 408, 18, 0},
+    {IdStart, L"BUTTON", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 206, 130, 32, 0},
+    {IdSettings, L"BUTTON", L"Settings...", WS_TABSTOP, 154, 206, 110, 32, 0},
+    {IdStatus, L"STATIC", L"", 0, 16, 250, 408, 18, 0},
+    {IdPing, L"STATIC", L"", 0, 16, 270, 408, 18, 0},
     {IdHint, L"STATIC",
-     L"Ctrl+Alt+Home on the computer with the mouse switches it manually.\r\n"
+     L"Ctrl+Alt+Home on the host switches between the computers.\r\n"
      L"Closing the window leaves the program running in the tray. To exit, right-click its icon.",
-     0, 16, 284, 408, 66, 0},
+     0, 16, 296, 408, 66, 0},
 };
 // clang-format on
 
@@ -139,7 +142,7 @@ void SetAutostart(bool enable)
 }
 
 // Only adapters with a gateway: this leaves out the virtual networks of WSL, Hyper-V and VirtualBox.
-std::wstring LocalAddresses()
+std::wstring LocalIps()
 {
     std::wstring out;
     ULONG size = 32 * 1024;
@@ -162,14 +165,19 @@ std::wstring LocalAddresses()
             {
                 wchar_t ip[INET_ADDRSTRLEN]{};
                 InetNtopW(AF_INET, &reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr, ip, INET_ADDRSTRLEN);
-                out += std::wstring(ip) + L"   ";
+                if (!out.empty()) out += L"   ";
+                out += ip;
             }
         }
     }
+    return out;
+}
+
+std::wstring ComputerName()
+{
     wchar_t name[MAX_COMPUTERNAME_LENGTH + 1];
     DWORD len = MAX_COMPUTERNAME_LENGTH + 1;
-    if (GetComputerNameW(name, &len)) out += name;
-    return out;
+    return GetComputerNameW(name, &len) ? name : L"";
 }
 
 bool HostSelected() { return Button_GetCheck(Ctl(IdRoleHost)) == BST_CHECKED; }
@@ -203,14 +211,12 @@ void UpdateControls()
 {
     const bool host = HostSelected(), running = g_bridge->Running();
     for (const auto& c : Controls)
-    {
         if (c.role) ShowWindow(Ctl(c.id), (c.role == 1) == host ? SW_SHOW : SW_HIDE);
-        if (c.id != IdStart && c.id != IdSettings && c.id != IdStatus && c.id != IdPing && c.id != IdHint && c.id != IdNames)
-            EnableWindow(Ctl(c.id), !running);
-    }
+    for (const int id : {IdRoleHost, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdAddressLabel, IdAddress})
+        EnableWindow(Ctl(id), !running);
     SendMessageW(Ctl(IdCode), EM_SETREADONLY, host, 0);
     if (host) EnableWindow(Ctl(IdCode), TRUE);
-    SetWindowTextW(Ctl(IdStart), running ? L"Stop" : L"Start");
+    SetWindowTextW(Ctl(IdStart), StartText(host, running));
 }
 
 void Layout(UINT dpi)
@@ -228,7 +234,8 @@ void Layout(UINT dpi)
 
 void ShowMainWindow()
 {
-    SetWindowTextW(Ctl(IdNames), LocalAddresses().c_str());
+    SetWindowTextW(Ctl(IdIp), LocalIps().c_str());
+    SetWindowTextW(Ctl(IdName), ComputerName().c_str());
     ShowWindow(g_window, SW_SHOWNORMAL);
     // While a dialog is open, the main window is disabled: show the dialog.
     SetForegroundWindow(GetLastActivePopup(g_window));
@@ -261,7 +268,7 @@ void ShowTrayMenu()
 {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, IdTrayOpen, L"Open");
-    AppendMenuW(menu, MF_STRING, IdStart, g_bridge->Running() ? L"Stop" : L"Start");
+    AppendMenuW(menu, MF_STRING, IdStart, StartText(HostSelected(), g_bridge->Running()));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IdTrayExit, L"Exit");
     SetMenuDefaultItem(menu, IdTrayOpen, FALSE);
@@ -283,7 +290,7 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         SetDlgItemInt(dlg, IDC_SPEED, static_cast<UINT>(s.speedPercent), FALSE);
         CheckDlgButton(dlg, IDC_SWAP, s.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dlg, IDC_AUTOSTART, AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
-        // The side matters only on the computer with the mouse, the speed and the keys only on the second one.
+        // The side matters only on the host, the speed and the keys only on the client.
         EnableWindow(side, HostSelected());
         EnableWindow(GetDlgItem(dlg, IDC_SPEED), !HostSelected());
         EnableWindow(GetDlgItem(dlg, IDC_SWAP), !HostSelected());
@@ -323,7 +330,6 @@ void CreateControls()
     CheckRadioButton(g_window, IdRoleHost, IdRoleGuest, s.isHost ? IdRoleHost : IdRoleGuest);
     SetWindowTextW(Ctl(IdCode), s.code.c_str());
     SetWindowTextW(Ctl(IdAddress), s.address.c_str());
-    SetWindowTextW(Ctl(IdNames), LocalAddresses().c_str());
     ShowStatus(Status::Stopped);
 }
 
@@ -336,7 +342,7 @@ void OnCommand(int id)
         UpdateControls();
         break;
     case IdRoleGuest:
-        // A code created here does not fit the second computer: it needs the code from the computer with the mouse.
+        // A code created here does not fit the client: it needs the code from the host.
         SetWindowTextW(Ctl(IdCode), LoadSettings(g_store).isHost ? L"" : LoadSettings(g_store).code.c_str());
         UpdateControls();
         break;
