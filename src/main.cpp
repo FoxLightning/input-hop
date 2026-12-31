@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "Bridge.h"
-#include "Hotspot.h"
 #include "SystemProxy.h"
 #include "resource.h"
 
@@ -20,11 +19,10 @@ namespace
 {
 constexpr UINT WM_APP_STATUS = WM_APP + 10;
 constexpr UINT WM_APP_TRAY = WM_APP + 11;
-constexpr UINT WM_APP_HOTSPOT = WM_APP + 12;
 constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr int ClientWidth = 440, ClientHeight = 464;
+constexpr int ClientWidth = 440, ClientHeight = 404;
 constexpr UINT_PTR PingTimer = 1;
 
 // clang-format off
@@ -32,7 +30,7 @@ enum ControlId
 {
     IdRoleHost = 100, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdSideLabel, IdSide, IdNameLabel, IdNames,
     IdAddressLabel, IdAddress, IdSpeedLabel, IdSpeed, IdSpeedPercent, IdAutostart, IdStart, IdStatus, IdHint,
-    IdTrayOpen, IdTrayExit, IdPing, IdHotspot, IdHotspotInfo
+    IdTrayOpen, IdTrayExit, IdPing
 };
 // clang-format on
 
@@ -59,8 +57,6 @@ const ControlDef Controls[] = {
     {IdSide, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 180, 133, 126, 140, 1},
     {IdNameLabel, L"STATIC", L"On the second computer, enter one of these addresses:", 0, 16, 172, 408, 18, 1},
     {IdNames, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 16, 192, 408, 24, 1},
-    {IdHotspot, L"BUTTON", L"Create a Wi-Fi network for the second computer", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 224, 408, 22, 1},
-    {IdHotspotInfo, L"STATIC", L"", SS_NOPREFIX, 16, 248, 408, 34, 1},
 
     {IdAddressLabel, L"STATIC", L"Address of the computer with the mouse:", 0, 16, 134, 408, 18, 2},
     {IdAddress, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 154, 290, 24, 2},
@@ -68,14 +64,14 @@ const ControlDef Controls[] = {
     {IdSpeed, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_NUMBER, 140, 192, 50, 24, 2},
     {IdSpeedPercent, L"STATIC", L"%", 0, 196, 195, 20, 18, 2},
 
-    {IdAutostart, L"BUTTON", L"Start with Windows", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 288, 408, 22, 0},
-    {IdStart, L"BUTTON", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 322, 130, 32, 0},
-    {IdStatus, L"STATIC", L"", 0, 160, 322, 264, 34, 0},
-    {IdPing, L"STATIC", L"", 0, 16, 360, 408, 18, 0},
+    {IdAutostart, L"BUTTON", L"Start with Windows", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 228, 408, 22, 0},
+    {IdStart, L"BUTTON", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 262, 130, 32, 0},
+    {IdStatus, L"STATIC", L"", 0, 160, 262, 264, 34, 0},
+    {IdPing, L"STATIC", L"", 0, 16, 300, 408, 18, 0},
     {IdHint, L"STATIC",
      L"Ctrl+Alt+Home on the computer with the mouse switches it manually.\r\n"
      L"Closing the window leaves the program running in the tray. To exit, right-click its icon.",
-     0, 16, 384, 408, 66, 0},
+     0, 16, 324, 408, 66, 0},
 };
 // clang-format on
 
@@ -85,8 +81,6 @@ HFONT g_font;
 NOTIFYICONDATAW g_tray{};
 UINT g_taskbarCreated;
 Bridge* g_bridge;
-Hotspot* g_hotspot;
-Key256 g_master; // Key of the running g_bridge.
 bool g_pingAnswered;
 
 HWND Ctl(int id) { return GetDlgItem(g_window, id); }
@@ -128,7 +122,6 @@ Settings LoadSettings()
     s.code = read(L"code", L"");
     s.address = read(L"address", L"");
     s.speedPercent = std::clamp(_wtoi(read(L"speed", L"100").c_str()), 10, 500);
-    s.hotspot = read(L"hotspot", L"0") == L"1";
     return s;
 }
 
@@ -141,7 +134,6 @@ void SaveSettings(const Settings& s)
     write(L"code", s.code);
     write(L"address", s.address);
     write(L"speed", std::to_wstring(s.speedPercent));
-    write(L"hotspot", s.hotspot ? L"1" : L"0");
 }
 
 bool AutostartEnabled()
@@ -275,13 +267,6 @@ void AddTrayIcon()
 }
 
 bool HostSelected() { return Button_GetCheck(Ctl(IdRoleHost)) == BST_CHECKED; }
-bool HotspotChecked() { return Button_GetCheck(Ctl(IdHotspot)) == BST_CHECKED; }
-
-void UpdateHotspot()
-{
-    const bool on = g_bridge->Running() && HostSelected() && HotspotChecked();
-    g_hotspot->Set(on ? DeriveWifiPassword(g_master) : std::wstring());
-}
 
 void UpdateControls()
 {
@@ -289,8 +274,7 @@ void UpdateControls()
     for (const auto& c : Controls)
     {
         if (c.role) ShowWindow(Ctl(c.id), (c.role == 1) == host ? SW_SHOW : SW_HIDE);
-        if (c.id != IdStart && c.id != IdAutostart && c.id != IdStatus && c.id != IdPing && c.id != IdHint && c.id != IdNames
-            && c.id != IdHotspot && c.id != IdHotspotInfo)
+        if (c.id != IdStart && c.id != IdAutostart && c.id != IdStatus && c.id != IdPing && c.id != IdHint && c.id != IdNames)
             EnableWindow(Ctl(c.id), !running);
     }
     SendMessageW(Ctl(IdCode), EM_SETREADONLY, host, 0);
@@ -326,7 +310,6 @@ void StartBridge()
     s.code = GetText(IdCode);
     s.address = GetText(IdAddress);
     s.speedPercent = std::clamp(_wtoi(GetText(IdSpeed).c_str()), 10, 500);
-    s.hotspot = HotspotChecked();
     SetWindowTextW(Ctl(IdSpeed), std::to_wstring(s.speedPercent).c_str());
 
     const auto fail = [&](const wchar_t* text, int focus)
@@ -343,10 +326,10 @@ void StartBridge()
                     IdCode);
     if (!s.isHost && s.address.empty()) return fail(L"Enter the address of the computer with the mouse.", IdAddress);
 
-    if (!DeriveMasterKey(code, g_master)) return;
+    Key256 master;
+    if (!DeriveMasterKey(code, master)) return;
     SaveSettings(s);
-    g_bridge->Start(s, g_master);
-    UpdateHotspot();
+    g_bridge->Start(s, master);
     UpdateControls();
 }
 
@@ -381,7 +364,6 @@ void CreateControls()
     SetWindowTextW(Ctl(IdAddress), s.address.c_str());
     SetWindowTextW(Ctl(IdSpeed), std::to_wstring(s.speedPercent).c_str());
     SetWindowTextW(Ctl(IdNames), LocalAddresses().c_str());
-    Button_SetCheck(Ctl(IdHotspot), s.hotspot ? BST_CHECKED : BST_UNCHECKED);
     Button_SetCheck(Ctl(IdAutostart), AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
     ShowStatus(Status::Stopped);
 }
@@ -401,19 +383,10 @@ void OnCommand(int id)
         break;
     case IdNewCode: SetWindowTextW(Ctl(IdCode), GeneratePairingCode().c_str()); break;
     case IdAutostart: SetAutostart(Button_GetCheck(Ctl(IdAutostart)) == BST_CHECKED); break;
-    case IdHotspot:
-    {
-        Settings s = LoadSettings();
-        s.hotspot = HotspotChecked();
-        SaveSettings(s);
-        UpdateHotspot();
-        break;
-    }
     case IdStart:
         if (g_bridge->Running())
         {
             g_bridge->Stop();
-            UpdateHotspot();
             UpdateControls();
         }
         else
@@ -439,7 +412,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (HIWORD(wParam) == BN_CLICKED) OnCommand(LOWORD(wParam));
         return 0;
     case WM_APP_STATUS: ShowStatus(static_cast<Status>(wParam)); return 0;
-    case WM_APP_HOTSPOT: SetWindowTextW(Ctl(IdHotspotInfo), g_hotspot->Text().c_str()); return 0;
     case WM_TIMER:
         if (wParam == PingTimer) ShowPing();
         return 0;
@@ -462,7 +434,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         else DestroyWindow(hwnd);
         return 0;
     case WM_ENDSESSION:
-        // When Windows shuts down, the window is not destroyed, but the proxy and the held keys must be restored.
+        // When Windows shuts down, the window is not destroyed, but the held keys must be released.
         if (wParam) g_bridge->Stop();
         return 0;
     case WM_DESTROY:
@@ -489,7 +461,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     const INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&icc);
 
-    // If the previous run was cut off, the proxy may still be on.
     SystemProxy::Restore();
     ImportOldName();
 
@@ -497,8 +468,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     Bridge bridge([](Status s) { PostMessageW(g_window, WM_APP_STATUS, static_cast<WPARAM>(s), 0); });
     g_bridge = &bridge;
-    Hotspot hotspot([] { PostMessageW(g_window, WM_APP_HOTSPOT, 0, 0); });
-    g_hotspot = &hotspot;
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);

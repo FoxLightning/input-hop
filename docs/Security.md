@@ -36,13 +36,6 @@ sequenceDiagram
 
 The code is in `src/Crypto.cpp` and `src/Link.cpp`, and for the Mac in `Crypto.swift` and `Link.swift`. The algorithms come from Windows (CNG) and macOS (CryptoKit, CommonCrypto).
 
-## Own Wi-Fi network
-
-- The password of the `InputHop` network is 10 characters calculated from the master key. A new pairing code means a new Wi-Fi password.
-- Knowing the Wi-Fi password does not reveal the pairing code, except by guessing codes one by one.
-- A second Windows PC gets internet through a proxy on the PC with the mouse. The proxy has no password of its own: **anyone on this Wi-Fi can use it**. It listens only on this network. It does not open programs on the PC with the mouse, but it can reach other devices on that PC's network.
-- InputHop does not add encryption to this internet traffic. The Wi-Fi and the sites' own HTTPS protect it.
-
 ## What someone can do
 
 | Who | What they can do |

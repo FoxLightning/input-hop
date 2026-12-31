@@ -15,8 +15,6 @@ std::wstring GeneratePairingCode();
 std::string NormalizePairingCode(const std::wstring& code);
 // Slow on purpose, a fraction of a second.
 bool DeriveMasterKey(const std::string& normalizedCode, Key256& out);
-// Access point password. It reveals the pairing code only through brute force over DeriveMasterKey. Empty string on error.
-std::wstring DeriveWifiPassword(const Key256& master);
 
 // AES-256-GCM in one direction. The nonce is a counter, so the key must be new in every session.
 class CipherStream

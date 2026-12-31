@@ -3,12 +3,10 @@
 # Left out on purpose:
 #   signed-bitwise, no-int-to-ptr: WinAPI flags, LPARAM and WPARAM look like this everywhere.
 #   switch-missing-default-case, unhandled-code-paths: window messages have thousands of values.
-#   empty-catch: Hotspot ignores errors from Wi-Fi Direct.
 Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
-  -bugprone-empty-catch,
   -bugprone-signed-bitwise,
   -bugprone-switch-missing-default-case,
   -bugprone-unhandled-code-paths,

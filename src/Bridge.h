@@ -13,7 +13,6 @@ struct Settings
     std::wstring code;
     std::wstring address;
     int speedPercent = 100;
-    bool hotspot = false;
 };
 
 enum class Status {

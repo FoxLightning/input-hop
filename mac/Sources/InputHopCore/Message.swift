@@ -1,5 +1,5 @@
 // Must match src/Link.h.
-public enum MsgType: UInt8 { case hello = 1, ping, enter, leave, move, button, wheel, pong, key, proxy }
+public enum MsgType: UInt8 { case hello = 1, ping, enter, leave, move, button, wheel, pong, key }
 
 /// A side of the screen.
 public enum Side: UInt8 {

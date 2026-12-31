@@ -50,14 +50,13 @@ InputHop stays in the menu bar and reconnects by itself. It can also start at lo
 
 - The computer with the mouse: Windows 10 or 11.
 - The second computer: Windows 10 or 11, or macOS 13 or newer.
-- The same router. **No router?** A Wi-Fi adapter in both computers.
+- The same network. **No router?** Connect both to a phone's hotspot. This usually works too.
 
 ## You get
 
 - On Windows, one small exe. No installer, no account.
 - An encrypted connection.
 - Live ping in the window.
-- Its own Wi-Fi network, with internet for a second Windows PC.
 
 ## More
 
@@ -79,21 +78,6 @@ InputHop stays in the menu bar and reconnects by itself. It can also start at lo
 ```powershell
 New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -LocalPort 45871 -Profile Private -Action Allow
 ```
-
-</details>
-
-<details>
-<summary><b>Connect without a router</b></summary>
-
-1. PC with the mouse: tick **Create a Wi-Fi network for the second computer**, press **Start**.
-2. Second PC: join the `InputHop` network. The password is in the window.
-3. Second PC: enter the address shown under the password.
-
-A second Windows PC gets internet through a proxy that turns on and off by itself. Browsers and most apps work. Games, voice calls and VPNs do not: they need UDP.
-
-**On a Mac**, the mouse and keyboard should work this way too, but nobody has tested it. The Mac does not get internet from the Windows PC.
-
-**Internet gone after a crash?** Start InputHop on the second PC again. It restores the old proxy setting.
 
 </details>
 
@@ -131,9 +115,9 @@ Windows: C++20, plain Win32. Mac: Swift. No third-party libraries in the apps; t
 - `HostInput`: catches the mouse and keyboard on the first PC.
 - `GuestInput`: replays them on the second PC. `Desktop`: what it needs from Windows, so that tests can replace it.
 - `Link`: connection over TCP 45871, AES-256-GCM.
-- `Hotspot`, `Proxy`, `SystemProxy`: own Wi-Fi network and shared internet.
+- `SystemProxy`: only cleans up after InputHop 1.0.0, which could turn on a proxy on the second PC.
 - `Bridge`: connects and reconnects. `main.cpp`: window and tray.
-- `tests/`: everything that works without a real mouse, keyboard and Wi-Fi.
+- `tests/`: everything that works without a real mouse and keyboard.
 - `mac/`: the app for a Mac as the second computer. It speaks the same protocol, so change `Link` and `Crypto` in both places.
 - `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md).
 

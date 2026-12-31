@@ -16,18 +16,18 @@ protected:
     }
     ~LoopbackTest() override { WSACleanup(); }
 
-    static sockaddr_in Address(uint16_t port, uint32_t ip = INADDR_LOOPBACK)
+    static sockaddr_in Address(uint16_t port)
     {
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_port = htons(port);
-        addr.sin_addr.s_addr = htonl(ip);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         return addr;
     }
 
-    static SOCKET Connect(uint16_t port, uint32_t ip = INADDR_LOOPBACK)
+    static SOCKET Connect(uint16_t port)
     {
-        const sockaddr_in addr = Address(port, ip);
+        const sockaddr_in addr = Address(port);
         const std::atomic<bool> stop{false};
         return ConnectWithTimeout(reinterpret_cast<const sockaddr*>(&addr), sizeof(addr), 2000, stop);
     }
