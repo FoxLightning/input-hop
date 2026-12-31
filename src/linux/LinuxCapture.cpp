@@ -104,6 +104,7 @@ private:
     Side m_side = Side::Right;
     std::vector<ScreenRect> m_screens;
     uint m_zoneSet = 0;
+    int m_placing = 0; // The number of the last PlaceBarriers. The answers to the earlier ones do not count.
     HostInput* m_host = nullptr; // Only while connected to the second computer.
     std::function<void(bool)> m_started;
     bool m_active = false; // The desktop is giving the input to InputHop.
@@ -134,7 +135,7 @@ void CaptureWorker::Open(Side side, std::function<void()> onReady, std::function
     m_side = side;
     m_onReady = std::move(onReady);
     m_onClosed = std::move(onClosed);
-    m_portal.reset(new PortalSession(CaptureInterface, [this] { Lose(); }));
+    m_portal.reset(new PortalSession(CaptureInterface, [this](PortalEnd) { Lose(); }));
     m_portal->Create({QString()}, {{QStringLiteral("capabilities"), KeyboardAndPointer}}, [this] { Connect(); });
 }
 
@@ -174,17 +175,21 @@ void CaptureWorker::PlaceBarriers()
         for (const Barrier& b : BarriersAt(m_side, m_screens))
             barriers.append({{QStringLiteral("barrier_id"), static_cast<uint>(barriers.size() + 1)},
                              {QStringLiteral("position"), QVariant::fromValue(b)}});
+    const int placing = ++m_placing;
     m_portal->Ask(
         QStringLiteral("SetPointerBarriers"), {}, {}, {QVariant::fromValue(barriers), m_zoneSet},
-        [this, placed = barriers.size()](const QVariantMap& results)
+        [this, placing, placed = barriers.size()](const QVariantMap& results)
         {
-            if (!m_host) return;
+            if (!m_host || placing != m_placing) return;
             const auto failed = qdbus_cast<QList<uint>>(results[QStringLiteral("failed_barriers")]);
             if (failed.size() < placed) m_portal->Tell(QStringLiteral("Enable"), {});
             ReportStart(failed.size() < placed);
         },
-                  // The screens have just changed. New barriers follow when the desktop has reported it.
-        [this] { ReportStart(false); });
+        // The screens have just changed. New barriers follow when the desktop has reported it.
+        [this, placing]
+        {
+            if (placing == m_placing) ReportStart(false);
+        });
 }
 
 void CaptureWorker::ReportStart(bool ok)

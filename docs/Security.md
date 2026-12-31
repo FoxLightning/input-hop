@@ -51,6 +51,7 @@ The PC with the mouse also refuses connections from public internet addresses.
 ## What is not protected
 
 - **The saved code is not encrypted.** On Windows it is in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences, on Linux in `~/.config/InputHop/settings.ini`. Any program running as you can read it. On Linux the same file keeps the token that lets InputHop control this computer without asking again. Delete the line `restoreToken` there, and it will ask.
+- **A locked host on Linux.** KDE lets the cursor cross from the lock screen, so whoever sits there can use the second computer. The host itself stays locked. Lock both.
 - **An infected computer.** If either computer has malware, InputHop does not help.
 - **The past, if the code leaks.** There is no forward secrecy: the code opens old recorded traffic too.
 - **The exe is not signed.** Download it only from the project page.

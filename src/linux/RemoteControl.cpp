@@ -1,6 +1,8 @@
 #include "RemoteControl.h"
 
 #include <QString>
+#include <QTimer>
+#include <chrono>
 #include <utility>
 
 namespace
@@ -8,14 +10,16 @@ namespace
 constexpr uint KeyboardAndPointer = 1 | 2;
 constexpr uint UntilRevoked = 2;
 constexpr const wchar_t* RestoreToken = L"restoreToken";
+constexpr auto ReasonTimeout = std::chrono::milliseconds(500);
 }
 
-void RemoteControl::Open(std::function<void()> onReady, std::function<void()> onClosed)
+void RemoteControl::Open(std::function<void()> onReady, std::function<void(PortalEnd)> onClosed)
 {
     Close();
     m_onReady = std::move(onReady);
     m_onClosed = std::move(onClosed);
-    m_portal.reset(new PortalSession(QStringLiteral("org.freedesktop.portal.RemoteDesktop"), [this] { Lose(); }));
+    m_portal.reset(
+        new PortalSession(QStringLiteral("org.freedesktop.portal.RemoteDesktop"), [this](PortalEnd end) { Lose(end); }));
     m_portal->Create({}, {},
                      [this]
                      {
@@ -41,7 +45,7 @@ void RemoteControl::Open(std::function<void()> onReady, std::function<void()> on
 void RemoteControl::Connect()
 {
     const int fd = m_portal->ConnectToEis();
-    if (fd < 0 || !m_desktop.Connect(fd)) return Lose();
+    if (fd < 0 || !m_desktop.Connect(fd)) return Lose(PortalEnd::Failure);
     m_notifier = std::make_unique<QSocketNotifier>(m_desktop.Descriptor(), QSocketNotifier::Read);
     QObject::connect(m_notifier.get(), &QSocketNotifier::activated, m_notifier.get(), [this] { Dispatch(); });
     Dispatch();
@@ -49,27 +53,38 @@ void RemoteControl::Connect()
 
 void RemoteControl::Dispatch()
 {
-    if (!m_desktop.Dispatch()) return Lose();
+    if (!m_desktop.Dispatch())
+    {
+        // If the user has stopped it, the portal says so, but maybe a moment later.
+        StopListening();
+        return QTimer::singleShot(ReasonTimeout, m_portal.get(), [this] { Lose(PortalEnd::Failure); });
+    }
     if (!m_desktop.Ready()) return;
     if (const auto onReady = std::exchange(m_onReady, {})) onReady();
 }
 
-void RemoteControl::Lose()
+void RemoteControl::Lose(PortalEnd end)
 {
     const auto onClosed = std::exchange(m_onClosed, {});
     Close();
-    if (onClosed) onClosed();
+    if (onClosed) onClosed(end);
 }
 
 void RemoteControl::Close()
 {
-    m_onReady = m_onClosed = {};
+    m_onReady = {};
+    m_onClosed = {};
+    StopListening();
+    m_portal.reset();
+}
+
+void RemoteControl::StopListening()
+{
     // May be called from inside the notifier.
     if (m_notifier)
     {
         m_notifier->setEnabled(false);
         m_notifier.release()->deleteLater();
     }
-    m_portal.reset();
     m_desktop.Disconnect();
 }

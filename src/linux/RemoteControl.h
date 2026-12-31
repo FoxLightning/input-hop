@@ -17,18 +17,20 @@ public:
     RemoteControl(const RemoteControl&) = delete;
     RemoteControl& operator=(const RemoteControl&) = delete;
 
-    // onReady: the desktop takes input. onClosed: the user or the desktop has refused or ended it.
-    void Open(std::function<void()> onReady, std::function<void()> onClosed);
+    // onReady: the desktop takes input. onClosed: it does not, or not any more.
+    void Open(std::function<void()> onReady, std::function<void(PortalEnd)> onClosed);
     void Close();
 
 private:
     void Connect();
     void Dispatch();
-    void Lose();
+    void Lose(PortalEnd end);
+    void StopListening();
 
     LinuxDesktop& m_desktop;
     SettingsStore& m_store;
-    std::function<void()> m_onReady, m_onClosed;
+    std::function<void()> m_onReady;
+    std::function<void(PortalEnd)> m_onClosed;
     PortalSessionPtr m_portal;
     std::unique_ptr<QSocketNotifier> m_notifier;
 };

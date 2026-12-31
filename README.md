@@ -117,7 +117,9 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <details>
 <summary><b>Linux: good to know</b></summary>
 
-- **Do not cross the edge with a mouse button held.** KDE does not stop the cursor then, and the first computer does not notice that you let the button go. One more click there helps.
+- **Do not cross the edge with a mouse button or a key held.** KDE does not stop the cursor then, and the first computer does not notice that you let go: a held key keeps typing there. Press the same button or key there once more to stop it.
+- **Locking the first computer does not lock the second one.** The cursor can still cross from the lock screen. Lock both when you leave.
+- A game on the second computer may lose the mouse if you turn far towards the first computer. This is a [known problem](docs/Roadmap.md#known-problems-on-linux).
 - The cursor crosses near the screen corners too.
 - `Ctrl+Alt+Home` only brings the cursor back. To go to the second computer, cross the edge.
 - `Meta+Shift+Esc` is KDE's own way to get the cursor back.

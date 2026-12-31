@@ -17,6 +17,8 @@ namespace
 {
 const QString RequestInterface = QStringLiteral("org.freedesktop.portal.Request");
 const QString SessionInterface = QStringLiteral("org.freedesktop.portal.Session");
+// The numbers in the answers of all portals.
+constexpr uint Success = 0, RefusedByUser = 1, OtherError = 2;
 
 // Names in the paths of requests and sessions must not repeat within the program.
 QString NewToken()
@@ -42,26 +44,26 @@ class PortalAnswer final : public QObject
 {
     Q_OBJECT
 public:
-    PortalAnswer(QObject* parent, const QString& path, std::function<void(bool, const QVariantMap&)> done)
+    PortalAnswer(QObject* parent, const QString& path, std::function<void(uint, const QVariantMap&)> done)
         : QObject(parent), m_done(std::move(done))
     {
         QDBusConnection::sessionBus().connect(PortalService, path, RequestInterface, QStringLiteral("Response"), this,
                                               SLOT(OnResponse(uint, QVariantMap)));
     }
-    void Finish(bool ok, const QVariantMap& results)
+    void Finish(uint response, const QVariantMap& results)
     {
         deleteLater();
-        if (const auto done = std::exchange(m_done, {})) done(ok, results);
+        if (const auto done = std::exchange(m_done, {})) done(response, results);
     }
 
 private slots:
-    void OnResponse(uint response, const QVariantMap& results) { Finish(response == 0, results); }
+    void OnResponse(uint response, const QVariantMap& results) { Finish(response, results); }
 
 private:
-    std::function<void(bool, const QVariantMap&)> m_done;
+    std::function<void(uint, const QVariantMap&)> m_done;
 };
 
-PortalSession::PortalSession(QString interface, std::function<void()> onClosed)
+PortalSession::PortalSession(QString interface, std::function<void(PortalEnd)> onClosed)
     : m_interface(std::move(interface)), m_onClosed(std::move(onClosed))
 {
 }
@@ -99,13 +101,13 @@ void PortalSession::Request(const QString& method, const QVariantList& before, Q
     m_requests.push_back(path);
     auto* answer = new PortalAnswer(
         this, path,
-        [this, path, onAnswer = std::move(onAnswer), onRefused = std::move(onRefused)](bool ok, const QVariantMap& results)
+        [this, path, onAnswer = std::move(onAnswer), onRefused = std::move(onRefused)](uint response, const QVariantMap& results)
         {
             std::erase(m_requests, path);
             if (!m_onClosed) return;
-            if (ok) onAnswer(results);
+            if (response == Success) onAnswer(results);
             else if (onRefused) onRefused();
-            else OnClosed();
+            else End(response == RefusedByUser ? PortalEnd::ByUser : PortalEnd::Failure);
         });
 
     QDBusMessage message = QDBusMessage::createMethodCall(PortalService, PortalPath, m_interface, method);
@@ -116,7 +118,7 @@ void PortalSession::Request(const QString& method, const QVariantList& before, Q
             {
                 if (!finished->isError()) return;
                 qWarning("%s: %s", qPrintable(method), qPrintable(finished->error().message()));
-                answer->Finish(false, {});
+                answer->Finish(OtherError, {});
             });
 }
 
@@ -137,9 +139,11 @@ int PortalSession::ConnectToEis()
     return reply.isValid() && reply.value().isValid() ? fcntl(reply.value().fileDescriptor(), F_DUPFD_CLOEXEC, 0) : -1;
 }
 
-void PortalSession::OnClosed()
+void PortalSession::OnClosed() { End(PortalEnd::ByUser); }
+
+void PortalSession::End(PortalEnd end)
 {
-    if (const auto onClosed = std::exchange(m_onClosed, {})) onClosed();
+    if (const auto onClosed = std::exchange(m_onClosed, {})) onClosed(end);
 }
 
 void PortalSession::Close()

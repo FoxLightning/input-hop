@@ -30,11 +30,13 @@ GTK 3 was considered: the app would be as small, but would look foreign in KDE a
 
 ## What KDE 6.6 does differently
 
-This comes from its source code. The held button and the exact position were also seen in tests.
+This comes from its source code. The held button, the held key and the exact position were also seen in tests.
 
 - **`Disable` enables.** The portal calls the wrong function, so the capture is stopped with an empty list of barriers.
 - **A barrier must cover the whole edge of a screen.** So there is no guard near the corners, and an edge that is covered in part by another monitor has no barrier.
-- **A held button does not stop the crossing**, and the first computer never hears that the button was released. InputHop cannot see or repair this.
+- **A held button or key does not stop the crossing**, and the first computer never hears that it was released. InputHop cannot see or repair this.
+- **The lock screen does not stop the crossing.** The host stays locked, but the client can be used.
+- **Another keyboard keeps the held keys.** When its settings change, KDE takes the keyboard back and gives a new one, and still expects the releases.
 - **An exact position is not a movement.** Games that hold the mouse do not notice it. So every step is sent twice: as a movement, then as a position.
 - **No answer is remembered for InputCapture.** KDE has version 1 of the portal, and only version 2 can restore a permission. RemoteDesktop can.
 - **The first question decides the name.** The portals remember who asked first, so Qt must introduce InputHop before that. They also ignore a `.desktop` file if they cannot find the program in it, so the file has the whole path.
@@ -42,6 +44,7 @@ This comes from its source code. The held button and the exact position were als
 ## Consequences
 
 - `Ctrl+Alt+Home` only brings the cursor back: a program cannot start the capture itself.
+- If the portal of the client crashes, InputHop asks for a new session by itself, up to five times in a row. The stored permission makes this possible without a question. If the user stops the session in KDE, it stays stopped. The host would have to ask, so it waits for **Start**.
 - Wayland does not tell where the cursor is. If the mouse of the second computer has moved it, the cursor jumps back at the next movement.
 - Building needs Qt 6 and libei, the tests also libeis.
 - The same portals exist in GNOME. It has not been tried.

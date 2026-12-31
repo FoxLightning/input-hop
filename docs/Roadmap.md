@@ -67,7 +67,7 @@ Open question for the owner: should both systems connect by themselves after a r
 
 Written for KDE Plasma on Wayland, both as the computer with the mouse and as the second one. The owner chose Qt 6 for the window. Why it is built this way, and what KDE does differently: [ADR 004](ADR/004_Linux.md). How to build and install it: [README](../README.md#linux).
 
-Tried on 2026-12-31 between two separate KDE Plasma 6.6 desktops without a screen, on one computer: crossing and returning, buttons, wheel, keys and their repeat, `Ctrl+Alt+Home`, `Meta+Shift+Esc`, a game that holds the mouse, another side and another screen scale while connected, a refused permission, a crash of the portal, reconnecting.
+Tried on 2026-12-31 between two separate KDE Plasma 6.6 desktops without a screen, on one computer: crossing and returning, buttons, wheel, keys and their repeat, `Ctrl+Alt+Home`, `Meta+Shift+Esc`, a game that holds the mouse, another side and another screen scale while connected, a refused permission, reconnecting, and a crash of the portal on 6.6.7.
 
 On the same day the owner tried it on real computers: Linux as the second computer of a Windows host. Mouse and keyboard work. That host ran a 3.0.0 build from before this step.
 
@@ -77,6 +77,13 @@ On the same day the owner tried it on real computers: Linux as the second comput
 2. Linux together with a Mac. The protocol is the same, so version 3.0.0 has to work.
 3. Several monitors.
 4. GNOME. The portals are the same, but [turning a session on again](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.InputCapture.html) had a problem in xdg-desktop-portal-gnome 46.0.
+
+### Known problems on Linux
+
+1. **The mouse and keyboard of the host may stay caught** if `xdg-desktop-portal` crashes or restarts, on Plasma 6.6.6 and older ([KDE bug](https://bugs.kde.org/show_bug.cgi?id=523515), corrected in 6.6.7). `Meta+Shift+Esc` helps. InputHop could notice it by itself: watch the name `org.freedesktop.portal.Desktop` with a `QDBusServiceWatcher` in `PortalSession` and treat its end as the end of the session. That closes the libei connection, and then KWin gives the input back.
+2. **A game on the client loses the mouse** after a long turn towards the host. `GuestInput` adds up the movement and thinks that the cursor has reached the edge, but the game holds the cursor in place, and Wayland does not tell where it is. An idea: a way to keep the cursor on the client while playing. The owner wants to come back to this.
+3. **A button or key that is held while crossing** stays pressed on the host until it is pressed again. The cause is in KDE. Nothing is planned.
+4. **The cursor crosses from the lock screen of the host.** The owner accepts this: the host itself stays locked.
 
 When KDE gets version 2 of the InputCapture portal, `LinuxCapture` can use `CreateSession2` and `Start` with a restore token. Then the computer with the mouse will not ask after every **Start**.
 

@@ -87,9 +87,9 @@ void LinuxDesktop::Add(ei_device* device)
     if (std::vector<ScreenRect> screens = ReadScreens(device); !screens.empty()) m_screens = std::move(screens);
 }
 
+// The held keys stay in the list: KDE keeps them pressed on the next keyboard, so they still have to be released.
 void LinuxDesktop::Remove(ei_device* device)
 {
-    if (m_devices[Keyboard].get() == device) m_heldKeys.clear();
     for (EiDevice& d : m_devices)
         if (d.get() == device) d.reset();
 }

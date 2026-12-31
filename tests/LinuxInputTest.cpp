@@ -118,6 +118,21 @@ TEST_F(LinuxDesktopTest, GoesOnWithNewScreens)
     EXPECT_THAT(Sent(), ElementsAre("to 1500,5"));
 }
 
+// KDE gives another keyboard when its settings change, and remembers which keys were held on the old one.
+TEST_F(LinuxDesktopTest, ReleasesAKeyThatWasPressedOnTheOldKeyboard)
+{
+    Run();
+    desktop.PressKey(UsageA, true);
+    EXPECT_THAT(Sent(), ElementsAre("key 30 1"));
+    eis.TakeDevices();
+    eis.GiveDevices();
+    Run();
+    desktop.PressKey(UsageA, false);
+    EXPECT_THAT(Sent(), ElementsAre("key 30 0"));
+    desktop.PressKey(UsageA, true);
+    EXPECT_THAT(Sent(), ElementsAre("key 30 1"));
+}
+
 TEST_F(LinuxDesktopTest, NoticesTheEndOfTheConnection)
 {
     Run();

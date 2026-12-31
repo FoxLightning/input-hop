@@ -7,6 +7,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -43,6 +44,8 @@ namespace
 const QString AppId = QStringLiteral("io.github.eamirus.inputhop");
 const QString AppName = QStringLiteral("InputHop");
 constexpr int FieldWidth = 400;
+// How often and for how long to try again after a failure in the desktop.
+constexpr int MaxRetries = 5, RetryPauseMs = 3000, StableMs = 60'000;
 
 QString FromWide(const std::wstring& text) { return QString::fromStdWString(text); }
 
@@ -148,6 +151,8 @@ protected:
 
 private:
     [[nodiscard]] bool HostSelected() const { return m_hostRole->isChecked(); }
+    void AskSystem(const Key256& master);
+    bool Recover(const Key256& master);
     void Halt();
     void Toggle();
     void Refuse(const QString& text, QWidget* field);
@@ -166,6 +171,9 @@ private:
                     [this](Status status) { QMetaObject::invokeMethod(this, [this, status] { OnStatus(status); }); }};
     bool m_running = false; // Also while the desktop is asking the user.
     int m_run = 0;          // What was reported for an earlier Start does not count.
+    bool m_allowed = false; // Since Start.
+    int m_retries = 0;
+    QElapsedTimer m_working; // Since the desktop takes input.
 
     QRadioButton* m_hostRole = new QRadioButton(QStringLiteral("Host: the mouse and keyboard are connected here"));
     QRadioButton* m_guestRole = new QRadioButton(QStringLiteral("Client: controlled from the host"));
@@ -344,6 +352,14 @@ void Window::Start()
     if (!DeriveMasterKey(NormalizePairingCode(s.code), master))
         return Refuse(QStringLiteral("Not enough memory to start."), m_code);
     SaveSettings(m_store, s);
+    m_allowed = false;
+    m_retries = 0;
+    AskSystem(master);
+}
+
+// Connects only when the system has agreed: otherwise the cursor would leave the other computer and get stuck.
+void Window::AskSystem(const Key256& master)
+{
     m_running = true;
     UpdateControls();
     ShowStatus(QStringLiteral("Allow InputHop to use the mouse and keyboard: the system is asking."));
@@ -352,26 +368,57 @@ void Window::Start()
     // The capture calls these on its own thread.
     const auto here = [this, run](auto what)
     {
-        return [this, run, what]
+        return [this, run, what](auto... args)
         {
             QMetaObject::invokeMethod(this,
-                                      [this, run, what]
+                                      [this, run, what, args...]
                                       {
-                                          if (run == m_run) what();
+                                          if (run == m_run) what(args...);
                                       });
         };
     };
-    // Only now: without the permission the cursor would leave the other computer and get stuck.
-    const auto onReady = here([this, master] { m_bridge.Start(LoadSettings(m_store), master); });
-    const auto onClosed = here(
-        [this]
+    const auto onReady = here(
+        [this, master]
         {
-            Halt();
-            ShowStatus(QStringLiteral("The system does not let InputHop use the mouse and keyboard. Press %1 to try again.")
-                           .arg(m_startButton->text()));
+            m_allowed = true;
+            m_working.start();
+            m_bridge.Start(LoadSettings(m_store), master);
         });
-    if (s.isHost) m_capture.Open(s.side, onReady, onClosed);
-    else m_remote.Open(onReady, onClosed);
+    const auto giveUp = [this]
+    {
+        Halt();
+        ShowStatus(QStringLiteral("The system does not let InputHop use the mouse and keyboard. Press %1 to try again.")
+                       .arg(m_startButton->text()));
+    };
+    if (HostSelected()) return m_capture.Open(LoadSettings(m_store).side, onReady, here(giveUp));
+    m_remote.Open(onReady, here(
+                               [this, master, giveUp](PortalEnd end)
+                               {
+                                   if (end == PortalEnd::ByUser || !Recover(master)) giveUp();
+                               }));
+}
+
+// The client: nobody may be there to press Connect, and its mouse is on the host. The system does not ask again.
+// The host would ask, so it has to wait for the user.
+bool Window::Recover(const Key256& master)
+{
+    if (!m_allowed) return false;
+    // It has worked for a while, so this is not the same failure again.
+    if (m_working.isValid() && m_working.elapsed() > StableMs) m_retries = 0;
+    m_working.invalidate();
+    if (m_retries == MaxRetries) return false;
+    ++m_retries;
+
+    Halt();
+    m_running = true;
+    UpdateControls();
+    ShowStatus(QStringLiteral("The system has stopped taking input from InputHop. Trying again..."));
+    QTimer::singleShot(RetryPauseMs, this,
+                       [this, master, run = m_run]
+                       {
+                           if (run == m_run) AskSystem(master);
+                       });
+    return true;
 }
 
 void Window::Refuse(const QString& text, QWidget* field)

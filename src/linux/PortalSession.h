@@ -6,6 +6,12 @@
 #include <memory>
 #include <vector>
 
+// Why there is no session any more.
+enum class PortalEnd {
+    ByUser, // They refused it, or stopped it in the desktop.
+    Failure // Something in the desktop does not work, maybe only for a moment.
+};
+
 // Something that the user allows to a program: the desktop asks them, and from then on the session is open.
 // See https://flatpak.github.io/xdg-desktop-portal/docs/
 class PortalSession final : public QObject
@@ -14,8 +20,8 @@ class PortalSession final : public QObject
 public:
     using Answer = std::function<void(const QVariantMap& results)>;
 
-    // onClosed: the user or the desktop has refused or ended the session. Then nothing more comes from it.
-    PortalSession(QString interface, std::function<void()> onClosed);
+    // onClosed: there is no session, or it has ended. Then nothing more comes from it.
+    PortalSession(QString interface, std::function<void(PortalEnd)> onClosed);
 
     // CreateSession. Some portals want other arguments before the options.
     void Create(const QVariantList& before, QVariantMap options, std::function<void()> onCreated);
@@ -34,11 +40,12 @@ private slots:
     void OnClosed();
 
 private:
+    void End(PortalEnd end);
     void Request(const QString& method, const QVariantList& before, QVariantMap options, const QVariantList& after,
                  Answer onAnswer, std::function<void()> onRefused);
 
     const QString m_interface;
-    std::function<void()> m_onClosed; // Empty after the end.
+    std::function<void(PortalEnd)> m_onClosed; // Empty after the end.
     QDBusObjectPath m_path;
     std::vector<QString> m_requests; // Not answered yet.
 };
