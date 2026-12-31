@@ -121,6 +121,7 @@ C++20 with a shared core. The window is plain Win32 on Windows and AppKit on a M
 - `src/win`: the same for Windows. `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.
 - `src/mac`: the same for a Mac, but only as the second computer. `src/posix`: what the Mac shares with a future Linux.
 - `tests/`: everything that works without a real mouse and keyboard.
+- [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.
 - `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md).
 
 </details>
