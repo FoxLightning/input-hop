@@ -14,8 +14,8 @@ Windows, the Mac and later Linux can do the same: be the computer with the mouse
 | 1. Shared core on Windows | done, in `main` |
 | 2. Protocol 3: USB HID keys, Monocypher | done, in `main` |
 | 3. Mac guest on the shared core, no Swift | done, in `main` |
-| 4. The same settings and windows | written. **Next: build and try it on a Mac** |
-| 5. Linux | after that |
+| 4. The same settings and windows | done, in `main`. One open question |
+| 5. Linux | **next** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
 
 A Windows host and a Mac guest, both on 3.0.0, were tried on real computers and work together.
@@ -46,7 +46,7 @@ Rules that keep it working:
 
 ## Step 4. The same settings and windows
 
-The code is written, and the Windows part is built and tested. `src/mac/main.mm` was changed on Windows and **has not been compiled yet**.
+Done. The owner built it on a Mac and tried it as the guest of a Windows host on 2026-12-31. That host still ran the 3.0.0 build from before this step. The new Windows dialog was only tried alone, not while connected to a Mac.
 
 What both windows share:
 
@@ -59,15 +59,6 @@ What both windows share:
 The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`. The Mac also has `running`, see the question below.
 
 The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
-
-To do:
-
-1. Build it on a Mac with `mac/build.sh`.
-2. Try a Windows host with a Mac guest by hand:
-   - The code, the address, the speed and the checkbox from the previous version are still there.
-   - Change the speed while connected: press Enter, click another window, or close the settings window.
-   - Tick and untick **Use Ctrl as Command** while connected.
-   - "Start at login" works from the settings window.
 
 Open question for the owner: should both systems connect by themselves after a restart if they were running before? Now the Mac does, and Windows connects only when started with `--tray`, as "Start with Windows" does.
 
