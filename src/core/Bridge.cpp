@@ -34,7 +34,8 @@ void Bridge::Start(const Settings& settings, const Key256& master)
         [this]
         {
             KeepThreadFast();
-            m_settings.isHost ? HostLoop() : GuestLoop();
+            if (m_settings.isHost) m_host.Run(m_master, m_stop);
+            else GuestLoop();
         });
 }
 
@@ -49,16 +50,9 @@ void Bridge::Stop()
 
 void Bridge::Update(const Settings& settings)
 {
-    m_side = settings.side;
+    m_host.SetSide(settings.side);
     m_speedPercent = settings.speedPercent;
     m_swapCtrlAndWin = settings.swapCtrlAndWin;
-    PlaceClient();
-}
-
-// Reads the side at the last moment: if it changes again before that, the newest one counts.
-void Bridge::PlaceClient()
-{
-    m_capture.Run([this] { m_input.Place(m_connection, m_side); });
 }
 
 void Bridge::Pause(int ms) const
@@ -67,49 +61,10 @@ void Bridge::Pause(int ms) const
     for (int t = 0; t < ms && !m_stop; t += Step) std::this_thread::sleep_for(std::chrono::milliseconds(Step));
 }
 
-void Bridge::HostLoop()
-{
-    const Socket listener = Listen(m_port, m_listenOn);
-    if (listener == NoSocket) return m_onStatus(Status::PortBusy);
-
-    m_onStatus(Status::Waiting);
-    while (!m_stop)
-    {
-        if (!WaitReadable(listener, 300)) continue;
-        const Socket s = AcceptLocal(listener);
-        if (s == NoSocket) continue;
-
-        const uint32_t connection = ++m_connection;
-        bool captured = true;
-        const LinkResult result = m_link.Run(
-            s, m_master, true,
-            [&]
-            {
-                m_input.Add(connection, m_side, [this](const Msg& msg) { m_link.Post(msg); });
-                captured = m_capture.Start(m_input);
-                // Update may have come after Add, but before the capture took tasks.
-                PlaceClient();
-                m_onStatus(captured ? Status::Connected : Status::HookFailed);
-                if (!captured || m_stop) m_link.Interrupt();
-            },
-            [&](const Msg& msg)
-            {
-                if (msg.type == MsgType::Leave)
-                    m_capture.Run([this, connection, ratio = msg.x] { m_input.Leave(connection, ratio); });
-            });
-        m_capture.Stop();
-        m_input.Remove(connection);
-        if (m_stop) break;
-        if (result == LinkResult::WrongVersion) m_onStatus(Status::WrongVersion);
-        else if (result == LinkResult::WrongCode) m_onStatus(Status::WrongCode);
-        else if (result == LinkResult::Disconnected && captured) m_onStatus(Status::Waiting);
-    }
-    Close(listener);
-}
-
 void Bridge::GuestLoop()
 {
     m_onStatus(Status::Connecting);
+    ClientInfo me{m_settings.id, OwnName()};
     while (!m_stop)
     {
         const std::vector<Ip4> addresses = ResolveUntilStopped(m_settings.address, m_stop);
@@ -132,7 +87,7 @@ void Bridge::GuestLoop()
 
         GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent, m_swapCtrlAndWin);
         const LinkResult result = m_link.Run(
-            s, m_master, false,
+            s, m_master, false, me,
             [&]
             {
                 m_onStatus(Status::Connected);

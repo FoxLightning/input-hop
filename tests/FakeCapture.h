@@ -1,4 +1,5 @@
 #pragma once
+#include <gtest/gtest.h>
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -13,7 +14,7 @@
 class FakeCapture final : public Capture
 {
 public:
-    bool allowed = true;
+    std::atomic<bool> allowed{true};
     bool buttonDown = false;
     bool cursorCaptured = false;
     std::atomic<HostInput*> host{nullptr};
@@ -32,6 +33,8 @@ public:
     {
         beforeStart();
         const std::scoped_lock lock(m_mutex);
+        // Windows would end the program.
+        EXPECT_FALSE(std::exchange(m_started, true)) << "Start without Stop";
         if (allowed) host = &h;
         return allowed;
     }
@@ -41,6 +44,7 @@ public:
         // As the real ones: first the cursor comes back.
         if (HostInput* const h = host) h->Reset();
         host = nullptr;
+        m_started = false;
         m_tasks.clear();
     }
     void Run(std::function<void()> task) override
@@ -57,6 +61,7 @@ public:
 
 private:
     std::mutex m_mutex;
+    bool m_started = false;
     std::vector<std::function<void()>> m_tasks;
     std::vector<std::string> m_log;
 };

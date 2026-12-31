@@ -168,7 +168,8 @@ private:
     RemoteControl m_remote{m_desktop, m_store};
     Bridge m_bridge{m_desktop, m_capture,
                     // Called from the thread of the connection.
-                    [this](Status status) { QMetaObject::invokeMethod(this, [this, status] { OnStatus(status); }); }};
+                    [this](Status status) { QMetaObject::invokeMethod(this, [this, status] { OnStatus(status); }); },
+                    [this] { QMetaObject::invokeMethod(this, [this] { SaveClients(m_store, m_bridge.Host().List()); }); }};
     bool m_running = false; // Also while the desktop is asking the user.
     int m_run = 0;          // What was reported for an earlier Start does not count.
     bool m_allowed = false; // Since Start.
@@ -238,6 +239,7 @@ Window::Window()
     layout->addWidget(m_ping);
     layout->addWidget(m_hint);
 
+    m_bridge.Host().SetList(LoadClients(m_store));
     Settings s = LoadSettings(m_store);
     if (s.isHost && NormalizePairingCode(s.code).empty()) s.code = GeneratePairingCode();
     (s.isHost ? m_hostRole : m_guestRole)->setChecked(true);

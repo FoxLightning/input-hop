@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <tuple>
+#include <utility>
 
 #include "FakeDesktop.h"
 #include "KeyNames.h"
@@ -70,9 +71,51 @@ TEST_F(GuestInputTest, EntersOnTheOppositeSide)
 
 TEST_F(GuestInputTest, IgnoresEnterFromUnknownSide)
 {
-    input.Handle(Message(MsgType::Enter, 4, 0, Middle));
+    input.Handle(Message(MsgType::Enter, 5, 0, Middle));
     Move(5);
     EXPECT_THAT(desktop.Take(), IsEmpty());
+}
+
+TEST_F(GuestInputTest, WithoutASideTheCursorStaysWhereItIs)
+{
+    desktop.cursor = {300, 200};
+    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
+    Move(10);
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 300,200", "move 310,200"));
+}
+
+TEST_F(GuestInputTest, WithoutASideNoEdgeReturnsTheCursor)
+{
+    // It came through an edge before.
+    Enter();
+    input.Handle(Message(MsgType::Leave));
+    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
+    for (const auto& [dx, dy] : {std::pair{-5000, 0}, {5000, 0}, {0, -5000}, {0, 5000}}) Move(dx, dy);
+    EXPECT_THAT(sent, IsEmpty());
+    Move(-1);
+    EXPECT_THAT(desktop.Take().back(), "move 998,799") << "it is still here";
+    // And the next time through an edge again.
+    Enter();
+    Move(-10);
+    EXPECT_EQ(sent.size(), 1U);
+}
+
+// Wayland does not tell where the cursor is.
+TEST_F(GuestInputTest, WithoutASideAndWithoutThePlaceOfTheCursor)
+{
+    desktop.tellsCursor = false;
+    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 500,400")) << "in the middle";
+    Move(100, 50);
+    input.Handle(Message(MsgType::Leave));
+    desktop.Take();
+    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 600,450")) << "where it was";
+
+    input.Handle(Message(MsgType::Leave));
+    desktop.monitors = {{0, 0, 400, 300}};
+    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 399,299")) << "the screen has become smaller";
 }
 
 TEST_F(GuestInputTest, MovesAndStopsAtTheScreenEdge)

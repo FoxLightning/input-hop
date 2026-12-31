@@ -39,12 +39,13 @@ protected:
     std::future<LinkResult> RunHost(const OnReady& onReady = [] {}, const OnMessage& onMessage = [](const Msg&) {})
     {
         return std::async(std::launch::async,
-                          [this, onReady, onMessage] { return host.Run(hostSocket, master, true, onReady, onMessage); });
+                          [this, onReady, onMessage] { return host.Run(hostSocket, master, true, met, onReady, onMessage); });
     }
 
     Key256 master{};
     Socket guestSocket = NoSocket, hostSocket = NoSocket;
     Link host, guest;
+    ClientInfo me{{1, 2, 3}, "PC"}, met; // What the client tells, and what the host has got.
 };
 
 TEST_F(LinkTest, DeliversMessagesInBothDirections)
@@ -57,7 +58,7 @@ TEST_F(LinkTest, DeliversMessagesInBothDirections)
                               host.Interrupt();
                           });
     EXPECT_EQ(guest.Run(
-                  guestSocket, master, false, [] {},
+                  guestSocket, master, false, me, [] {},
                   [&](const Msg& msg)
                   {
                       guestGot = msg.x;
@@ -83,7 +84,7 @@ TEST_F(LinkTest, MergesMovementsWithoutLosingAnything)
     int moves = 0;
     int32_t x = 0, y = 0, xAtClick = 0;
     guest.Run(
-        guestSocket, master, false, [] {},
+        guestSocket, master, false, me, [] {},
         [&](const Msg& msg)
         {
             if (msg.type == MsgType::Move)
@@ -102,21 +103,37 @@ TEST_F(LinkTest, MergesMovementsWithoutLosingAnything)
     EXPECT_LT(moves, 150);
 }
 
+TEST_F(LinkTest, TheClientIntroducesItself)
+{
+    me.name = std::string(80, 'x') + "\n";
+    ClientInfo atReady;
+    auto result = RunHost(
+        [&]
+        {
+            atReady = met;
+            host.Interrupt();
+        });
+    guest.Run(guestSocket, master, false, me, [] {}, [](const Msg&) {});
+    result.get();
+    EXPECT_EQ(atReady.id, me.id);
+    EXPECT_EQ(atReady.name, std::string(64, 'x'));
+}
+
 TEST_F(LinkTest, NoticesAnotherCode)
 {
     Key256 other = master;
     other[0] ^= 1;
     auto result = RunHost([] { ADD_FAILURE() << "the host connected"; });
     EXPECT_EQ(guest.Run(
-                  guestSocket, other, false, [] { ADD_FAILURE() << "the guest connected"; }, [](const Msg&) {}),
+                  guestSocket, other, false, me, [] { ADD_FAILURE() << "the guest connected"; }, [](const Msg&) {}),
               LinkResult::WrongCode);
     EXPECT_EQ(result.get(), LinkResult::WrongCode);
 }
 
-// The greeting of InputHop 2.0.0, whose protocol version is '2'.
+// The greeting of InputHop 3.0.0, whose protocol version is '3'.
 TEST_F(LinkTest, NoticesAnotherVersion)
 {
-    constexpr std::array<uint8_t, 20> Old = {'M', 'B', 'R', '2', 1, 2, 3};
+    constexpr std::array<uint8_t, 20> Old = {'M', 'B', 'R', '3', 1, 2, 3};
     for (const bool isHost : {true, false})
     {
         Socket peer = NoSocket, own = NoSocket;
@@ -124,11 +141,11 @@ TEST_F(LinkTest, NoticesAnotherVersion)
         ASSERT_TRUE(SendAll(peer, Old.data(), Old.size()));
         Link link;
         EXPECT_EQ(
-            link.Run(own, master, isHost, [] { ADD_FAILURE() << "connected"; }, [](const Msg&) {}), LinkResult::WrongVersion);
+            link.Run(own, master, isHost, me, [] { ADD_FAILURE() << "connected"; }, [](const Msg&) {}), LinkResult::WrongVersion);
         // The other side gets the greeting, so it can notice the same, and nothing after it.
         std::array<char, 20> got{};
         EXPECT_TRUE(ReceiveAll(peer, got.data(), got.size()));
-        EXPECT_EQ(std::memcmp(got.data(), "MBR3", 4), 0);
+        EXPECT_EQ(std::memcmp(got.data(), "MBR4", 4), 0);
         EXPECT_FALSE(ReceiveAll(peer, got.data(), 1));
         Close(peer);
     }
@@ -148,7 +165,7 @@ TEST_F(LinkTest, MeasuresPing)
     std::promise<void> ready;
     auto result = RunHost([&] { ready.set_value(); });
     auto guestResult =
-        std::async(std::launch::async, [&] { return guest.Run(guestSocket, master, false, [] {}, [](const Msg&) {}); });
+        std::async(std::launch::async, [&] { return guest.Run(guestSocket, master, false, me, [] {}, [](const Msg&) {}); });
     ASSERT_EQ(ready.get_future().wait_for(5s), std::future_status::ready);
 
     PingStats stats;
@@ -171,7 +188,7 @@ TEST_F(LinkTest, DropsMessagesPostedBeforeTheConnection)
     auto result = RunHost([&] { host.Post(Message(MsgType::Enter, 2)); });
     int32_t got = 0;
     guest.Run(
-        guestSocket, master, false, [] {},
+        guestSocket, master, false, me, [] {},
         [&](const Msg& msg)
         {
             got = msg.x;
@@ -192,10 +209,10 @@ protected:
         LinkTest::SetUp();
         result = RunHost([this] { host.Post(Message(MsgType::Enter, 0x01020304, -2)); });
 
-        uint8_t mine[20] = {'M', 'B', 'R', '3', 1, 2, 3}, theirs[20];
+        uint8_t mine[20] = {'M', 'B', 'R', '4', 1, 2, 3}, theirs[20];
         ASSERT_TRUE(SendAll(guestSocket, mine, sizeof(mine)));
         ASSERT_TRUE(Receive(theirs, sizeof(theirs)));
-        ASSERT_EQ(std::memcmp(theirs, "MBR3", 4), 0);
+        ASSERT_EQ(std::memcmp(theirs, "MBR4", 4), 0);
 
         const auto derive = [&](std::string input)
         {
@@ -206,6 +223,11 @@ protected:
         tx.Init(derive("guest->host"));
         ASSERT_TRUE(Send({1}));
         ASSERT_EQ(Next()[0], 1) << "Hello";
+        std::array<uint8_t, 80> introduction{0xA1, 0xA2};
+        introduction[15] = 0xAF;
+        introduction[16] = 'P';
+        introduction[17] = 'C';
+        ASSERT_TRUE(Send(introduction));
     }
 
     void TearDown() override
@@ -216,9 +238,10 @@ protected:
 
     bool Receive(void* data, size_t size) const { return ReceiveAll(guestSocket, data, size); }
 
-    bool Send(const std::array<uint8_t, 12>& plain)
+    template <size_t Size = 12>
+    bool Send(const std::array<uint8_t, Size>& plain)
     {
-        std::array<uint8_t, FrameSize> frame;
+        std::array<uint8_t, Size + 16> frame;
         tx.Seal(plain.data(), plain.size(), frame.data());
         return SendAll(guestSocket, frame.data(), frame.size());
     }
@@ -241,6 +264,13 @@ TEST_F(WireTest, MessageLayout)
     std::array<uint8_t, 12> msg = Next();
     if (msg[0] == 2) msg = Next(); // A Ping may come first.
     EXPECT_EQ(msg, (std::array<uint8_t, 12>{3, 0, 0, 0, 4, 3, 2, 1, 0xFE, 0xFF, 0xFF, 0xFF}));
+}
+
+TEST_F(WireTest, IntroductionLayout)
+{
+    Next(); // The host is ready.
+    EXPECT_EQ(met.id, (ClientId{0xA1, 0xA2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAF}));
+    EXPECT_EQ(met.name, "PC");
 }
 
 TEST_F(WireTest, AnswersPingWithItsOwnTime)

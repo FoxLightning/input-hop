@@ -22,7 +22,8 @@ class Link
 {
 public:
     // Blocks the thread until the link breaks. Owns the socket.
-    LinkResult Run(Socket socket, const Key256& master, bool isHost, const std::function<void()>& onReady,
+    // client: on the client what it tells about itself, on the host what has come, known from onReady on.
+    LinkResult Run(Socket socket, const Key256& master, bool isHost, ClientInfo& client, const std::function<void()>& onReady,
                    const std::function<void(const Msg&)>& onMessage);
 
     void Post(const Msg& msg);
@@ -31,7 +32,8 @@ public:
     PingStats TakePing();
 
 private:
-    bool Handshake(const Key256& master, bool isHost, CipherStream& tx, CipherStream& rx, LinkResult& failure);
+    bool Handshake(const Key256& master, bool isHost, ClientInfo& client, CipherStream& tx, CipherStream& rx,
+                   LinkResult& failure);
     void SendLoop(CipherStream& tx);
     void RecordPing(uint32_t rttUs);
     bool SendMessages(CipherStream& tx, const std::vector<Msg>& messages) const;

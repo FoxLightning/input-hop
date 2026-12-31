@@ -37,10 +37,7 @@ class HostInputTest : public testing::Test
 protected:
     static constexpr uint32_t Client = 1;
 
-    HostInputTest()
-    {
-        input.Add(Client, Side::Right, [this](const Msg& msg) { sent.push_back(Text(msg)); });
-    }
+    HostInputTest() { Place(Side::Right); }
 
     FakeDesktop desktop;
     FakeCapture capture;
@@ -48,6 +45,10 @@ protected:
     HostInput input{desktop, capture};
 
     std::vector<std::string> TakeSent() { return std::exchange(sent, {}); }
+    void Place(Side side)
+    {
+        input.SetClients({{Client, side, [this](const Msg& msg) { sent.push_back(Text(msg)); }}});
+    }
 
     void EnterRight()
     {
@@ -67,7 +68,7 @@ TEST_F(HostInputTest, GoesThroughTheChosenEdge)
     };
     for (const auto& [chosen, from, to, expected] : cases)
     {
-        input.Place(Client, chosen);
+        Place(chosen);
         EXPECT_THAT(capture.sides, ElementsAre(chosen));
         EXPECT_TRUE(input.TryEnter(from, to));
         EXPECT_TRUE(input.Remote());
@@ -75,6 +76,7 @@ TEST_F(HostInputTest, GoesThroughTheChosenEdge)
         EXPECT_THAT(capture.Take(), ElementsAre("hold"));
         input.Reset();
         capture.Take();
+        sent.clear();
     }
 }
 
@@ -110,7 +112,7 @@ TEST_F(HostInputTest, StaysWhileAGameHoldsTheCursor)
 TEST_F(HostInputTest, SideChangesWithoutReconnecting)
 {
     EXPECT_FALSE(input.TryEnter({5, 400}, {0, 400}));
-    input.Place(Client, Side::Left);
+    Place(Side::Left);
     EXPECT_FALSE(input.TryEnter({990, 400}, {999, 400}));
     EXPECT_TRUE(input.TryEnter({5, 400}, {0, 400}));
 }
@@ -135,6 +137,7 @@ TEST_F(HostInputTest, ReturnsToWhereItLeftWhenTheConnectionEnds)
     input.Reset();
     EXPECT_FALSE(input.Remote());
     EXPECT_THAT(capture.Take(), ElementsAre("release 995,399"));
+    EXPECT_THAT(sent, ElementsAre("Leave")) << "it may still be connected, and has to release its keys";
 }
 
 TEST_F(HostInputTest, ToggleGoesToTheMiddleAndBack)
@@ -239,17 +242,38 @@ protected:
 
     FakeDesktop desktop;
     FakeCapture capture;
-    HostInput input{desktop, capture};
+    std::vector<uint32_t> active;
+    std::vector<std::string> again;
+    HostInput input{desktop, capture, [this](uint32_t connection) { active.push_back(connection); }};
 
     void Add(uint32_t connection, std::optional<Side> side)
     {
-        input.Add(connection, side, [this, connection](const Msg& msg) { m_sent[connection].push_back(Text(msg)); });
+        Add(connection, side, {static_cast<uint8_t>(connection)});
+    }
+    void Add(uint32_t connection, std::optional<Side> side, const ClientId& id)
+    {
+        m_clients.push_back(
+            {connection, side, [this, connection](const Msg& msg) { m_sent[connection].push_back(Text(msg)); }, id});
+        input.SetClients(m_clients);
+    }
+    void Remove(uint32_t connection)
+    {
+        std::erase_if(m_clients, [&](const HostInput::Client& client) { return client.connection == connection; });
+        input.SetClients(m_clients);
+    }
+    // Several at once, so that two can swap.
+    void Place(const std::map<uint32_t, std::optional<Side>>& sides)
+    {
+        for (HostInput::Client& client : m_clients)
+            if (const auto side = sides.find(client.connection); side != sides.end()) client.side = side->second;
+        input.SetClients(m_clients);
     }
     bool GoRight() { return input.TryEnter({990, 400}, {999, 400}); }
     bool GoUp() { return input.TryEnter({500, 5}, {500, 0}); }
     std::vector<std::string> Sent(uint32_t connection) { return std::exchange(m_sent[connection], {}); }
 
 private:
+    std::vector<HostInput::Client> m_clients;
     std::map<uint32_t, std::vector<std::string>> m_sent;
 };
 
@@ -290,11 +314,10 @@ TEST_F(TwoClientsTest, ALateReturnDoesNotTakeTheCursorFromAnotherClient)
 
 TEST_F(TwoClientsTest, ALateReturnOfAnOldConnectionDoesNotCount)
 {
-    input.Remove(1);
+    Remove(1);
     Add(3, Side::Right);
     ASSERT_TRUE(GoRight());
     input.Leave(1, 0);
-    input.Remove(1);
     EXPECT_TRUE(input.Remote());
     EXPECT_THAT(Sent(3), ElementsAre("Enter x32808"));
 }
@@ -304,7 +327,7 @@ TEST_F(TwoClientsTest, TheCursorReturnsWhenItsClientIsRemoved)
     ASSERT_TRUE(GoRight());
     Sent(1);
     capture.Take();
-    input.Remove(1);
+    Remove(1);
     EXPECT_FALSE(input.Remote());
     EXPECT_THAT(Sent(1), ElementsAre("Leave")) << "it may still be connected, and has to release its keys";
     EXPECT_THAT(capture.Take(), ElementsAre("release 995,399"));
@@ -318,7 +341,7 @@ TEST_F(TwoClientsTest, TheCursorStaysWhenAnotherClientComesOrGoes)
     ASSERT_TRUE(GoRight());
     Sent(1);
     capture.Take();
-    input.Remove(2);
+    Remove(2);
     EXPECT_THAT(capture.sides, ElementsAre(Side::Right));
     Add(3, Side::Left);
     EXPECT_THAT(capture.sides, ElementsAre(Side::Right, Side::Left));
@@ -327,21 +350,22 @@ TEST_F(TwoClientsTest, TheCursorStaysWhenAnotherClientComesOrGoes)
     EXPECT_THAT(capture.Take(), IsEmpty());
 }
 
-TEST_F(TwoClientsTest, ANewClientReplacesTheOneAtItsSide)
+TEST_F(TwoClientsTest, TheSameComputerConnectsOnceMore)
 {
     ASSERT_TRUE(GoRight());
     Sent(1);
-    Add(3, Side::Right);
+    // The old connection is replaced by the new one at the same side, all at once.
+    input.SetClients({{3, Side::Right, [this](const Msg& msg) { again.push_back(Text(msg)); }}});
     EXPECT_FALSE(input.Remote());
     EXPECT_THAT(Sent(1), ElementsAre("Leave"));
     ASSERT_TRUE(GoRight());
     EXPECT_THAT(Sent(1), IsEmpty());
-    EXPECT_THAT(Sent(3), ElementsAre("Enter x32808"));
+    EXPECT_THAT(again, ElementsAre("Enter x32808"));
 }
 
 TEST_F(TwoClientsTest, ClientsSwapWhenTheSideIsTaken)
 {
-    input.Place(1, Side::Top);
+    Place({{1, Side::Top}, {2, Side::Right}});
     EXPECT_THAT(capture.sides, ElementsAre(Side::Right, Side::Top));
     ASSERT_TRUE(GoRight());
     input.Leave(2, 0);
@@ -355,15 +379,21 @@ TEST_F(TwoClientsTest, AMovedClientKeepsTheCursor)
 {
     ASSERT_TRUE(GoRight());
     capture.Take();
-    input.Place(1, Side::Bottom);
+    Place({{1, Side::Bottom}});
     EXPECT_THAT(capture.sides, ElementsAre(Side::Top, Side::Bottom));
     input.Move(1, 1);
     EXPECT_THAT(Sent(1), ElementsAre("Enter x32808", "Move x1 y1"));
     input.Leave(1, 0);
     EXPECT_THAT(capture.Take(), ElementsAre("release 4,795"));
+}
 
-    input.Place(7, Side::Left);
-    EXPECT_THAT(capture.sides, ElementsAre(Side::Top, Side::Bottom)) << "there is no such client";
+TEST_F(TwoClientsTest, TellsWhoHasTheCursor)
+{
+    ASSERT_TRUE(GoRight());
+    input.Leave(1, 0);
+    ASSERT_TRUE(GoUp());
+    Remove(2);
+    EXPECT_THAT(active, ElementsAre(1, 0, 2, 0));
 }
 
 TEST_F(TwoClientsTest, ToggleGoesToTheLastClient)
@@ -375,17 +405,26 @@ TEST_F(TwoClientsTest, ToggleGoesToTheLastClient)
     EXPECT_THAT(Sent(2), ElementsAre("Enter a2 x32767"));
     input.Toggle();
 
-    input.Place(2, Side::Left);
+    Place({{2, Side::Left}});
     Sent(2);
     input.Toggle();
     EXPECT_THAT(Sent(2), ElementsAre("Enter a1 x32767")) << "also after it has moved";
 
-    input.Remove(2);
+    Remove(2);
     input.Toggle();
     EXPECT_THAT(Sent(1), ElementsAre("Enter x32767")) << "the last one is gone";
-    input.Remove(1);
+    Remove(1);
     input.Toggle();
     EXPECT_FALSE(input.Remote()) << "nobody is there";
+}
+
+TEST_F(TwoClientsTest, ToggleFindsTheLastClientAfterItHasConnectedAgain)
+{
+    ASSERT_TRUE(GoUp());
+    Remove(2);
+    Add(3, Side::Top, {2});
+    input.Toggle();
+    EXPECT_THAT(Sent(3), ElementsAre("Enter a2 x32767"));
 }
 
 TEST_F(TwoClientsTest, TheSystemMayCrossByItself)
@@ -414,7 +453,7 @@ class ManualTest : public TwoClientsTest
 protected:
     ManualTest()
     {
-        input.Place(2, {});
+        Place({{2, {}}});
         Add(3, {});
         desktop.cursor = {300, 200};
     }
@@ -511,11 +550,11 @@ TEST_F(ManualTest, CtrlAndAltMayBePressedBeforeLeaving)
 
 TEST_F(ManualTest, WithoutSuchClientsThePageKeysAreOnlyKeys)
 {
-    input.Place(2, Side::Top);
+    Place({{2, Side::Top}});
     input.Do(Shortcut::Next);
     input.Do(Shortcut::Next);
     EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767")) << "the only one: it stays there";
-    input.Remove(3);
+    Remove(3);
     EXPECT_FALSE(input.HasManual());
     input.Do(Shortcut::Next);
     EXPECT_FALSE(input.Remote());
@@ -535,13 +574,12 @@ TEST_F(ManualTest, StaysWhileAButtonIsHeld)
     EXPECT_FALSE(input.Remote());
 }
 
-TEST_F(ManualTest, WhoeverHadTheSideGetsNone)
+TEST_F(ManualTest, TheOrderIsThatOfTheList)
 {
-    input.Place(2, Side::Right);
-    ASSERT_TRUE(GoRight());
-    EXPECT_THAT(Sent(2), ElementsAre("Enter x32808"));
+    Remove(2);
+    Add(2, {});
     input.Do(Shortcut::Next);
-    EXPECT_THAT(Sent(1), ElementsAre("Enter a4 x32767"));
+    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767"));
 }
 
 TEST_F(ManualTest, TheCursorReturnsToAScreenThatIsStillThere)
@@ -550,7 +588,7 @@ TEST_F(ManualTest, TheCursorReturnsToAScreenThatIsStillThere)
     input.Do(Shortcut::Next);
     capture.Take();
     desktop.monitors = {{0, 0, 640, 480}};
-    input.Remove(2);
+    Remove(2);
     EXPECT_THAT(capture.Take(), ElementsAre("release 635,475")) << "not on the edge itself";
 }
 }

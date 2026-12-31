@@ -20,6 +20,7 @@ namespace
 {
 constexpr UINT WM_APP_STATUS = WM_APP + 10;
 constexpr UINT WM_APP_TRAY = WM_APP + 11;
+constexpr UINT WM_APP_CLIENTS = WM_APP + 12;
 constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -377,6 +378,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (HIWORD(wParam) == BN_CLICKED) OnCommand(LOWORD(wParam));
         return 0;
     case WM_APP_STATUS: ShowStatus(static_cast<Status>(wParam)); return 0;
+    case WM_APP_CLIENTS: SaveClients(g_store, g_bridge->Host().List()); return 0;
     case WM_TIMER:
         if (wParam == PingTimer) SetWindowTextW(Ctl(IdPing), PingText(g_bridge->TakePing()).c_str());
         return 0;
@@ -431,7 +433,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     WindowsDesktop desktop;
     WindowsCapture capture;
-    Bridge bridge(desktop, capture, [](Status s) { PostMessageW(g_window, WM_APP_STATUS, static_cast<WPARAM>(s), 0); });
+    Bridge bridge(
+        desktop, capture, [](Status s) { PostMessageW(g_window, WM_APP_STATUS, static_cast<WPARAM>(s), 0); },
+        [] { PostMessageW(g_window, WM_APP_CLIENTS, 0, 0); });
+    bridge.Host().SetList(LoadClients(g_store));
     g_bridge = &bridge;
 
     WNDCLASSEXW wc{};

@@ -17,7 +17,7 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
-| 7. Several clients | step 1 of 4 is written, see [ADR 005](ADR/005_SeveralClients.md). Built and tried on Windows. **Next: build it on a Mac, then step 2** |
+| 7. Several clients | steps 1 and 2 of 4 are written, see [ADR 005](ADR/005_SeveralClients.md). Step 1 was tried on Windows. **Next: build step 2 on Windows and on a Mac, then step 3** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
@@ -27,7 +27,8 @@ Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.
 
 | Part | What it does |
 |---|---|
-| `src/core/Bridge` | starts, stops, reconnects, reports `Status` |
+| `src/core/Bridge` | starts and stops the host or the client. The client connects and reconnects |
+| `src/core/HostServer`, `ClientList` | host: the connections of all clients, and who stands where |
 | `src/core/HostInput` | host: when the cursor leaves and to which client, what is sent |
 | `src/core/GuestInput` | guest: replays the input, returns the cursor, swaps Ctrl and Win |
 | `src/core/Link`, `Crypto` | connection and encryption |
@@ -58,7 +59,7 @@ What both windows share:
 | Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
 | Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`, `id`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
 
 The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
 
@@ -81,7 +82,7 @@ On the same day the owner tried it on real computers: Linux as the second comput
 
 ### Known problems on Linux
 
-1. **A game on the client loses the mouse** after a long turn towards the host. `GuestInput` adds up the movement and thinks that the cursor has reached the edge, but the game holds the cursor in place, and Wayland does not tell where it is. An idea: a way to keep the cursor on the client while playing. The owner wants to come back to this.
+1. **A game on the client loses the mouse** after a long turn towards the host. `GuestInput` adds up the movement and thinks that the cursor has reached the edge, but the game holds the cursor in place, and Wayland does not tell where it is. The owner wants to come back to this. A Manual client does not have the problem, because no edge returns the cursor.
 2. **A button or key that is held while crossing** stays pressed on the host until it is pressed again. The cause is in KDE. Nothing is planned.
 3. **Caps Lock, Num Lock and layout keys like `Alt+Shift` change the host too** when they are pressed for the client. The cause is in KDE. Nothing is planned.
 4. **The cursor crosses from the lock screen of the host.** The owner accepts this: the host itself stays locked.
@@ -103,12 +104,17 @@ Not known: which macOS version the experiment ran on. [Reports about macOS 27.3]
 
 ## Step 7. Several clients
 
-The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). Step 1 changes nothing for the user: `HostInput` and `Capture` can do several sides, Manual clients and the shortcuts for them, but `Bridge` still gives them one client with a side. The protocol is the same, so it works with 3.0.0.
+The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). **Step 1:** `HostInput` and `Capture` can do several sides, Manual clients and the shortcuts for them.
+
+**Step 2:** the host takes several clients at once, knows them again and stores their sides. The version is 4.0.0 and does not connect to 3.0.0. The windows do not show the list yet: the side in the settings is that of the first client, and the next ones get a free side by themselves, first the right, then the left, above, below. Manual cannot be chosen yet.
+
+Step 2 was built and tested only on Linux, with invented mice. In the windows of Windows and the Mac only the start of `Bridge` has changed, and Windows also stores the list.
 
 Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. The code for the Mac was never compiled. To be done by hand:
 
-1. Build it on a Mac. `Capture` has changed, so `NoCapture` in `main.mm` has too.
+1. Build both steps on a Mac, and step 2 on Windows.
 2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
+3. Two clients at once: each at its own edge, one goes while the cursor is on the other, and the sides stay after a restart.
 
 ## Not checked, small things
 

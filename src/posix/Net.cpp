@@ -83,7 +83,7 @@ Socket Listen(uint16_t port, Ip4 address)
     // Without it the port stays busy for a minute after the program quits. Two programs still cannot listen at once.
     SetOption(fd, SOL_SOCKET, SO_REUSEADDR, 1);
     const sockaddr_in addr = SocketAddress(address, port);
-    if (bind(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0 && listen(fd, 1) == 0) return FromFd(fd);
+    if (bind(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0 && listen(fd, 8) == 0) return FromFd(fd);
     close(fd);
     return NoSocket;
 }

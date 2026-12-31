@@ -19,7 +19,7 @@ The fourth byte of the greeting is the protocol version:
 | Bytes | Meaning |
 |---|---|
 | 0-2 | `MBR`: this is InputHop |
-| 3 | protocol version: `1` in InputHop 1.0.0, `2` in 2.0.0, `3` in 3.0.0 |
+| 3 | protocol version: `1` in InputHop 1.0.0, `2` in 2.0.0, `3` in 3.0.0, `4` in 4.0.0 |
 | 4-19 | random bytes for this connection |
 
 1. Each side sends its greeting first, then reads the other one.

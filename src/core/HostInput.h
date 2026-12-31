@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "Desktop.h"
@@ -51,18 +52,23 @@ enum class Shortcut : uint8_t {
 class HostInput
 {
 public:
-    // Sends a message to a client.
-    using Post = std::function<void(const Msg&)>;
+    struct Client
+    {
+        uint32_t connection = 0; // Must not repeat: then nothing that comes late from an old one can touch a new one.
+        std::optional<Side> side;
+        std::function<void(const Msg&)> post; // Sends a message to the client.
+        ClientId id{};
+    };
 
-    HostInput(const Desktop& desktop, Capture& capture) : m_desktop(desktop), m_capture(capture) {}
+    // onActive: the cursor has gone to this connection, or came back: 0. Must not wait.
+    HostInput(
+        const Desktop& desktop, Capture& capture, std::function<void(uint32_t)> onActive = [](uint32_t) {})
+        : m_desktop(desktop), m_capture(capture), m_onActive(std::move(onActive))
+    {
+    }
 
-    // Whoever was at this side is removed. The number of a connection must not repeat: then nothing that comes late from an old
-    // one can touch a new one.
-    void Add(uint32_t connection, std::optional<Side> side, Post post);
-    // If the cursor is there, it comes back.
-    void Remove(uint32_t connection);
-    // Another side. Whoever stands there takes the old one.
-    void Place(uint32_t connection, std::optional<Side> side);
+    // All who are there now, in the order for Next and Previous. If the cursor is on one who is not, it comes back.
+    void SetClients(std::vector<Client> clients);
     [[nodiscard]] bool HasManual() const;
 
     // Is the cursor on a client?
@@ -74,7 +80,7 @@ public:
     bool Enter(Side side, int32_t ratio);
     // The client has returned the cursor. Changes nothing if the cursor is not there any more.
     void Leave(uint32_t connection, int32_t ratio);
-    // When the capture ends: the cursor returns to where it left.
+    // When the capture ends: the cursor returns to where it left, and the client releases its keys.
     void Reset();
     void Toggle();
     void Do(Shortcut shortcut);
@@ -89,17 +95,7 @@ public:
     void HeldBefore(KeyUsage key, bool down);
 
 private:
-    struct Client
-    {
-        uint32_t connection = 0;
-        std::optional<Side> side;
-        Post post;
-    };
-
-    Client* Find(uint32_t connection);
-    Client* FindAt(Side side);
-    void Erase(const Client* client);
-    void TellSides();
+    [[nodiscard]] const Client* Find(uint32_t connection) const;
     void Go(const Client& client, int32_t ratio);
     void Switch(bool forward);
     void Send(const Msg& msg);
@@ -109,9 +105,11 @@ private:
 
     const Desktop& m_desktop;
     Capture& m_capture;
-    std::vector<Client> m_clients; // In the order in which they came.
+    std::function<void(uint32_t)> m_onActive;
+    std::vector<Client> m_clients;
     bool m_remote = false;
     uint32_t m_last = 0; // The connection that has the cursor, or had it last.
+    ClientId m_lastId{}; // Its computer, which may have connected once more.
     ScreenPoint m_left{}; // Where the cursor was when it left this computer.
     std::vector<KeyUsage> m_heldKeys; // On the client.
     KeyUsage m_shortcutKey = NoKey; // Still held.

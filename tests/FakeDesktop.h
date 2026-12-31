@@ -14,6 +14,7 @@ public:
     std::vector<ScreenRect> monitors{{0, 0, 1000, 800}};
     ScreenPoint cursor{};
     uint64_t now = 1000;
+    bool tellsCursor = true; // Wayland does not.
 
     std::vector<std::string> Take() { return std::exchange(m_log, {}); }
 
@@ -46,7 +47,10 @@ public:
                                    { return p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.bottom; });
     }
 
-    void ReadCursor(ScreenPoint& p) const override { p = cursor; }
+    void ReadCursor(ScreenPoint& p) const override
+    {
+        if (tellsCursor) p = cursor;
+    }
     [[nodiscard]] uint64_t NowMs() const override { return now; }
 
     ScreenPoint lastStep{};

@@ -1,5 +1,8 @@
 #pragma once
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <string>
 
 enum class MsgType : uint8_t { Hello = 1, Ping, Enter, Leave, Move, Button, Wheel, Pong, Key };
 
@@ -26,3 +29,14 @@ constexpr uint8_t NoSide = 4;
 
 // Left, right, middle, back, forward.
 constexpr uint8_t ButtonCount = 5;
+
+// Which computer it is. A client makes it once and keeps it: addresses change, and names may repeat.
+using ClientId = std::array<uint8_t, 16>;
+
+// How a client introduces itself to the host.
+struct ClientInfo
+{
+    ClientId id{};
+    std::string name; // UTF-8, not longer than MaxNameSize.
+};
+constexpr size_t MaxNameSize = 64;

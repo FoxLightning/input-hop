@@ -41,21 +41,29 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
 | Part | What it does |
 |---|---|
 | `ClientList`, new | the known clients: number, name, position, stopped or not. No threads |
-| `HostServer`, new, from `Bridge::HostLoop` | accepts connections. Every client has its own `Link` and thread, so a slow one does not stop the others |
-| `HostInput` | one for all clients. Knows who stands at which side and who has the cursor, and sends the input only there |
+| `HostServer`, new, from `Bridge::HostLoop` | accepts connections. Every client has its own `Link` and thread, so a slow one does not stop the others. Decides which clients `HostInput` gets |
+| `HostInput` | one for all clients. Gets the whole list at once, knows who has the cursor, and sends the input only there |
 | `Capture::Run` | does something on the thread of the events |
 | `Capture::SetSides` | tells the system where the cursor may leave. On Linux it has to know in advance |
 | `Bridge` | starts the role, gives the window the list |
 
-**One thread decides where the cursor is:** the thread of the events. A client that returns the cursor, a lost connection, another side, **Stop** in a row: all of them go there through `Capture::Run`. So `HostInput` needs no locks.
+**One thread decides where the cursor is:** the thread of the events. Whatever comes from elsewhere goes there through `Capture::Run`. So `HostInput` needs no locks.
+
+**`HostServer` compares instead of reacting.** A new or lost connection, another side, **Stop** in a row: they only change what is stored. Twenty times a second one thread looks whether `HostInput` still has the right clients, and if not, gives it the new list. So it does not matter in which order things happen.
 
 **`HostInput` knows connections, not computers.** Every connection gets a number that never repeats. If the cursor has moved on, or the same computer has connected again, a late message of the old connection changes nothing.
 
-**The capture runs while at least one client is connected.** Without clients nothing is caught, as before.
+**The capture runs while there is a client where the cursor may go.** Otherwise nothing is caught. If the system does not allow it, `HostServer` tries again every two seconds, and the clients stay connected.
+
+**The same computer connects once more** before the host has noticed that the old connection is dead: the newest one counts.
 
 **From one client to another the input stays caught.** The first one gets `Leave`, the second one `Enter`, and the cursor of the host does not appear in between. `Ctrl+Alt+Home` puts it back where it left the host.
 
-**`Enter` tells a Manual client that there is no side.** The client has to show the cursor where it was and must not return it at any edge. The client learns this together with protocol 4.
+**`Enter` tells a Manual client that there is no side.** The client leaves the cursor where it is and does not return it at any edge. Wayland does not tell where that is, so there it is the last known place or the middle of the screen.
+
+**Protocol 4** adds one encrypted message: after its Hello the client sends its number, 16 bytes, and its name, 64 bytes of UTF-8. The host removes control characters from the name.
+
+**The list is stored** as `client1`, `client2` and so on: number, side, stopped or not, name. The number of a client itself is `id`.
 
 ## What KDE 6.6 does
 
@@ -76,7 +84,10 @@ This comes from its source code.
 ## Consequences
 
 - InputHop 3 and 4 do not connect. They say "Different InputHop versions".
-- **A client can read what is typed on another client**, if it records the network traffic: the same code opens both connections. Whoever does not trust one of the clients should not use one code for all of them. This has to be written in [Security.md](../Security.md).
+- **A client can read what is typed on another client**, if it records the network traffic: the same code opens both connections. Whoever does not trust one of the clients should not use one code for all of them. See [Security.md](../Security.md).
+- **A copy of the settings file makes two computers look like one:** they take the connection away from each other. Delete the line `id` on one of them.
+- A client that was installed again, or whose settings file cannot be written, is a new computer for the host. The old one keeps its side until **Forget**.
+- If a client has another code while others are connected, only that client says so.
 - A single client cannot be locked out. **Forget** only removes it from the list, and it comes back when it connects. A new code locks out everyone.
 - The list in the window may be longer than four rows.
 - While a Manual client is connected, other programs on a Windows host do not get `Ctrl+Alt+Page Up` and `Ctrl+Alt+Page Down`.
@@ -87,11 +98,10 @@ This comes from its source code.
 | Step | State |
 |---|---|
 | 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux and Windows, not built on a Mac yet |
-| 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | to be done |
+| 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | done on Linux, not built on Windows and on a Mac yet |
 | 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | to be done |
-| 4. README, Security.md, Roadmap | to be done |
+| 4. README | to be done |
 
-To be decided in step 2:
+Until step 3 the windows know only one client. Their side is that of the first client in the list, and the others get a free one.
 
-- What a row says when nothing leads to its client. KDE refuses an edge that is covered in part by another monitor, and it needs at least one client with a side. Now this ends in "The system did not allow capturing", which is right only while there is one client.
-- The order for Page Up and Page Down. Now the clients go in the order in which they have connected. It should be the order of the list.
+For step 3: on a Linux host, a row has to say when nothing leads to its client, because all connected clients are Manual.

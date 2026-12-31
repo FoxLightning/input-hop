@@ -155,7 +155,8 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
   - `HostInput`: decides when the cursor leaves the first PC, and sends the input.
   - `GuestInput`: replays it on the second computer.
   - `Link`: connection over TCP 45871, encrypted. `Crypto`: the keys and the encryption.
-  - `Bridge`: connects and reconnects.
+  - `Bridge`: starts the host or the client. The client connects and reconnects.
+  - `HostServer`, `ClientList`: the host's connections to all clients, and who stands where.
   - `Settings`, `Texts`: what the windows of all systems share.
   - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
 - `src/win`: the same for Windows. `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.

@@ -1,0 +1,85 @@
+#pragma once
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "ClientList.h"
+#include "Desktop.h"
+#include "HostInput.h"
+#include "Link.h"
+#include "Status.h"
+
+// What the window shows about a client.
+struct ClientState
+{
+    KnownClient client;
+    bool connected = false;
+    bool active = false; // The cursor is there.
+};
+
+// The host: every client has its own connection and thread, so a slow one does not stop the others. One thread, the one in Run,
+// looks at what has changed and decides which clients HostInput gets. So nothing has to happen in a certain order.
+class HostServer
+{
+public:
+    // onClients: something in Clients has changed. Both functions are called on different threads and must not wait.
+    HostServer(Desktop& desktop, Capture& capture, std::function<void(Status)> onStatus, std::function<void()> onClients,
+               uint16_t port, Ip4 listenOn);
+
+    // Blocks the thread until stop is set.
+    void Run(const Key256& master, const std::atomic<bool>& stop);
+
+    // The rest is for any thread, also while Run does not work. The list is not stored here: that is for the window.
+    void SetList(ClientList clients);
+    [[nodiscard]] ClientList List() const;
+    [[nodiscard]] std::vector<ClientState> Clients() const;
+    void Place(const ClientId& id, std::optional<Side> side);
+    // The cursor does not go there, but the client stays connected.
+    void SetStopped(const ClientId& id, bool stopped);
+    // False if the client is connected: it would come back at once.
+    bool Forget(const ClientId& id);
+    // For the first client, and for new ones if it is free.
+    void SetSide(Side side);
+    // Of the first connected client.
+    PingStats TakePing();
+
+private:
+    struct Connection;
+    using ConnectionPtr = std::shared_ptr<Connection>;
+
+    void Accept(Socket socket, const Key256& master);
+    void TakeNews();
+    void Meet(const ConnectionPtr& connection);
+    void GiveClients();
+    void Report();
+    void Change(const std::function<void(ClientList&)>& change);
+    [[nodiscard]] ConnectionPtr FindOnline(const ClientId& id) const;
+
+    Capture& m_capture;
+    std::function<void(Status)> m_onStatus;
+    std::function<void()> m_onClients;
+    const uint16_t m_port;
+    const Ip4 m_listenOn;
+    HostInput m_input;
+    std::atomic<uint32_t> m_active{0}; // The connection that has the cursor, or 0.
+
+    mutable std::mutex m_mutex; // For the next three. Nothing slow happens while it is locked.
+    ClientList m_list;
+    std::vector<ConnectionPtr> m_online; // They have introduced themselves. One for each client.
+    Side m_side = Side::Right;
+
+    // Only for the thread in Run.
+    uint32_t m_lastNumber = 0;
+    std::vector<ConnectionPtr> m_connections;
+    std::vector<std::pair<uint32_t, std::optional<Side>>> m_given; // What HostInput has.
+    bool m_capturing = false;
+    bool m_captureFailed = false;
+    std::chrono::steady_clock::time_point m_nextTry;
+    Status m_quiet = Status::Waiting; // While nobody is connected: waiting, or what was wrong with the last one.
+    std::optional<Status> m_reported;
+};

@@ -190,7 +190,8 @@ void CaptureWorker::PlaceBarriers()
                       if (!m_host || placing != m_placing) return;
                       const auto failed = qdbus_cast<QList<uint>>(results[QStringLiteral("failed_barriers")]);
                       if (failed.size() < placed) m_portal->Tell(QStringLiteral("Enable"), {});
-                      ReportStart(failed.size() < placed);
+                      // Without a side there is nothing to place: all clients are Manual.
+                      ReportStart(failed.size() < placed || m_sides.empty());
                   });
 }
 

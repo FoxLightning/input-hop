@@ -99,13 +99,15 @@ NSString* StatusLine(Status status)
     _desktop = std::make_unique<MacDesktop>();
     __weak AppDelegate* weakSelf = self;
     // Called from the thread of the connection.
-    _bridge = std::make_unique<Bridge>(*_desktop, _capture,
-                                       [weakSelf](Status status)
-                                       {
-                                           dispatch_async(dispatch_get_main_queue(), ^{
-                                             [weakSelf bridgeStatus:status];
-                                           });
-                                       });
+    _bridge = std::make_unique<Bridge>(
+        *_desktop, _capture,
+        [weakSelf](Status status)
+        {
+            dispatch_async(dispatch_get_main_queue(), ^{
+              [weakSelf bridgeStatus:status];
+            });
+        },
+        [] {});
 
     [self buildMainMenu];
     [self buildStatusItem];

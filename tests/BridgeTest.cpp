@@ -3,17 +3,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <chrono>
-#include <functional>
-#include <mutex>
-#include <thread>
-#include <vector>
 
-#include "FakeCapture.h"
-#include "FakeDesktop.h"
+#include "Computers.h"
 #include "KeyNames.h"
-#include "Loopback.h"
 
 // Both computers inside one test, with an invented mouse and invented screens.
 namespace
@@ -22,59 +15,27 @@ using namespace std::chrono_literals;
 using testing::ElementsAre;
 using testing::IsEmpty;
 
-bool WaitFor(const std::function<bool()>& ready)
-{
-    for (int i = 0; i < 500 && !ready(); ++i) std::this_thread::sleep_for(10ms);
-    return ready();
-}
-
-class StatusLog
-{
-public:
-    void Add(Status s)
-    {
-        const std::scoped_lock lock(m_mutex);
-        m_all.push_back(s);
-    }
-    bool Has(Status s)
-    {
-        const std::scoped_lock lock(m_mutex);
-        return std::ranges::find(m_all, s) != m_all.end();
-    }
-
-private:
-    std::mutex m_mutex;
-    std::vector<Status> m_all;
-};
-
-class BridgeTest : public LoopbackTest
+class BridgeTest : public ComputersTest
 {
 protected:
-    BridgeTest() { master.fill(7); }
-
-    static uint16_t FreePort()
+    void StartHost() { hostComputer.StartAsHost(master); }
+    void StartGuest(const Key256& key) { guestComputer.StartAsClient(key, 1); }
+    // Does what comes from the other threads until the clients stand there.
+    bool WaitForSide(Side side)
     {
-        uint16_t port = 0;
-        Close(ListenAnywhere(port));
-        return port;
+        return WaitFor(
+            [&]
+            {
+                hostCapture.RunTasks();
+                return hostCapture.host && hostCapture.sides == std::vector{side};
+            });
     }
 
-    void StartHost() { host.Start(Settings{}, master); }
-    void StartGuest(const Key256& key)
-    {
-        Settings settings;
-        settings.isHost = false;
-        settings.address = L"127.0.0.1";
-        guest.Start(settings, key);
-    }
-
-    Key256 master{};
-    const uint16_t port = FreePort();
-    FakeDesktop hostDesktop, guestDesktop;
-    FakeCapture hostCapture, guestCapture;
-    StatusLog hostStatus, guestStatus;
-    Bridge host{hostDesktop, hostCapture, [this](Status s) { hostStatus.Add(s); }, port, ThisComputer};
-    Bridge guest{guestDesktop, guestCapture, [this](Status s) { guestStatus.Add(s); }, port};
+    Computer hostComputer{port}, guestComputer{port};
+    FakeDesktop& guestDesktop = guestComputer.desktop;
+    FakeCapture &hostCapture = hostComputer.capture, &guestCapture = guestComputer.capture;
+    StatusLog &hostStatus = hostComputer.status, &guestStatus = guestComputer.status;
+    Bridge &host = hostComputer.bridge, &guest = guestComputer.bridge;
 };
 
 TEST_F(BridgeTest, TheCursorGoesThereAndBack)
@@ -124,16 +85,14 @@ TEST_F(BridgeTest, TakesOverNewSettingsWhileConnected)
     StartHost();
     StartGuest(master);
     ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected) && guestStatus.Has(Status::Connected); }));
-    hostCapture.RunTasks();
-    EXPECT_THAT(hostCapture.sides, ElementsAre(Side::Right));
+    ASSERT_TRUE(WaitForSide(Side::Right));
     Settings changed;
     changed.speedPercent = 200;
     changed.swapCtrlAndWin = true;
     guest.Update(changed);
     changed.side = Side::Left;
     host.Update(changed);
-    hostCapture.RunTasks();
-    EXPECT_THAT(hostCapture.sides, ElementsAre(Side::Left));
+    ASSERT_TRUE(WaitForSide(Side::Left));
 
     HostInput& input = *hostCapture.host;
     ASSERT_TRUE(input.TryEnter({9, 0}, {0, 399}));
@@ -156,9 +115,7 @@ TEST_F(BridgeTest, TakesOverASideThatChangesDuringTheStart)
     };
     StartHost();
     StartGuest(master);
-    ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected); }));
-    hostCapture.RunTasks();
-    EXPECT_THAT(hostCapture.sides, ElementsAre(Side::Top));
+    EXPECT_TRUE(WaitForSide(Side::Top));
     host.Stop();
 }
 
@@ -170,7 +127,12 @@ TEST_F(BridgeTest, TheNextConnectionStartsAtTheNewSide)
     HostInput& input = *hostCapture.host;
     input.Enter(Side::Right, 0);
     guest.Stop();
-    ASSERT_TRUE(WaitFor([&] { return hostCapture.host == nullptr; }));
+    ASSERT_TRUE(WaitFor(
+        [&]
+        {
+            hostCapture.RunTasks();
+            return hostCapture.host == nullptr;
+        }));
     EXPECT_FALSE(input.Remote()) << "the cursor comes back when the client is gone";
 
     Settings changed;

@@ -37,8 +37,8 @@ target_include_directories(monocypher SYSTEM PUBLIC third_party/monocypher)
 
 # Everything except the window, so that the tests can link it. src/core must not include system headers.
 add_library(InputHopCore STATIC
-    src/core/Bridge.cpp src/core/Crypto.cpp src/core/GuestInput.cpp src/core/HostInput.cpp src/core/Link.cpp
-    src/core/Settings.cpp src/core/Texts.cpp)
+    src/core/Bridge.cpp src/core/ClientList.cpp src/core/Crypto.cpp src/core/GuestInput.cpp src/core/HostInput.cpp
+    src/core/HostServer.cpp src/core/Link.cpp src/core/Settings.cpp src/core/Texts.cpp)
 target_include_directories(InputHopCore PUBLIC src/core)
 target_link_libraries(InputHopCore PUBLIC monocypher)
 if(MSVC)

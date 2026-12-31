@@ -10,15 +10,9 @@ namespace
 constexpr int32_t CornerGuard = 40;
 }
 
-HostInput::Client* HostInput::Find(uint32_t connection)
+const HostInput::Client* HostInput::Find(uint32_t connection) const
 {
     const auto it = std::ranges::find(m_clients, connection, &Client::connection);
-    return it == m_clients.end() ? nullptr : &*it;
-}
-
-HostInput::Client* HostInput::FindAt(Side side)
-{
-    const auto it = std::ranges::find(m_clients, side, &Client::side);
     return it == m_clients.end() ? nullptr : &*it;
 }
 
@@ -27,48 +21,16 @@ bool HostInput::HasManual() const
     return std::ranges::any_of(m_clients, [](const Client& client) { return !client.side; });
 }
 
-void HostInput::TellSides()
+void HostInput::SetClients(std::vector<Client> clients)
 {
+    if (std::ranges::find(clients, m_last, &Client::connection) == clients.end()) Reset();
+    m_clients = std::move(clients);
+
     std::vector<Side> sides;
     for (const Client& client : m_clients)
         if (client.side) sides.push_back(*client.side);
     std::ranges::sort(sides);
     m_capture.SetSides(sides);
-}
-
-void HostInput::Erase(const Client* client)
-{
-    if (!client) return;
-    if (m_remote && client->connection == m_last)
-    {
-        SendLeave();
-        Reset();
-    }
-    m_clients.erase(m_clients.begin() + (client - m_clients.data()));
-}
-
-void HostInput::Add(uint32_t connection, std::optional<Side> side, Post post)
-{
-    if (side) Erase(FindAt(*side));
-    m_clients.push_back({connection, side, std::move(post)});
-    TellSides();
-}
-
-void HostInput::Remove(uint32_t connection)
-{
-    const Client* const client = Find(connection);
-    if (!client) return;
-    Erase(client);
-    TellSides();
-}
-
-void HostInput::Place(uint32_t connection, std::optional<Side> side)
-{
-    Client* const client = Find(connection);
-    if (!client || client->side == side) return;
-    if (Client* const other = side ? FindAt(*side) : nullptr) other->side = client->side;
-    client->side = side;
-    TellSides();
 }
 
 bool HostInput::TryEnter(ScreenPoint from, ScreenPoint to)
@@ -86,9 +48,10 @@ bool HostInput::TryEnter(ScreenPoint from, ScreenPoint to)
 
 bool HostInput::Enter(Side side, int32_t ratio)
 {
-    const Client* const client = FindAt(side);
-    if (client) Go(*client, ratio);
-    return client != nullptr;
+    const auto client = std::ranges::find(m_clients, side, &Client::side);
+    if (client == m_clients.end()) return false;
+    Go(*client, ratio);
+    return true;
 }
 
 // From this computer or from another client.
@@ -108,12 +71,14 @@ void HostInput::Go(const Client& client, int32_t ratio)
     }
     m_remote = true;
     m_last = client.connection;
+    m_lastId = client.id;
 
     Msg msg;
     msg.type = MsgType::Enter;
     msg.a = client.side ? static_cast<uint8_t>(*client.side) : NoSide;
     msg.x = ratio;
     Send(msg);
+    m_onActive(m_last);
 }
 
 void HostInput::Return(ScreenPoint p)
@@ -121,6 +86,7 @@ void HostInput::Return(ScreenPoint p)
     m_remote = false;
     // The screens may have changed since the cursor left.
     m_capture.Release(InsideMonitor(m_desktop, p));
+    m_onActive(0);
 }
 
 void HostInput::Leave(uint32_t connection, int32_t ratio)
@@ -132,20 +98,18 @@ void HostInput::Leave(uint32_t connection, int32_t ratio)
 
 void HostInput::Reset()
 {
-    if (m_remote) Return(m_left);
+    if (!m_remote) return;
+    // The client may still be connected.
+    SendLeave();
+    Return(m_left);
 }
 
 void HostInput::Toggle()
 {
-    if (m_remote)
-    {
-        SendLeave();
-        Reset();
-        return;
-    }
+    if (m_remote) return Reset();
     if (m_clients.empty() || m_capture.AnyButtonDown()) return;
-    const Client* const last = Find(m_last);
-    Go(last ? *last : m_clients.front(), EdgeScale / 2);
+    const auto last = std::ranges::find(m_clients, m_lastId, &Client::id);
+    Go(last != m_clients.end() ? *last : m_clients.front(), EdgeScale / 2);
 }
 
 void HostInput::Switch(bool forward)

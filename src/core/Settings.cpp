@@ -4,6 +4,7 @@
 #include <cwchar>
 
 #include "Crypto.h"
+#include "System.h"
 
 namespace
 {
@@ -14,6 +15,7 @@ constexpr const wchar_t* Code = L"code";
 constexpr const wchar_t* Address = L"address";
 constexpr const wchar_t* Speed = L"speed";
 constexpr const wchar_t* Swap = L"ctrlAsCommand";
+constexpr const wchar_t* Id = L"id";
 
 int ParseNumber(const std::wstring& text, int otherwise, int min, int max)
 {
@@ -32,6 +34,7 @@ Settings LoadSettings(const SettingsStore& store)
     s.address = store.Read(Address);
     s.speedPercent = ParseSpeed(store.Read(Speed), s.speedPercent);
     s.swapCtrlAndWin = store.Read(Swap) == L"1";
+    if (!FromHex(store.Read(Id), s.id.data(), s.id.size())) RandomBytes(s.id.data(), s.id.size());
     return s;
 }
 
@@ -43,6 +46,44 @@ void SaveSettings(SettingsStore& store, const Settings& settings)
     store.Write(Address, settings.address);
     store.Write(Speed, std::to_wstring(settings.speedPercent));
     store.Write(Swap, settings.swapCtrlAndWin ? L"1" : L"0");
+    store.Write(Id, ToHex(settings.id.data(), settings.id.size()));
+}
+
+std::wstring ToHex(const uint8_t* data, size_t size)
+{
+    std::wstring out;
+    for (size_t i = 0; i < size; ++i)
+    {
+        out += L"0123456789abcdef"[data[i] >> 4];
+        out += L"0123456789abcdef"[data[i] & 15];
+    }
+    return out;
+}
+
+bool FromHex(const std::wstring& text, uint8_t* out, size_t size)
+{
+    if (text.size() != size * 2) return false;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        const wchar_t c = text[i];
+        const bool digit = c >= L'0' && c <= L'9';
+        if (!digit && (c < L'a' || c > L'f')) return false;
+        const auto half = static_cast<uint8_t>(digit ? c - L'0' : c - L'a' + 10);
+        out[i / 2] = static_cast<uint8_t>(i % 2 ? out[i / 2] | half : half << 4);
+    }
+    return true;
+}
+
+std::string CleanName(const std::string& name)
+{
+    std::string out;
+    for (const char c : name)
+        if (static_cast<uint8_t>(c) >= 0x20 && c != 0x7F) out += c;
+    if (out.size() <= MaxNameSize) return out;
+    // Not in the middle of a letter: its later bytes are 10xxxxxx.
+    size_t end = MaxNameSize;
+    while (end && (static_cast<uint8_t>(out[end]) & 0xC0) == 0x80) --end;
+    return out.substr(0, end);
 }
 
 int ParseSpeed(const std::wstring& text, int old) { return ParseNumber(text, old, 10, 500); }
