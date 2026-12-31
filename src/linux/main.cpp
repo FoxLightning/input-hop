@@ -390,7 +390,7 @@ void Window::AskSystem(const Key256& master)
         ShowStatus(QStringLiteral("The system does not let InputHop use the mouse and keyboard. Press %1 to try again.")
                        .arg(m_startButton->text()));
     };
-    if (HostSelected()) return m_capture.Open(LoadSettings(m_store).side, onReady, here(giveUp));
+    if (HostSelected()) return m_capture.Open(onReady, here(giveUp));
     m_remote.Open(onReady, here(
                                [this, master, giveUp](PortalEnd end)
                                {
@@ -479,7 +479,6 @@ void Window::EditSettings()
     s.swapCtrlAndWin = swap->isChecked();
     SaveSettings(m_store, s);
     m_bridge.Update(s);
-    m_capture.SetSide(s.side);
     if (autostart->isChecked() != AutostartEnabled()) SetAutostart(autostart->isChecked());
 }
 

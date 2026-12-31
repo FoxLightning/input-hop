@@ -1,6 +1,8 @@
 #include "Barriers.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <utility>
 
 #include "Screen.h"
 
@@ -34,13 +36,51 @@ Barrier EdgeOf(const ScreenRect& r, Side side)
     default: return {r.left, r.bottom, r.right - 1, r.bottom};
     }
 }
+
+bool IsFree(const ScreenRect& screen, Side side, const std::vector<ScreenRect>& screens)
+{
+    return std::ranges::none_of(screens, [&](const ScreenRect& other) { return Covers(other, screen, side); });
+}
+
+// How far the point is behind the edge. 0 is the last line of the screen, less is in front of it.
+int32_t Behind(ScreenPoint p, const ScreenRect& r, Side side)
+{
+    switch (side)
+    {
+    case Side::Right: return p.x - (r.right - 1);
+    case Side::Left: return r.left - p.x;
+    case Side::Top: return r.top - p.y;
+    default: return p.y - (r.bottom - 1);
+    }
+}
 }
 
 std::vector<Barrier> BarriersAt(Side side, const std::vector<ScreenRect>& screens)
 {
     std::vector<Barrier> out;
     for (const ScreenRect& screen : screens)
-        if (std::ranges::none_of(screens, [&](const ScreenRect& other) { return Covers(other, screen, side); }))
-            out.push_back(EdgeOf(screen, side));
+        if (IsFree(screen, side, screens)) out.push_back(EdgeOf(screen, side));
+    return out;
+}
+
+std::optional<Side> CrossedSide(ScreenPoint p, const std::vector<Side>& sides, const std::vector<ScreenRect>& screens)
+{
+    std::optional<Side> out;
+    // First the distance to the screen. At a corner two sides are equally near: then the one that is further behind the cursor.
+    std::pair<int64_t, int32_t> best;
+    for (const Side side : sides)
+    {
+        for (const ScreenRect& screen : screens)
+        {
+            const int32_t behind = Behind(p, screen, side);
+            if (behind < 0 || !IsFree(screen, side, screens)) continue;
+            const ScreenPoint nearest = ClampTo(p, screen);
+            const int64_t dx = p.x - nearest.x, dy = p.y - nearest.y;
+            const std::pair<int64_t, int32_t> distance{dx * dx + dy * dy, -behind};
+            if (out && distance >= best) continue;
+            out = side;
+            best = distance;
+        }
+    }
     return out;
 }

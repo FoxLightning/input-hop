@@ -1,0 +1,97 @@
+# 005. Several clients
+
+- Status: accepted, in progress
+- Date: 2026-12-31
+- Version: InputHop 4.0.0
+
+## Context
+
+One host works with one client. `Bridge` handles connections one at a time, `HostInput` knows one side and one connection, and the window shows one status. The owner wants to use several computers from one mouse, see them in a list, stop each of them and choose where it stands.
+
+## Decision
+
+1. **The host is in the middle, a client stands at one of its four sides or has the position Manual.** One side, one client. If a chosen side is taken, the two clients swap.
+2. **Manual means that no edge leads there and no edge leads back**, only the keyboard. There may be several such clients. A new client gets the first free side, and Manual if there is none, so nobody has to be refused.
+3. **Shortcuts on the host:**
+
+   | Keys | From the host | From a client |
+   |---|---|---|
+   | `Ctrl+Alt+Home` | to the client that had the cursor last | back to the host |
+   | `Ctrl+Alt+Page Down` | to the first Manual client | to the next Manual client, round and round |
+   | `Ctrl+Alt+Page Up` | to the last one | to the previous one |
+
+   From a client with a side, Page Down leads to the first Manual client and Page Up to the last one. While no Manual client is connected, they are ordinary keys. On Linux nothing works from the host, see below.
+
+4. **The window of the host shows the known clients**, connected or not. Every row has a name, a status, **Stop** and **Settings**:
+
+   | Status | Meaning |
+   |---|---|
+   | Active | the cursor is there, so the input goes there. One client at most |
+   | Connected | the cursor can go there |
+   | Offline | not connected now |
+   | Stopped | the host does not let the cursor go there |
+
+5. **Stop in a row closes the edge and keeps the connection.** A client connects again by itself, so without this it would be back in a moment. If the cursor is there, it comes back. **Stop** of the whole host still ends everything.
+6. **The settings of a client on the host** are its position (right, left, above, below, Manual) and **Forget**. The speed and the swapped Ctrl and Win stay on the client: they are used there.
+7. **One pairing code for all clients.**
+8. **A client introduces itself** with a random number that it keeps, and its computer name. This needs protocol 4.
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| `ClientList`, new | the known clients: number, name, position, stopped or not. No threads |
+| `HostServer`, new, from `Bridge::HostLoop` | accepts connections. Every client has its own `Link` and thread, so a slow one does not stop the others |
+| `HostInput` | one for all clients. Knows who stands at which side and who has the cursor, and sends the input only there |
+| `Capture::Run` | does something on the thread of the events |
+| `Capture::SetSides` | tells the system where the cursor may leave. On Linux it has to know in advance |
+| `Bridge` | starts the role, gives the window the list |
+
+**One thread decides where the cursor is:** the thread of the events. A client that returns the cursor, a lost connection, another side, **Stop** in a row: all of them go there through `Capture::Run`. So `HostInput` needs no locks.
+
+**`HostInput` knows connections, not computers.** Every connection gets a number that never repeats. If the cursor has moved on, or the same computer has connected again, a late message of the old connection changes nothing.
+
+**The capture runs while at least one client is connected.** Without clients nothing is caught, as before.
+
+**From one client to another the input stays caught.** The first one gets `Leave`, the second one `Enter`, and the cursor of the host does not appear in between. `Ctrl+Alt+Home` puts it back where it left the host.
+
+**`Enter` tells a Manual client that there is no side.** The client has to show the cursor where it was and must not return it at any edge. The client learns this together with protocol 4.
+
+## What KDE 6.6 does
+
+This comes from its source code.
+
+- **It does not tell which edge was crossed.** The portal has `barrier_id` for this, but KDE sends only a point: the place at the edge plus the last movement. So `CrossedSide` finds the side from the point.
+- **New barriers take the input away from the client that has it.** Another client that connects at this moment would throw the cursor back to the host. So `LinuxCapture` waits with new sides until the cursor has come back.
+- **A program cannot start the capture itself**, see [004](004_Linux.md). So on a Linux host the way to a Manual client leads through a client with a side. If all clients are Manual, nothing leads to them.
+
+## Why this way
+
+- **Four sides, not a free layout.** A client only needs to know the side it was entered from, as now. Rows of computers would need clients that know about each other. Whoever has more computers uses Manual.
+- **Page Up and Page Down go only to Manual clients.** The others have an edge for this.
+- **A number, not an address or a name.** The router changes addresses, and two computers can both be called `fedora`.
+- **One code.** A code for each client is safer, but then every new client needs its own code from the host.
+- **Stop does not disconnect.** It works at once in both directions and needs nothing new in the protocol.
+
+## Consequences
+
+- InputHop 3 and 4 do not connect. They say "Different InputHop versions".
+- **A client can read what is typed on another client**, if it records the network traffic: the same code opens both connections. Whoever does not trust one of the clients should not use one code for all of them. This has to be written in [Security.md](../Security.md).
+- A single client cannot be locked out. **Forget** only removes it from the list, and it comes back when it connects. A new code locks out everyone.
+- The list in the window may be longer than four rows.
+- While a Manual client is connected, other programs on a Windows host do not get `Ctrl+Alt+Page Up` and `Ctrl+Alt+Page Down`.
+- The setting `side` stays and becomes the side of the first new client, so nothing changes for people with one client.
+
+## Steps
+
+| Step | State |
+|---|---|
+| 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux, not built on Windows and on a Mac yet |
+| 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | to be done |
+| 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | to be done |
+| 4. README, Security.md, Roadmap | to be done |
+
+To be decided in step 2:
+
+- What a row says when nothing leads to its client. KDE refuses an edge that is covered in part by another monitor, and it needs at least one client with a side. Now this ends in "The system did not allow capturing", which is right only while there is one client.
+- The order for Page Up and Page Down. Now the clients go in the order in which they have connected. It should be the order of the list.

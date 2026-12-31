@@ -52,6 +52,13 @@ void Bridge::Update(const Settings& settings)
     m_side = settings.side;
     m_speedPercent = settings.speedPercent;
     m_swapCtrlAndWin = settings.swapCtrlAndWin;
+    PlaceClient();
+}
+
+// Reads the side at the last moment: if it changes again before that, the newest one counts.
+void Bridge::PlaceClient()
+{
+    m_capture.Run([this] { m_input.Place(m_connection, m_side); });
 }
 
 void Bridge::Pause(int ms) const
@@ -72,21 +79,26 @@ void Bridge::HostLoop()
         const Socket s = AcceptLocal(listener);
         if (s == NoSocket) continue;
 
-        HostInput input(m_desktop, m_capture, [this](const Msg& msg) { m_link.Post(msg); }, m_side);
+        const uint32_t connection = ++m_connection;
         bool captured = true;
         const LinkResult result = m_link.Run(
             s, m_master, true,
             [&]
             {
-                captured = m_capture.Start(input);
+                m_input.Add(connection, m_side, [this](const Msg& msg) { m_link.Post(msg); });
+                captured = m_capture.Start(m_input);
+                // Update may have come after Add, but before the capture took tasks.
+                PlaceClient();
                 m_onStatus(captured ? Status::Connected : Status::HookFailed);
                 if (!captured || m_stop) m_link.Interrupt();
             },
             [&](const Msg& msg)
             {
-                if (msg.type == MsgType::Leave) m_capture.GuestLeft(msg.x);
+                if (msg.type == MsgType::Leave)
+                    m_capture.Run([this, connection, ratio = msg.x] { m_input.Leave(connection, ratio); });
             });
         m_capture.Stop();
+        m_input.Remove(connection);
         if (m_stop) break;
         if (result == LinkResult::WrongVersion) m_onStatus(Status::WrongVersion);
         else if (result == LinkResult::WrongCode) m_onStatus(Status::WrongCode);

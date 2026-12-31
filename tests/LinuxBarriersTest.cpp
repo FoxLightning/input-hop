@@ -39,4 +39,43 @@ TEST(Barriers, ScreensThatTouchOnlyWithACornerAreNotNeighbours)
 }
 
 TEST(Barriers, NothingWithoutScreens) { EXPECT_THAT(BarriersAt(Side::Right, {}), IsEmpty()); }
+
+// KDE reports the place at the edge plus the last movement: at least 1919 on the right, and less than 0 on the left.
+TEST(CrossedSide, IsTheOneBehindTheEdge)
+{
+    const std::vector<ScreenRect> one{{0, 0, 1920, 1080}};
+    const std::vector<Side> all{Side::Right, Side::Left, Side::Top, Side::Bottom};
+    EXPECT_EQ(CrossedSide({1919, 500}, all, one), Side::Right) << "less than a pixel";
+    EXPECT_EQ(CrossedSide({2100, 500}, all, one), Side::Right);
+    EXPECT_EQ(CrossedSide({-1, 500}, all, one), Side::Left);
+    EXPECT_EQ(CrossedSide({900, -30}, all, one), Side::Top);
+    EXPECT_EQ(CrossedSide({900, 1079}, all, one), Side::Bottom);
+}
+
+TEST(CrossedSide, OnlyWhereAClientIs)
+{
+    const std::vector<ScreenRect> one{{0, 0, 1920, 1080}};
+    EXPECT_EQ(CrossedSide({1925, 500}, {Side::Left}, one), std::nullopt) << "an old barrier";
+    EXPECT_EQ(CrossedSide({1925, 500}, {}, one), std::nullopt);
+    EXPECT_EQ(CrossedSide({1925, -3}, {Side::Top}, one), Side::Top) << "in the corner";
+    EXPECT_EQ(CrossedSide({1925, -3}, {Side::Right}, one), Side::Right);
+}
+
+TEST(CrossedSide, InACornerWhereTheMouseMovesMore)
+{
+    const std::vector<ScreenRect> one{{0, 0, 1920, 1080}};
+    EXPECT_EQ(CrossedSide({1950, -3}, {Side::Right, Side::Top}, one), Side::Right);
+    EXPECT_EQ(CrossedSide({1922, -40}, {Side::Right, Side::Top}, one), Side::Top);
+}
+
+TEST(CrossedSide, SeesOnlyEdgesWithABarrier)
+{
+    // The second screen stands lower and to the right, they touch only with a corner.
+    const std::vector<ScreenRect> two{{0, 0, 1920, 1080}, {1920, 1080, 3840, 2160}};
+    EXPECT_EQ(CrossedSide({1930, 500}, {Side::Top, Side::Right}, two), Side::Right) << "not the top of the other screen";
+    EXPECT_EQ(CrossedSide({1949, 1100}, {Side::Right}, two), Side::Right) << "a fast movement ends inside the other screen";
+    const std::vector<ScreenRect> neighbours{{0, 0, 1920, 1080}, {1920, 0, 3840, 1080}};
+    EXPECT_EQ(CrossedSide({1919, 500}, {Side::Right}, neighbours), std::nullopt);
+    EXPECT_EQ(CrossedSide({3845, 500}, {Side::Left, Side::Right}, neighbours), Side::Right);
+}
 }

@@ -1,7 +1,7 @@
 #pragma once
-#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "Desktop.h"
@@ -21,10 +21,13 @@ public:
     // From now until Stop, host gets the events, always on the same thread. False if the system did not allow it.
     virtual bool Start(HostInput& host) = 0;
     virtual void Stop() = 0;
-    // The cursor came back. Called on another thread: must lead to HostInput::Leave on the thread of the events.
-    virtual void GuestLeft(int32_t ratio) = 0;
+    // Does the task on the thread of the events, in turn, and does not wait for it. For the other threads.
+    // Drops it before Start and after Stop.
+    virtual void Run(std::function<void()> task) = 0;
 
     // The rest is called by HostInput, on the thread of the events.
+    // Where the cursor may leave. Before Start and after Stop it comes from the thread that calls those.
+    virtual void SetSides(const std::vector<Side>& sides) = 0;
     [[nodiscard]] virtual bool AnyButtonDown() const = 0;
     // A game or an editor viewport holds the mouse.
     [[nodiscard]] virtual bool CursorIsCaptured() const = 0;
@@ -34,41 +37,82 @@ public:
     virtual void Release(ScreenPoint p) = 0;
 };
 
-// Computer with the mouse: decides when the cursor goes to the second computer and sends the input there.
+// Together with Ctrl and Alt.
+enum class Shortcut : uint8_t {
+    None,
+    Toggle,  // Home: back to this computer, or to the client that had the cursor last.
+    Next,    // Page Down: to the next client without a side.
+    Previous // Page Up.
+};
+
+// Computer with the mouse: decides to which client the cursor goes and sends the input there. A client stands at a side, one at
+// each, or has no side (Manual): then only a shortcut leads there.
+// Not for several threads at once: while the capture runs, everything here happens on the thread of the events.
 class HostInput
 {
 public:
-    // post sends a message to the second computer. The side may change at any moment.
-    HostInput(const Desktop& desktop, Capture& capture, std::function<void(const Msg&)> post, const std::atomic<Side>& side)
-        : m_desktop(desktop), m_capture(capture), m_post(std::move(post)), m_side(side)
-    {
-    }
+    // Sends a message to a client.
+    using Post = std::function<void(const Msg&)>;
 
-    // Is the cursor on the second computer?
+    HostInput(const Desktop& desktop, Capture& capture) : m_desktop(desktop), m_capture(capture) {}
+
+    // Whoever was at this side is removed. The number of a connection must not repeat: then nothing that comes late from an old
+    // one can touch a new one.
+    void Add(uint32_t connection, std::optional<Side> side, Post post);
+    // If the cursor is there, it comes back.
+    void Remove(uint32_t connection);
+    // Another side. Whoever stands there takes the old one.
+    void Place(uint32_t connection, std::optional<Side> side);
+    [[nodiscard]] bool HasManual() const;
+
+    // Is the cursor on a client?
     [[nodiscard]] bool Remote() const { return m_remote; }
 
-    // The cursor at from tries to reach to. True if it has gone to the second computer.
+    // The cursor at from tries to reach to. True if it has gone to a client.
     bool TryEnter(ScreenPoint from, ScreenPoint to);
-    void Enter(int32_t ratio);
-    void Leave(int32_t ratio);
-    // When the connection ends: the cursor returns to where it left.
-    void Reset() { Leave(m_ratio); }
-    // Ctrl+Alt+Home.
+    // False if nobody is at this side.
+    bool Enter(Side side, int32_t ratio);
+    // The client has returned the cursor. Changes nothing if the cursor is not there any more.
+    void Leave(uint32_t connection, int32_t ratio);
+    // When the capture ends: the cursor returns to where it left.
+    void Reset();
     void Toggle();
+    void Do(Shortcut shortcut);
 
-    // The input, while the cursor is on the second computer.
+    // The input, while the cursor is on a client.
     void Move(int32_t dx, int32_t dy);
     void Button(uint8_t index, bool down);
     void Wheel(int32_t delta, bool horizontal);
-    // True if this is Ctrl+Alt+Home. It is not sent, and the caller must call Toggle, now or a little later.
-    [[nodiscard]] bool Key(KeyUsage key, bool down);
+    // A shortcut is not sent, and the caller must call Do, now or a little later.
+    [[nodiscard]] Shortcut Key(KeyUsage key, bool down);
+    // A key that was pressed before the cursor left. It is not sent, but Ctrl and Alt still count for the next shortcut.
+    void HeldBefore(KeyUsage key, bool down);
 
 private:
+    struct Client
+    {
+        uint32_t connection = 0;
+        std::optional<Side> side;
+        Post post;
+    };
+
+    Client* Find(uint32_t connection);
+    Client* FindAt(Side side);
+    void Erase(const Client* client);
+    void TellSides();
+    void Go(const Client& client, int32_t ratio);
+    void Switch(bool forward);
+    void Send(const Msg& msg);
+    void SendLeave();
+    void Return(ScreenPoint p);
+    [[nodiscard]] bool Held(KeyUsage key) const;
+
     const Desktop& m_desktop;
     Capture& m_capture;
-    std::function<void(const Msg&)> m_post;
-    const std::atomic<Side>& m_side;
+    std::vector<Client> m_clients; // In the order in which they came.
     bool m_remote = false;
-    int32_t m_ratio = 0;
-    std::vector<KeyUsage> m_heldKeys; // On the second computer.
+    uint32_t m_last = 0; // The connection that has the cursor, or had it last.
+    ScreenPoint m_left{}; // Where the cursor was when it left this computer.
+    std::vector<KeyUsage> m_heldKeys; // On the client.
+    KeyUsage m_shortcutKey = NoKey; // Still held.
 };

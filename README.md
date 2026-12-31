@@ -163,7 +163,7 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
 - `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `main.cpp`: window and tray.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.
-- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md).
+- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md).
 
 </details>
 

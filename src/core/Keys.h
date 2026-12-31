@@ -9,7 +9,7 @@ constexpr KeyUsage KeyboardPage = 0x0007'0000; // Letters, digits, modifiers.
 constexpr KeyUsage ConsumerPage = 0x000C'0000; // Volume, music, browser keys.
 
 constexpr KeyUsage NoKey = 0;
-constexpr KeyUsage KeyHome = KeyboardPage | 0x4A;
+constexpr KeyUsage KeyHome = KeyboardPage | 0x4A, KeyPageUp = KeyboardPage | 0x4B, KeyPageDown = KeyboardPage | 0x4E;
 constexpr KeyUsage KeyLeftCtrl = KeyboardPage | 0xE0, KeyLeftAlt = KeyboardPage | 0xE2;
 constexpr KeyUsage KeyRightCtrl = KeyboardPage | 0xE4, KeyRightAlt = KeyboardPage | 0xE6;
 constexpr KeyUsage KeyLeftWin = KeyboardPage | 0xE3, KeyRightWin = KeyboardPage | 0xE7; // Command on a Mac.

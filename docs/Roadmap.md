@@ -17,17 +17,18 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
+| 7. Several clients | step 1 of 4 is written, see [ADR 005](ADR/005_SeveralClients.md). **Next: build it on Windows and on a Mac, then step 2** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
-Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md). How the connection is protected: [Security.md](Security.md).
+Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md), [005 several clients](ADR/005_SeveralClients.md). How the connection is protected: [Security.md](Security.md).
 
 ## How the code fits together
 
 | Part | What it does |
 |---|---|
 | `src/core/Bridge` | starts, stops, reconnects, reports `Status` |
-| `src/core/HostInput` | host: when the cursor leaves, what is sent |
+| `src/core/HostInput` | host: when the cursor leaves and to which client, what is sent |
 | `src/core/GuestInput` | guest: replays the input, returns the cursor, swaps Ctrl and Win |
 | `src/core/Link`, `Crypto` | connection and encryption |
 | `src/core/Settings`, `Texts` | what both windows share: the settings with their limits, and the texts |
@@ -41,7 +42,7 @@ Rules that keep it working:
 
 - `src/core` includes no system headers.
 - `Capture` reports events, `HostInput` decides. On Linux the system decides when the edge is crossed, and then the capture calls `HostInput::Enter` itself.
-- Threads: `Capture` calls `HostInput` always on one thread. `Capture::GuestLeft` comes from another one and must pass the event over.
+- Threads: `Capture` calls `HostInput` always on one thread. Whoever else wants something from `HostInput` passes it over with `Capture::Run`.
 - Keys travel as USB HID usages (`Keys.h`). Every system translates its own codes in one table.
 - Raise `ProtocolVersion` in `Link.cpp` when an older InputHop cannot work with the new one, and the first number of the app version with it (`res/app.rc`, `res/app.manifest`, `mac/Info.plist`).
 
@@ -100,11 +101,23 @@ Put off. It is possible: the branch `mac-host-check` has the experiment (`mac/Ho
 
 Not known: which macOS version the experiment ran on. [Reports about macOS 27.3](https://developer.apple.com/forums/thread/857997) say that active taps did not work in its test versions, so try the released one first.
 
+## Step 7. Several clients
+
+The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). Step 1 changes nothing for the user: `HostInput` and `Capture` can do several sides, Manual clients and the shortcuts for them, but `Bridge` still gives them one client with a side. The protocol is the same, so it works with 3.0.0.
+
+Step 1 was built and tested only on Linux, without a real mouse. The Windows capture was only tried against an imitation of Windows, the code for the Mac was never compiled. To be done by hand:
+
+1. Build it on Windows and on a Mac. `Capture` has changed, so `WindowsCapture.cpp` and `NoCapture` in `main.mm` have too.
+2. On a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
+
 ## Not checked, small things
 
 - The tests have never run on a Mac: they need CMake there. `tests/MacDesktopTest.mm` has never been compiled.
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
 - Two Windows computers have not been tried with protocol 3.
+- On a Windows host, `Ctrl+Alt+Home` with the keypad (Num Lock off) goes to the client but does not come back.
+- On a Windows host, if `Ctrl+Alt` were pressed on the client and stay pressed after `Ctrl+Alt+Home`, the next Home goes to the host as a plain key. Release them first.
+- On Linux, if the screens change in the same moment as a client connects, KDE refuses the barriers and ends the session. Press **Start** again.
 - The cursor comes back up to two pixels higher or further left after a round trip: the place along the edge is rounded down on both computers.
 - There is no ready 3.0.0 to download. The link in the README leads to 1.0.0 in the original repository.
 - Nothing builds the code automatically. The owner was not convinced by GitHub Actions, so ask before adding it.

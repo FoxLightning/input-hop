@@ -31,10 +31,17 @@ inline int32_t EdgeRatio(const Desktop& desktop, ScreenPoint p, Side side)
     return static_cast<int32_t>(std::clamp<long long>(static_cast<long long>(pos) * EdgeScale / size, 0, EdgeScale));
 }
 
-// A point slightly inside the edge, so that a shaking hand does not throw the cursor right back.
-inline ScreenPoint EdgePoint(const Desktop& desktop, Side side, int32_t ratio)
+// The nearest point that is on a monitor and slightly inside its edges, so that a shaking hand does not throw the cursor right
+// back.
+inline ScreenPoint InsideMonitor(const Desktop& desktop, ScreenPoint p)
 {
     constexpr int32_t Inset = 4;
+    const ScreenRect m = desktop.MonitorRect(p);
+    return ClampTo(p, {m.left + Inset, m.top + Inset, m.right - Inset, m.bottom - Inset});
+}
+
+inline ScreenPoint EdgePoint(const Desktop& desktop, Side side, int32_t ratio)
+{
     const ScreenRect v = desktop.VirtualScreen();
     const long long r = std::clamp<int32_t>(ratio, 0, EdgeScale);
     ScreenPoint p{v.left + static_cast<int32_t>(r * (v.right - v.left - 1) / EdgeScale),
@@ -43,9 +50,7 @@ inline ScreenPoint EdgePoint(const Desktop& desktop, Side side, int32_t ratio)
     if (side == Side::Left) p.x = v.left;
     if (side == Side::Top) p.y = v.top;
     if (side == Side::Bottom) p.y = v.bottom - 1;
-
-    const ScreenRect m = desktop.MonitorRect(p);
-    return ClampTo(p, {m.left + Inset, m.top + Inset, m.right - Inset, m.bottom - Inset});
+    return InsideMonitor(desktop, p);
 }
 
 // The cursor at from tries to reach to: does it hit the given side, with no other monitor behind it?

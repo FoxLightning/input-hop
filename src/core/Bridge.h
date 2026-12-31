@@ -45,6 +45,7 @@ private:
     void HostLoop();
     void GuestLoop();
     void Pause(int ms) const;
+    void PlaceClient();
 
     Desktop& m_desktop;
     Capture& m_capture;
@@ -57,6 +58,8 @@ private:
     std::atomic<bool> m_swapCtrlAndWin{false};
     Key256 m_master{};
     Link m_link;
+    HostInput m_input{m_desktop, m_capture};
+    uint32_t m_connection = 0; // The number of the last one, for m_input.
     std::atomic<bool> m_stop{false};
     std::thread m_thread;
 };

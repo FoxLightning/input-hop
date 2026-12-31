@@ -151,6 +151,7 @@ class CapturedInputTest : public testing::Test
 protected:
     CapturedInputTest()
     {
+        host.Add(1, Side::Right, [this](const Msg& msg) { posted.push_back(msg); });
         EXPECT_TRUE(input.Connect(eis.Connect()));
         Run();
         eis_device_start_emulating(eis.mouse, 1);
@@ -168,7 +169,7 @@ protected:
     void Enter()
     {
         Run();
-        host.Enter(0);
+        host.Enter(Side::Right, 0);
         posted.clear();
     }
     void Mouse(void (*send)(eis_device*))
@@ -185,9 +186,8 @@ protected:
     FakeEis eis;
     FakeDesktop desktop;
     FakeCapture capture;
-    std::atomic<Side> side{Side::Right};
     std::vector<Msg> posted;
-    HostInput host{desktop, capture, [this](const Msg& msg) { posted.push_back(msg); }, side};
+    HostInput host{desktop, capture};
     CapturedInput input;
 };
 

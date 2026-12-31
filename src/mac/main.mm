@@ -19,7 +19,8 @@ class NoCapture final : public Capture
 public:
     bool Start(HostInput& /*host*/) override { return false; }
     void Stop() override {}
-    void GuestLeft(int32_t /*ratio*/) override {}
+    void Run(std::function<void()> /*task*/) override {}
+    void SetSides(const std::vector<Side>& /*sides*/) override {}
     [[nodiscard]] bool AnyButtonDown() const override { return false; }
     [[nodiscard]] bool CursorIsCaptured() const override { return false; }
     void Hold() override {}

@@ -20,6 +20,7 @@ namespace
 {
 using namespace std::chrono_literals;
 using testing::ElementsAre;
+using testing::IsEmpty;
 
 bool WaitFor(const std::function<bool()>& ready)
 {
@@ -88,8 +89,12 @@ TEST_F(BridgeTest, TheCursorGoesThereAndBack)
     input.Button(0, true);
     input.Button(0, false);
     input.Move(-500, 0);
-    ASSERT_TRUE(WaitFor([&] { return hostCapture.guestLeft >= 0; }));
-    input.Leave(hostCapture.guestLeft);
+    EXPECT_TRUE(WaitFor(
+        [&]
+        {
+            hostCapture.RunTasks();
+            return !input.Remote();
+        }));
 
     guest.Stop();
     host.Stop();
@@ -106,8 +111,8 @@ TEST_F(BridgeTest, ReleasesHeldKeysWhenTheHostStops)
     StartGuest(master);
     ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected) && guestStatus.Has(Status::Connected); }));
     HostInput& input = *hostCapture.host;
-    input.Enter(0);
-    EXPECT_FALSE(input.Key(UsageA, true));
+    input.Enter(Side::Right, 0);
+    EXPECT_EQ(input.Key(UsageA, true), Shortcut::None);
     std::this_thread::sleep_for(200ms);
     host.Stop();
     guest.Stop();
@@ -119,22 +124,64 @@ TEST_F(BridgeTest, TakesOverNewSettingsWhileConnected)
     StartHost();
     StartGuest(master);
     ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected) && guestStatus.Has(Status::Connected); }));
+    hostCapture.RunTasks();
+    EXPECT_THAT(hostCapture.sides, ElementsAre(Side::Right));
     Settings changed;
     changed.speedPercent = 200;
     changed.swapCtrlAndWin = true;
     guest.Update(changed);
     changed.side = Side::Left;
     host.Update(changed);
+    hostCapture.RunTasks();
+    EXPECT_THAT(hostCapture.sides, ElementsAre(Side::Left));
 
     HostInput& input = *hostCapture.host;
     ASSERT_TRUE(input.TryEnter({9, 0}, {0, 399}));
     input.Move(-100, 0);
-    EXPECT_FALSE(input.Key(UsageLeftCtrl, true));
-    EXPECT_FALSE(input.Key(UsageLeftCtrl, false));
+    EXPECT_EQ(input.Key(UsageLeftCtrl, true), Shortcut::None);
+    EXPECT_EQ(input.Key(UsageLeftCtrl, false), Shortcut::None);
     std::this_thread::sleep_for(200ms);
     host.Stop();
     guest.Stop();
     EXPECT_THAT(guestDesktop.Take(), ElementsAre("move 995,398", "move 795,398", "key 700E3 down", "key 700E3 up"));
+}
+
+TEST_F(BridgeTest, TakesOverASideThatChangesDuringTheStart)
+{
+    hostCapture.beforeStart = [this]
+    {
+        Settings changed;
+        changed.side = Side::Top;
+        host.Update(changed);
+    };
+    StartHost();
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Connected); }));
+    hostCapture.RunTasks();
+    EXPECT_THAT(hostCapture.sides, ElementsAre(Side::Top));
+    host.Stop();
+}
+
+TEST_F(BridgeTest, TheNextConnectionStartsAtTheNewSide)
+{
+    StartHost();
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return hostCapture.host != nullptr; }));
+    HostInput& input = *hostCapture.host;
+    input.Enter(Side::Right, 0);
+    guest.Stop();
+    ASSERT_TRUE(WaitFor([&] { return hostCapture.host == nullptr; }));
+    EXPECT_FALSE(input.Remote()) << "the cursor comes back when the client is gone";
+
+    Settings changed;
+    changed.side = Side::Top;
+    host.Update(changed);
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return hostCapture.host != nullptr; }));
+    EXPECT_FALSE(input.TryEnter({990, 399}, {999, 399}));
+    EXPECT_TRUE(input.TryEnter({500, 9}, {500, 0}));
+    host.Stop();
+    EXPECT_THAT(hostCapture.sides, IsEmpty()) << "nobody is there any more";
 }
 
 TEST_F(BridgeTest, StopsAtOnceWhileLookingForAName)

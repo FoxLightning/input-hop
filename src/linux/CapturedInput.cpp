@@ -82,7 +82,7 @@ void CapturedInput::Pass(ei_event* event, HostInput& host)
     case EI_EVENT_KEYBOARD_KEY:
     {
         const KeyUsage key = UsageFromLinux(ei_event_keyboard_get_key(event));
-        if (host.Key(key, ei_event_keyboard_get_key_is_press(event))) host.Toggle();
+        host.Do(host.Key(key, ei_event_keyboard_get_key_is_press(event)));
         break;
     }
     default: break;
