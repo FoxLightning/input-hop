@@ -14,7 +14,7 @@ For two Windows PCs. Is the second one a Mac? See [MacBook as the second compute
 2. PC with the mouse: press **Start**.
 3. Second PC: choose **This is the second computer**, type the code and address from the first PC, press **Start**.
 
-Now move the cursor past the edge.
+Now move the cursor past the right edge. Is the second PC on another side? Choose the side in **Settings** on the PC with the mouse.
 
 ![InputHop windows: first PC on the left, second PC on the right](docs/window.png)
 

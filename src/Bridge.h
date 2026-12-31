@@ -38,6 +38,8 @@ public:
 
     void Start(const Settings& settings, const Key256& master);
     void Stop();
+    // Works at any moment, also while connected.
+    void Update(Side side, int speedPercent);
     bool Running() const { return m_thread.joinable(); }
     PingStats TakePing() { return m_link.TakePing(); }
 
@@ -48,6 +50,8 @@ private:
 
     std::function<void(Status)> m_onStatus;
     Settings m_settings;
+    std::atomic<Side> m_side{Side::Right};
+    std::atomic<int> m_speedPercent{100};
     Key256 m_master{};
     Link m_link;
     std::atomic<bool> m_stop{false};

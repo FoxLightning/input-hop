@@ -19,7 +19,7 @@ constexpr ULONGLONG StaleEventMs = 50;
 
 const WindowsDesktop g_desktop;
 Link* g_link = nullptr;
-Side g_side = Side::Right;
+const std::atomic<Side>* g_side = nullptr;
 std::thread g_thread;
 DWORD g_threadId = 0;
 
@@ -75,7 +75,7 @@ void EnterRemote(int32_t ratio)
 
     Msg msg;
     msg.type = MsgType::Enter;
-    msg.a = static_cast<uint8_t>(g_side);
+    msg.a = static_cast<uint8_t>(g_side->load());
     msg.x = ratio;
     g_link->Post(msg);
     PostThreadMessageW(g_threadId, MsgEnter, 0, 0);
@@ -86,7 +86,7 @@ void LeaveRemote(int32_t ratio)
     if (!g_remote) return;
     g_remote = false;
     ShowWindow(g_cover, SW_HIDE);
-    g_edge = EdgePoint(g_desktop, g_side, ratio);
+    g_edge = EdgePoint(g_desktop, *g_side, ratio);
     g_leftAt = GetTickCount64();
     SetCursorPos(g_edge.x, g_edge.y);
 }
@@ -117,10 +117,10 @@ LRESULT CALLBACK MouseHook(int code, WPARAM wParam, LPARAM lParam)
         if (wParam == WM_MOUSEMOVE && GetTickCount64() - g_leftAt < StaleEventMs && IsNearer(e.pt, g_park, g_edge)) return 1;
 
         POINT cur;
-        if (wParam == WM_MOUSEMOVE && GetCursorPos(&cur) && CrossesEdge(g_desktop, cur, e.pt, g_side, CornerGuard)
+        if (wParam == WM_MOUSEMOVE && GetCursorPos(&cur) && CrossesEdge(g_desktop, cur, e.pt, *g_side, CornerGuard)
             && !AnyButtonDown() && !CursorIsCaptured())
         {
-            EnterRemote(EdgeRatio(g_desktop, e.pt, g_side));
+            EnterRemote(EdgeRatio(g_desktop, e.pt, *g_side));
             return 1;
         }
         return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -281,10 +281,10 @@ void ThreadMain(std::promise<bool> ready)
 }
 }
 
-bool HostInput::Start(Link& link, Side side)
+bool HostInput::Start(Link& link, const std::atomic<Side>& side)
 {
     g_link = &link;
-    g_side = side;
+    g_side = &side;
     std::promise<bool> ready;
     auto result = ready.get_future();
     g_thread = std::thread(ThreadMain, std::move(ready));

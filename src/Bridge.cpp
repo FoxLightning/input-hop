@@ -12,6 +12,7 @@ void Bridge::Start(const Settings& settings, const Key256& master)
 {
     Stop();
     m_settings = settings;
+    Update(settings.side, settings.speedPercent);
     m_master = master;
     m_stop = false;
     m_thread = std::thread([this] { m_settings.isHost ? HostLoop() : GuestLoop(); });
@@ -24,6 +25,12 @@ void Bridge::Stop()
     m_link.Interrupt();
     m_thread.join();
     m_onStatus(Status::Stopped);
+}
+
+void Bridge::Update(Side side, int speedPercent)
+{
+    m_side = side;
+    m_speedPercent = speedPercent;
 }
 
 void Bridge::Pause(DWORD ms) const
@@ -66,7 +73,7 @@ void Bridge::HostLoop()
             s, m_master, true,
             [&]
             {
-                hookOk = HostInput::Start(m_link, m_settings.side);
+                hookOk = HostInput::Start(m_link, m_side);
                 m_onStatus(hookOk ? Status::Connected : Status::HookFailed);
                 if (!hookOk || m_stop) m_link.Interrupt();
             },
@@ -109,7 +116,7 @@ void Bridge::GuestLoop()
         }
 
         WindowsDesktop desktop;
-        GuestInput input(desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_settings.speedPercent);
+        GuestInput input(desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent);
         const LinkResult result = m_link.Run(
             s, m_master, false,
             [&]
