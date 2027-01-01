@@ -30,7 +30,9 @@ Connect each one the same way, with the same code. The PC with the mouse shows t
 - **Pause** keeps the cursor away from a computer without disconnecting it.
 - **Settings** is where you choose its side: right, left, above, below or **Manual**. If the side is taken, the two computers swap. **Forget** removes a computer that is not connected.
 
-No edge leads to a **Manual** computer, and none leads back. `Ctrl+Alt+Page Down` and `Ctrl+Alt+Page Up` go from one to the next, `Ctrl+Alt+Home` brings the cursor back. This is good for games, and for more than four computers.
+`Ctrl+Alt+Page Down` and `Ctrl+Alt+Page Up` go round all computers: the PC with the mouse, then the others in the order of the list. `Ctrl+Alt+Home` brings the cursor back, and then to the last one again. After these keys the cursor is in the middle of the main screen.
+
+No edge leads to a **Manual** computer, and none leads back, only these keys. This is good for games, and for more than four computers.
 
 ## MacBook as the second computer
 

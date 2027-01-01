@@ -15,6 +15,14 @@ TEST(Screen, OppositeSides)
     for (const Side side : AllSides) EXPECT_EQ(Opposite(Opposite(side)), side);
 }
 
+TEST(Screen, TheMiddleIsOnTheMainMonitor)
+{
+    FakeDesktop desktop;
+    EXPECT_EQ(MiddleOfScreen(desktop), (ScreenPoint{500, 400}));
+    desktop.monitors = {{-800, 100, 0, 700}, {0, 0, 1000, 800}, {1000, 0, 3000, 1000}};
+    EXPECT_EQ(MiddleOfScreen(desktop), (ScreenPoint{500, 400})) << "not between two monitors";
+}
+
 TEST(Screen, EdgeRatioRunsFromZeroToScale)
 {
     const FakeDesktop desktop;

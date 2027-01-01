@@ -27,7 +27,6 @@ private:
     void Move(int32_t dx, int32_t dy);
     void Button(uint8_t index, bool down);
     void Key(KeyUsage key, bool down);
-    void EnterWithoutEdge();
     void PlaceCursor(ScreenPoint p, int32_t dx, int32_t dy);
 
     Desktop& m_desktop;
@@ -39,7 +38,6 @@ private:
     bool m_inside = false;
     std::optional<Side> m_returnSide; // None: no edge returns the cursor.
     ScreenPoint m_pos{};
-    bool m_placed = false; // m_pos is known.
     uint64_t m_lastMove = 0;
     unsigned m_held = 0;
     std::vector<KeyUsage> m_heldKeys;

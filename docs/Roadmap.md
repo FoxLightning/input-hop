@@ -120,7 +120,7 @@ Steps 2 and 3 were built and tested on Linux, with invented mice, and on Windows
 Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. Since 2027-01-01 it is also built on a Mac, and the tests pass there. The Mac app, built from `0a8eff2`, works as a client of a host with protocol 4. To be done by hand:
 
 1. On Windows look at the dialog of a client and at another screen scale.
-2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
+2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, `Ctrl+Alt+Page Up` and `Page Down` round all computers while Ctrl and Alt stay held, another side while connected, disconnect while the cursor is on the client.
 3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Pause**, a swap of the sides, Manual, and the sides stay after a restart.
 4. Give Linux and the Mac the rows that the window on Windows has, see [ADR 005](ADR/005_SeveralClients.md). The texts are in `src/core/Texts`.
 
@@ -153,7 +153,6 @@ From the earlier plan. The part about the certificate was tried, the rest comes 
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
 - Two Windows computers have not been tried with protocol 3.
 - On a Windows host, `Ctrl+Alt+Home` with the keypad (Num Lock off) goes to the client but does not come back.
-- On a Windows host, if `Ctrl+Alt` were pressed on the client and stay pressed after `Ctrl+Alt+Home`, the next Home goes to the host as a plain key. Release them first.
 - On Linux, if the screens change in the same moment as a client connects, KDE refuses the barriers and ends the session. Press **Start** again.
 - The cursor comes back up to two pixels higher or further left after a round trip: the place along the edge is rounded down on both computers.
 - The links in the README work after the first `./build.sh promote`.

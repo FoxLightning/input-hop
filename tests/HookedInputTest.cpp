@@ -42,7 +42,7 @@ struct HookedKey
 {
     DWORD virtualCode, scan, flags = 0;
 };
-constexpr HookedKey A{'A', 0x1E}, Home{VK_HOME, 0x47, LLKHF_EXTENDED};
+constexpr HookedKey A{'A', 0x1E}, Home{VK_HOME, 0x47, LLKHF_EXTENDED}, PageDown{VK_NEXT, 0x51, LLKHF_EXTENDED};
 constexpr HookedKey LeftCtrl{VK_LCONTROL, 0x1D}, RightCtrl{VK_RCONTROL, 0x1D, LLKHF_EXTENDED};
 constexpr HookedKey LeftAlt{VK_LMENU, 0x38}, RightAlt{VK_RMENU, 0x38, LLKHF_EXTENDED};
 
@@ -326,6 +326,62 @@ TEST_F(HookedInputTest, TheShortcutLeadsThereAndBack)
         EXPECT_FALSE(Release(ctrl));
         EXPECT_FALSE(Release(alt));
     }
+}
+
+// Ctrl and Alt were pressed on the client, so Windows does not know that they are held, and RegisterHotKey does not work.
+TEST_F(HookedInputTest, TheRingGoesOnHereWhileCtrlAndAltStayHeld)
+{
+    Leave();
+    EXPECT_TRUE(Press(LeftCtrl));
+    EXPECT_TRUE(Press(RightAlt));
+    for (int round = 1; round <= 3; ++round)
+    {
+        EXPECT_TRUE(Press(PageDown));
+        ASSERT_EQ(shortcut, Shortcut::Next) << round;
+        input.Do(shortcut);
+        EXPECT_FALSE(host.Remote());
+        EXPECT_TRUE(Press(PageDown)) << "the auto-repeat";
+        EXPECT_EQ(shortcut, Shortcut::None);
+        EXPECT_FALSE(Release(PageDown));
+        TakeSent();
+
+        EXPECT_TRUE(Press(PageDown));
+        ASSERT_EQ(shortcut, Shortcut::Next) << round;
+        input.Do(shortcut);
+        EXPECT_TRUE(host.Remote());
+        EXPECT_THAT(TakeSent(), ElementsAre("Enter b1 x32767")) << "the client does not get Ctrl and Alt";
+        EXPECT_TRUE(Release(PageDown));
+    }
+}
+
+TEST_F(HookedInputTest, CtrlAndAltThatAreReleasedHereDoNotCount)
+{
+    for (const HookedKey& released : {LeftCtrl, LeftAlt})
+    {
+        Leave();
+        for (const HookedKey& key : {LeftCtrl, LeftAlt, PageDown}) Press(key);
+        input.Do(shortcut);
+        ASSERT_FALSE(host.Remote());
+        EXPECT_FALSE(Release(PageDown));
+        EXPECT_FALSE(Release(released));
+        EXPECT_FALSE(Press(PageDown));
+        EXPECT_EQ(shortcut, Shortcut::None);
+        for (const HookedKey& key : {LeftCtrl, LeftAlt, PageDown}) EXPECT_FALSE(Release(key));
+        TakeSent();
+    }
+}
+
+// The lock screen does not tell the hook about a release.
+TEST_F(HookedInputTest, TypingHereEndsAShortcutWhoseReleaseWasMissed)
+{
+    Leave();
+    for (const HookedKey& key : {LeftCtrl, LeftAlt, Home}) Press(key);
+    input.Do(shortcut);
+    EXPECT_FALSE(Release(Home));
+    EXPECT_FALSE(Press(A));
+    EXPECT_FALSE(Release(A));
+    EXPECT_FALSE(Press(PageDown));
+    EXPECT_EQ(shortcut, Shortcut::None);
 }
 
 TEST_F(HookedInputTest, TheClientGetsCtrlAndAltThatWerePressedThere)

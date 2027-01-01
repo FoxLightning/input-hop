@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -53,5 +54,6 @@ private:
     bool m_parkSettled = false; // The first event calculated from the parking point has arrived.
     DWORD m_shortcutKey = 0;    // The key of the last shortcut that the hook has swallowed, while it is held.
     std::vector<std::pair<int, KeyUsage>> m_heldBefore; // Ctrl and Alt that were pressed before the cursor left.
+    std::set<KeyUsage> m_unseen; // Ctrl and Alt that are held, but were pressed on a client: Windows does not know it.
     ULONGLONG m_leftAt = 0;
 };

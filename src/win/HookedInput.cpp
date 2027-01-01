@@ -21,6 +21,7 @@ void HookedInput::Start(HostInput& host)
 {
     m_host = &host;
     m_shortcutKey = 0;
+    m_unseen.clear();
 }
 
 void HookedInput::Hold(POINT park)
@@ -109,23 +110,29 @@ bool HookedInput::Key(const KBDLLHOOKSTRUCT& e, Shortcut& shortcut)
         // Windows has not seen the first press, so it would take the auto-repeat for a new shortcut and leave again.
         else if (!m_host->Remote()) return true;
     }
-    if (!m_host->Remote()) return false;
+    const bool here = !m_host->Remote();
+    // Here Windows notices the shortcuts: RegisterHotKey. But not with Ctrl and Alt that it has not seen.
+    if (here && m_unseen.empty()) return false;
 
     // Windows does not count swallowed presses. So if it sees the key as held, the key was pressed before the cursor left:
     // this computer needs the release, and nobody needs the auto-repeat.
-    if (m_windows.IsHeld(static_cast<int>(e.vkCode))) return down;
+    if (!here && m_windows.IsHeld(static_cast<int>(e.vkCode))) return down;
 
     // Fake Ctrl and Shift that Windows adds to AltGr and the numeric keypad. The second computer will add its own.
-    if (e.scanCode > 0xFF) return true;
+    if (e.scanCode > 0xFF) return !here;
 
     // The hook marks right Shift as extended, although no such scan code exists.
     const bool extended = (e.flags & LLKHF_EXTENDED) && e.vkCode != VK_RSHIFT;
     const KeyUsage key = UsageFromWindows(e.scanCode, extended, e.vkCode);
+    const bool modifier = key == KeyLeftCtrl || key == KeyRightCtrl || key == KeyLeftAlt || key == KeyRightAlt;
+    if (!down) m_unseen.erase(key);
+    else if (modifier && !here) m_unseen.insert(key);
     ForgetReleasedKeys();
-    // RegisterHotKey would not work here: Ctrl and Alt are swallowed.
     shortcut = m_host->Key(key, down);
     if (shortcut != Shortcut::None) m_shortcutKey = e.vkCode;
-    return true;
+    // Somebody is typing here. If a release was missed, for example on the lock screen, this ends it.
+    else if (here && down && !modifier) m_unseen.clear();
+    return !here || shortcut != Shortcut::None;
 }
 
 void HookedInput::Do(Shortcut shortcut)
@@ -133,6 +140,7 @@ void HookedInput::Do(Shortcut shortcut)
     const bool wasHere = !m_host->Remote();
     m_host->Do(shortcut);
     if (!wasHere || !m_host->Remote()) return;
+    for (const KeyUsage key : m_unseen) m_host->HeldBefore(key, true);
     // Ctrl and Alt are still held, and the hook does not pass them on: this computer has got them already.
     constexpr std::pair<int, KeyUsage> Modifiers[] = {
         {VK_LCONTROL, KeyLeftCtrl}, {VK_RCONTROL, KeyRightCtrl}, {VK_LMENU, KeyLeftAlt}, {VK_RMENU, KeyRightAlt}};

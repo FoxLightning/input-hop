@@ -240,8 +240,7 @@ TEST_F(HostServerTest, OnlyAShortcutLeadsToAManualClient)
     Server().Place(Id(2), {});
     Expect("1 right connected", "2 manual connected");
     ExpectSides({Side::Right});
-    second.desktop.cursor = {500, 300};
-    Input().Do(Shortcut::Next);
+    Input().Do(Shortcut::Previous);
     EXPECT_THAT(Clients(), ElementsAre("1 right connected", "2 manual connected active"));
     for (const int32_t step : {5000, -5000}) Input().Move(step, step);
     std::this_thread::sleep_for(200ms);
@@ -253,7 +252,7 @@ TEST_F(HostServerTest, OnlyAShortcutLeadsToAManualClient)
     second.bridge.Stop();
     const std::vector<std::string> moves = second.desktop.Take();
     ASSERT_FALSE(moves.empty());
-    EXPECT_EQ(moves.front(), "move 500,300");
+    EXPECT_EQ(moves.front(), "move 500,400");
 }
 
 TEST_F(HostServerTest, KnowsAClientAgain)

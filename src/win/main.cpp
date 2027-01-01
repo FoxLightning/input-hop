@@ -303,11 +303,9 @@ void ShowHost(const std::vector<ClientState>& clients)
     SetText(IdStatus, g_isHost ? HostText(g_status, !away) : ConnectionText(g_status, g_ping));
     SetText(IdProblem, IsProblem(g_status) ? StatusText(g_status) : L"");
 
-    std::wstring hint =
-        g_isHost ? L"Ctrl+Alt+Home: to the last client and back" : L"Ctrl+Alt+Home on the host brings the cursor back.";
-    if (g_isHost && std::ranges::any_of(clients, [](const ClientState& c) { return !c.client.side; }))
-        hint += L"\r\nCtrl+Alt+Page Up, Ctrl+Alt+Page Down: between the Manual clients";
-    SetText(IdHint, hint);
+    SetText(IdHint, g_isHost ? L"Ctrl+Alt+Home: to the last client and back\r\n"
+                               L"Ctrl+Alt+Page Up, Ctrl+Alt+Page Down: round this computer and all clients"
+                             : L"Ctrl+Alt+Home on the host brings the cursor back.");
 }
 
 void ShowClients()

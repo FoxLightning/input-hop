@@ -373,8 +373,10 @@ void Window::UpdateControls()
     m_clients->setVisible(host);
     // Wayland does not let a program take the mouse by itself, so here the keys work only in one direction.
     m_hint->setText(
-        (host ? QStringLiteral("Ctrl+Alt+Home brings the cursor back from the client.")
-              : QStringLiteral("Ctrl+Alt+Home on the host switches between the computers."))
+        (host
+             ? QStringLiteral("Ctrl+Alt+Home brings the cursor back from a client. From there, Ctrl+Alt+Page Up and Page Down go "
+                              "round all computers.")
+             : QStringLiteral("Ctrl+Alt+Home on the host switches between the computers."))
         + QStringLiteral("\nClosing the window leaves the program running in the tray. To exit, right-click its icon."));
     m_startButton->setText(QString::fromWCharArray(StartText(host, m_running)));
     m_menuStart->setText(m_startButton->text());

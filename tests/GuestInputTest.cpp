@@ -76,12 +76,25 @@ TEST_F(GuestInputTest, IgnoresEnterFromUnknownSide)
     EXPECT_THAT(desktop.Take(), IsEmpty());
 }
 
-TEST_F(GuestInputTest, WithoutASideTheCursorStaysWhereItIs)
+TEST_F(GuestInputTest, AShortcutPutsTheCursorInTheMiddle)
 {
-    desktop.cursor = {300, 200};
-    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
-    Move(10);
-    EXPECT_THAT(desktop.Take(), ElementsAre("move 300,200", "move 310,200"));
+    for (const uint8_t side : {static_cast<uint8_t>(Side::Right), static_cast<uint8_t>(Side::Top), NoSide})
+    {
+        desktop.cursor = {300, 200};
+        input.Handle(Message(MsgType::Enter, side, 1, Middle));
+        Move(10);
+        EXPECT_THAT(desktop.Take(), ElementsAre("move 500,400", "move 510,400"));
+    }
+}
+
+TEST_F(GuestInputTest, TheEdgeReturnsTheCursorAlsoAfterAShortcut)
+{
+    input.Handle(Message(MsgType::Enter, static_cast<uint8_t>(Side::Right), 1, Middle));
+    Move(600);
+    EXPECT_THAT(sent, IsEmpty()) << "the host is on the other side";
+    Move(-1100);
+    ASSERT_EQ(sent.size(), 1U);
+    EXPECT_EQ(sent[0].type, MsgType::Leave);
 }
 
 TEST_F(GuestInputTest, WithoutASideNoEdgeReturnsTheCursor)
@@ -100,22 +113,11 @@ TEST_F(GuestInputTest, WithoutASideNoEdgeReturnsTheCursor)
     EXPECT_EQ(sent.size(), 1U);
 }
 
-// Wayland does not tell where the cursor is.
-TEST_F(GuestInputTest, WithoutASideAndWithoutThePlaceOfTheCursor)
+// Only a shortcut leads to a client without a side, and a host with 4.1.1 or older does not say so.
+TEST_F(GuestInputTest, WithoutASideTheCursorAlwaysComesToTheMiddle)
 {
-    desktop.tellsCursor = false;
     input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
-    EXPECT_THAT(desktop.Take(), ElementsAre("move 500,400")) << "in the middle";
-    Move(100, 50);
-    input.Handle(Message(MsgType::Leave));
-    desktop.Take();
-    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
-    EXPECT_THAT(desktop.Take(), ElementsAre("move 600,450")) << "where it was";
-
-    input.Handle(Message(MsgType::Leave));
-    desktop.monitors = {{0, 0, 400, 300}};
-    input.Handle(Message(MsgType::Enter, NoSide, 0, Middle));
-    EXPECT_THAT(desktop.Take(), ElementsAre("move 399,299")) << "the screen has become smaller";
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 500,400"));
 }
 
 TEST_F(GuestInputTest, MovesAndStopsAtTheScreenEdge)
