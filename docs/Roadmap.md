@@ -19,6 +19,7 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
 | 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Built for all three systems, and works on a Mac as a client. On Windows the new window was only tried with invented clients. **Next: try it with a real mouse, see below** |
 | 8. Installers and updates | written for 4.1.0, see [ADR 007](ADR/007_Updates.md). The branch `updates` shows which version each channel has. **Next: try it on a real Windows and a real Mac** |
+| 9. Shared clipboard | decided, nothing is written yet, see [ADR 008](ADR/008_Clipboard.md). It needs protocol 5, so the version will be 5.0.0. **Next: plain text, with the new column and the direct connection** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
