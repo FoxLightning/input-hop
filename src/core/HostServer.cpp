@@ -12,6 +12,16 @@ constexpr long LookEveryMs = 50;
 // Whoever does not know the code cannot open more threads than this.
 constexpr size_t MaxGreetings = 8;
 constexpr std::chrono::seconds CaptureRetry{2};
+
+// install: what the client has to install now, or 0.
+Msg ChannelMsg(bool test, Version install)
+{
+    Msg msg;
+    msg.type = MsgType::Channel;
+    msg.a = test;
+    msg.x = static_cast<int32_t>(install);
+    return msg;
+}
 }
 
 struct HostServer::Connection
@@ -26,6 +36,10 @@ struct HostServer::Connection
     ClientInfo client;                       // Does not change since Ready.
     LinkResult result = LinkResult::HandshakeFailed; // Since Ended.
     std::atomic<State> state{State::Greeting};
+    // Until the client tells them: 4.0.0 does not, and cannot update itself.
+    std::atomic<Version> version{0};
+    std::atomic<UpdateState> update{UpdateState::ByHand};
+    std::atomic<bool> news{false}; // These two are others now.
     bool met = false; // Only for the thread in Run.
     std::thread thread;
 };
@@ -44,11 +58,18 @@ HostServer::HostServer(Desktop& desktop, Capture& capture, std::function<void(St
 
 void HostServer::Run(const Key256& master, const std::atomic<bool>& stop)
 {
-    const Socket listener = Listen(m_port, m_listenOn);
-    if (listener == NoSocket) return m_onStatus(Status::PortBusy);
+    m_reported.reset();
+    Socket listener = Listen(m_port, m_listenOn);
+    while (listener == NoSocket && !stop)
+    {
+        // After an update the system may need a moment until the port is free again.
+        if (std::exchange(m_reported, Status::PortBusy) != Status::PortBusy) m_onStatus(Status::PortBusy);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        listener = Listen(m_port, m_listenOn);
+    }
+    if (listener == NoSocket) return;
 
     m_quiet = Status::Waiting;
-    m_reported.reset();
     m_nextTry = {};
     while (!stop)
     {
@@ -92,6 +113,12 @@ void HostServer::Accept(Socket socket, Ip4 address, const Key256& master)
                 {
                     if (msg.type == MsgType::Leave)
                         m_capture.Run([this, number = c->number, ratio = msg.x] { m_input.Leave(number, ratio); });
+                    if (msg.type == MsgType::Version && msg.a <= static_cast<uint8_t>(UpdateState::ByHand))
+                    {
+                        c->version = static_cast<Version>(msg.x);
+                        c->update = static_cast<UpdateState>(msg.a);
+                        c->news = true;
+                    }
                 });
             c->state = Connection::State::Ended;
         });
@@ -102,6 +129,7 @@ void HostServer::TakeNews()
     bool changed = false;
     for (const ConnectionPtr& connection : m_connections)
     {
+        changed |= connection->news.exchange(false);
         if (connection->met || connection->state != Connection::State::Ready) continue;
         Meet(connection);
         changed = true;
@@ -138,6 +166,7 @@ void HostServer::Meet(const ConnectionPtr& connection)
     }
     m_online.push_back(connection);
     m_list.Meet(connection->client, m_side);
+    connection->link.Post(ChannelMsg(m_testChannel, 0));
 }
 
 void HostServer::GiveClients()
@@ -227,8 +256,15 @@ std::vector<ClientState> HostServer::Clients() const
     for (const KnownClient& known : m_list.All())
     {
         const ConnectionPtr connection = FindOnline(known.id);
-        out.push_back(
-            {known, connection != nullptr, connection && connection->number == m_active, connection ? connection->address : 0});
+        ClientState state{.client = known, .connected = connection != nullptr};
+        if (connection)
+        {
+            state.active = connection->number == m_active;
+            state.address = connection->address;
+            state.version = connection->version;
+            if (m_wanted && state.version != m_wanted) state.update = connection->update;
+        }
+        out.push_back(std::move(state));
     }
     return out;
 }
@@ -267,4 +303,26 @@ PingStats HostServer::TakePing(const ClientId& id)
     const std::scoped_lock lock(m_mutex);
     const ConnectionPtr connection = FindOnline(id);
     return connection ? connection->link.TakePing() : PingStats{};
+}
+
+void HostServer::SetWanted(bool testChannel, Version version)
+{
+    const std::scoped_lock lock(m_mutex);
+    m_wanted = version;
+    if (std::exchange(m_testChannel, testChannel) == testChannel) return;
+    for (const ConnectionPtr& connection : m_online) connection->link.Post(ChannelMsg(testChannel, 0));
+}
+
+void HostServer::UpdateClients()
+{
+    const std::scoped_lock lock(m_mutex);
+    for (const ConnectionPtr& connection : m_online)
+    {
+        const UpdateState state = connection->update;
+        if (!m_wanted || connection->version == m_wanted) continue;
+        if (state == UpdateState::ByHand || state == UpdateState::Working) continue;
+        // It will say so itself, but the button must not work twice until then.
+        connection->update = UpdateState::Working;
+        connection->link.Post(ChannelMsg(m_testChannel, m_wanted));
+    }
 }

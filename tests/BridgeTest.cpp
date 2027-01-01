@@ -245,12 +245,14 @@ TEST_F(BridgeTest, SaysThatTheMouseCannotBeCaptured)
     EXPECT_TRUE(WaitFor([&] { return hostStatus.Has(Status::HookFailed); }));
 }
 
-TEST_F(BridgeTest, SaysThatThePortIsBusy)
+// After an update the version before may still have it.
+TEST_F(BridgeTest, WaitsForABusyPort)
 {
     const Socket busy = Listen(port, ThisComputer);
     ASSERT_NE(busy, NoSocket);
     StartHost();
     EXPECT_TRUE(WaitFor([&] { return hostStatus.Has(Status::PortBusy); }));
     Close(busy);
+    EXPECT_TRUE(WaitFor([&] { return hostStatus.Last() == Status::Waiting; }));
 }
 }

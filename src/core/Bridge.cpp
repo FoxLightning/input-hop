@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <future>
+#include <utility>
 
 #include "GuestInput.h"
 #include "Net.h"
@@ -55,6 +56,22 @@ void Bridge::Update(const Settings& settings)
     m_swapCtrlAndWin = settings.swapCtrlAndWin;
 }
 
+void Bridge::TellHost(Version version, UpdateState state)
+{
+    const std::scoped_lock lock(m_newsMutex);
+    m_version.type = MsgType::Version;
+    m_version.a = static_cast<uint8_t>(state);
+    m_version.x = static_cast<int32_t>(version);
+    // While it is locked: the message after a connect must not come later than a newer one.
+    m_link.Post(m_version);
+}
+
+std::optional<Bridge::Order> Bridge::TakeOrder()
+{
+    const std::scoped_lock lock(m_newsMutex);
+    return std::exchange(m_order, std::nullopt);
+}
+
 void Bridge::Pause(int ms) const
 {
     constexpr int Step = 100;
@@ -91,9 +108,21 @@ void Bridge::GuestLoop()
             [&]
             {
                 m_onStatus(Status::Connected);
+                {
+                    const std::scoped_lock lock(m_newsMutex);
+                    if (m_version.type == MsgType::Version) m_link.Post(m_version);
+                }
                 if (m_stop) m_link.Interrupt();
             },
-            [&](const Msg& msg) { input.Handle(msg); });
+            [&](const Msg& msg)
+            {
+                if (msg.type != MsgType::Channel) return input.Handle(msg);
+                {
+                    const std::scoped_lock lock(m_newsMutex);
+                    m_order = {.test = msg.a == 1, .update = static_cast<Version>(msg.x)};
+                }
+                m_onNews();
+            });
         input.ReleaseAll();
         if (m_stop) break;
         m_onStatus(result == LinkResult::WrongVersion   ? Status::WrongVersion

@@ -6,7 +6,8 @@ InputHop sends everything you type to another computer, passwords included. This
 
 - Both computers know the same **pairing code**. The code itself is never sent.
 - Everything after the first greeting is **encrypted**, and any change to it is noticed.
-- There is no server and no account. The computers talk directly over your local network.
+- There is no account, and your input never goes through a server. The computers talk directly over your local network.
+- InputHop asks GitHub once an hour whether there is a [new version](#updates). You can turn this off.
 - Whoever knows the code can connect. **Treat it like a password.**
 
 ## Step by step
@@ -44,9 +45,20 @@ The code is in `src/core/Crypto.cpp` and `src/core/Link.cpp`. The algorithms com
 | Records traffic and guesses codes later | Has to try up to 2^70 codes, each with 64 MB of memory. |
 | Changes the traffic | Can break the connection. Cannot add a click or a key. |
 | Connects without the code | Is refused. Eight such attempts at the same time keep new computers out. Those that are connected already are not disturbed. |
-| Knows the code | Can pretend to be either computer: control the second one or receive your typing. Can also read traffic recorded earlier with the same code, and fill the list of known clients. A new code does not empty that list. |
+| Knows the code | Can pretend to be either computer: control the second one or receive your typing. Can also read traffic recorded earlier with the same code, and fill the list of known clients. A new code does not empty that list. Can make the second computer install the test or the released version, but nothing that the owner of InputHop has not signed. |
 
 The PC with the mouse also refuses connections from public internet addresses.
+
+## Updates
+
+InputHop reads a small file from GitHub over HTTPS at the start and every hour. It names a version and the hashes of its packages. GitHub sees your internet address, as with any page that you open there. InputHop sends nothing else about you.
+
+- **The file is signed** with a key that is not on GitHub. The app knows the public half and ignores every other file. So someone who takes over the GitHub account cannot give an installed InputHop another program.
+- **The package has to match the hash** in that file before it is opened.
+- **Every file has a number that only grows.** InputHop remembers the last one, so nobody can show it an old file again. A new installation does not know a number yet: until its first check an old signed file would be accepted.
+- **On a Mac the new app also needs the same certificate** as the one before. Otherwise it does not replace it.
+- **The first download is not protected by this.** Take it only from the project page.
+- **Whoever has the two keys** of the owner can put any program on every computer with InputHop, after a click on **Update** there or on the PC with the mouse. They are in the keychain of the owner's Mac.
 
 ## What is not protected
 
@@ -55,11 +67,11 @@ The PC with the mouse also refuses connections from public internet addresses.
 - **A locked host on Linux.** KDE lets the cursor cross from the lock screen, so whoever sits there can use the second computer. The host itself stays locked. Lock both.
 - **An infected computer.** If either computer has malware, InputHop does not help.
 - **The past, if the code leaks.** There is no forward secrecy: the code opens old recorded traffic too.
-- **The exe is not signed.** Download it only from the project page.
+- **The installers are not signed by a company that Windows or macOS knows.** Download them only from the project page.
 
 ## What to do
 
 - Press **Generate new code** if someone may have seen the code, then type it on the second computer.
 - Do not send the code by chat or email. Type it by hand.
 - Keep the network set to **Private** in Windows.
-- Install the same InputHop version on both computers.
+- Install the same InputHop version on all computers, and install updates.

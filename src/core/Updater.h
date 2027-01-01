@@ -1,0 +1,90 @@
+#pragma once
+#include <functional>
+#include <string>
+
+#include "Bridge.h"
+#include "Release.h"
+#include "Settings.h"
+
+// What the updates need from the system. Everything here is called on the thread of the window.
+class UpdateSystem
+{
+public:
+    UpdateSystem() = default;
+    virtual ~UpdateSystem() = default;
+    UpdateSystem(const UpdateSystem&) = delete;
+    UpdateSystem& operator=(const UpdateSystem&) = delete;
+
+    // The file in a release that replaces this app. Empty if this copy of the app cannot be replaced.
+    [[nodiscard]] virtual std::string Package() const = 0;
+    // Does not wait. Calls done later on the thread of the window, with nothing if it did not work.
+    virtual void Fetch(const std::string& url, std::function<void(std::string)> done) = 0;
+    // Installs the package and starts InputHop again. True: this program is about to end. False: it goes on as before.
+    virtual bool Install(const std::string& package) = 0;
+    virtual void OpenPage(const std::string& url) = 0;
+};
+
+// What the window shows about updates: a line of text, and below it the two buttons.
+struct UpdateView
+{
+    std::wstring text;   // Empty: nothing is shown.
+    std::wstring button; // Update or Download... Empty: it is hidden.
+    bool enabled = false;
+    bool clients = false; // The button Update clients is shown.
+    bool clientsEnabled = false;
+    bool newProtocol = false; // On a host the window has to ask before Press: see ProtocolText.
+};
+
+// Looks which version the channel has, and brings this computer and the clients of this host there. Only for the thread of the
+// window, so it needs no locks.
+class Updater
+{
+public:
+    // The version that is being installed, in the store. The next start finds it there: with another version it has not worked.
+    static constexpr const wchar_t* Updating = L"updating";
+
+    // onChange: View may be another one now.
+    Updater(Bridge& bridge, SettingsStore& store, UpdateSystem& system, std::function<void()> onChange,
+            Version own = OwnVersion(), const Key256& publicKey = PublicKey());
+
+    // At the start, every hour and after a change of the settings.
+    void Look();
+    // Only on the host: a client gets it from there.
+    void SetChannel(bool test);
+    // Something has come from the host or from a client. The same function of the window as for the clients calls it.
+    void TakeNews();
+    // This version does what it has to: the one before, if it still waits, can end.
+    void Works();
+
+    [[nodiscard]] UpdateView View() const;
+    // The button Update or Download...
+    void Press();
+    void UpdateClients();
+
+    [[nodiscard]] Version Offer() const { return m_release.version; }
+    static Version OwnVersion();
+
+private:
+    void Check();
+    void OrderClients();
+    void Order(Version version);
+    void Install();
+    void Fail();
+    void Changed();
+    [[nodiscard]] bool Offers() const { return m_release.version && m_release.version != m_own; }
+    [[nodiscard]] UpdateState State() const;
+
+    Bridge& m_bridge;
+    SettingsStore& m_store;
+    UpdateSystem& m_system;
+    std::function<void()> m_onChange;
+    const Version m_own;
+    const Key256 m_publicKey;
+    const std::string m_package;
+    bool m_test;
+    Release m_release;     // What the channel has. Without a version: not known.
+    bool m_busy = false;   // Something is being downloaded.
+    Version m_ordered = 0; // Somebody has pressed Update for this one.
+    Version m_orderedForClients = 0; // The same for Update clients.
+    Version m_failed = 0;  // The last one that did not work.
+};

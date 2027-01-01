@@ -12,6 +12,8 @@ struct Settings
     int speedPercent = 100;      // These two matter only on the second computer.
     bool swapCtrlAndWin = false; // Win is Command on a Mac.
     ClientId id{};               // Of this computer when it is a client.
+    bool checkUpdates = true;
+    bool testChannel = false; // On a client: what the host has said last.
 };
 
 // Keeps texts by their names. Every system has its own place for them.

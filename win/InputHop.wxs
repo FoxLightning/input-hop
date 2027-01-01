@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The installer for Windows, made by build.sh with wixl. It installs for the current user only, so Windows does not ask for an
+     administrator, and it replaces any other version, also a newer one: this is how the channels go back. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- UpgradeCode must never change: this is how the installer finds the InputHop that is already there. -->
+  <Product Id="*" Name="InputHop" Version="$(var.Version)" Language="1033" Manufacturer="InputHop"
+           UpgradeCode="2ED136F4-861F-4BB9-81E5-7045D4CD5AE4">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
+    <!-- Removes the old version inside the installation: if something fails, Windows puts it back. -->
+    <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize"/>
+    <Media Id="1" Cabinet="InputHop.cab" EmbedCab="yes"/>
+
+    <!-- Always copy the exe. Otherwise Windows keeps a file with a higher version, and going back would not work. -->
+    <Property Id="REINSTALLMODE" Value="amus"/>
+    <Property Id="ARPPRODUCTICON" Value="AppIcon"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/FoxLightning/input-hop"/>
+    <Icon Id="AppIcon" SourceFile="res/app.ico"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="InputHop">
+            <Component Id="App" Guid="CFD06D6A-AF29-4AA4-B6A8-0647BE77A26D" Win64="yes">
+              <File Id="Exe" Name="InputHop.exe" Source="$(var.Exe)"/>
+              <!-- In the folder of a user, Windows wants a value in the registry to recognize the component. -->
+              <RegistryValue Root="HKCU" Key="Software\InputHop" Name="installed" Type="integer" Value="1" KeyPath="yes"/>
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="InputHop" Target="[INSTALLDIR]InputHop.exe"
+                        Icon="AppIcon" WorkingDirectory="INSTALLDIR"/>
+              <RemoveFolder Id="RemoveInstallDir" On="uninstall"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Main" Level="1"><ComponentRef Id="App"/></Feature>
+
+    <!-- After a double click on the installer the app opens. An update runs without the full interface and starts the app
+         itself. -->
+    <CustomAction Id="OpenApp" FileKey="Exe" ExeCommand="--installed" Return="asyncNoWait"/>
+    <InstallExecuteSequence>
+      <Custom Action="OpenApp" After="InstallFinalize">NOT REMOVE AND UILevel = 5</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

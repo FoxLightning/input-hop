@@ -95,6 +95,35 @@ TEST(TextsTest, WritesAnAddress)
 {
     EXPECT_EQ(AddressText(ThisComputer), L"127.0.0.1");
     EXPECT_EQ(AddressText(0xC0A80003), L"192.168.0.3");
+    ClientState client{.client = {}, .connected = true, .address = 0xC0A80003, .version = 0x04010000};
+    EXPECT_EQ(AddressText(client), L"192.168.0.3, v4.1.0");
+    client.version = 0;
+    EXPECT_EQ(AddressText(client), L"192.168.0.3") << "4.0.0 does not tell it";
+    EXPECT_EQ(AddressText(ClientState{}), L"");
+}
+
+TEST(TextsTest, SaysWhatIsWithAnUpdate)
+{
+    constexpr Version Own = 0x04010000;
+    EXPECT_EQ(UpdateText(0x04020000, Own, UpdateState::Ready), L"Version 4.2.0 is available.");
+    EXPECT_EQ(UpdateText(0x04000900, Own, UpdateState::ByHand), L"Version 4.0.2304 is available. It is older than this one.");
+    EXPECT_EQ(UpdateText(0x04020000, Own, UpdateState::Failed), L"The update to 4.2.0 did not work.");
+    EXPECT_EQ(UpdateText(Own, Own, UpdateState::Ready), L"Some clients do not have version 4.1.0.");
+    EXPECT_NE(UpdateText(0x05000000, Own, UpdateState::Ready).find(L"first update the clients"), std::wstring::npos);
+
+    ClientState client;
+    client.client.side = Side::Right;
+    client.connected = true;
+    client.version = Own;
+    EXPECT_EQ(PlaceText(client), L"On the right, 4.1.0");
+    client.update = UpdateState::Ready;
+    EXPECT_EQ(ClientText(client, {}, true), L"Connected");
+    client.update = UpdateState::Working;
+    EXPECT_EQ(ClientText(client, {}, true), L"Updating...");
+    client.update = UpdateState::Failed;
+    EXPECT_EQ(ClientText(client, {}, true), L"Update failed");
+    client.update = UpdateState::ByHand;
+    EXPECT_EQ(ClientText(client, {}, true), L"Update by hand");
 }
 
 TEST(TextsTest, RoundsThePing)

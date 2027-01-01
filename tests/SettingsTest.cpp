@@ -62,9 +62,13 @@ TEST(SettingsTest, KeepsTheNames)
     s.swapCtrlAndWin = true;
     s.id = {0x0A, 0xB1};
     SaveSettings(store, s);
-    EXPECT_THAT(store.texts, ElementsAre(Pair(L"address", L"desk"), Pair(L"code", GoodCode), Pair(L"ctrlAsCommand", L"1"),
-                                         Pair(L"id", L"0ab10000000000000000000000000000"), Pair(L"role", L"guest"),
-                                         Pair(L"side", L"2"), Pair(L"speed", L"100")));
+    s.testChannel = true;
+    SaveSettings(store, s);
+    EXPECT_THAT(store.texts,
+                ElementsAre(Pair(L"address", L"desk"), Pair(L"channel", L"test"), Pair(L"code", GoodCode),
+                            Pair(L"ctrlAsCommand", L"1"), Pair(L"id", L"0ab10000000000000000000000000000"),
+                            Pair(L"role", L"guest"), Pair(L"side", L"2"), Pair(L"speed", L"100"),
+                            Pair(L"updates", L"1")));
 }
 
 TEST(SettingsTest, RepairsImpossibleValues)

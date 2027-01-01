@@ -8,7 +8,9 @@
 #include <shlobj.h>
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -18,6 +20,7 @@
 #include "Texts.h"
 #include "WindowsCapture.h"
 #include "WindowsDesktop.h"
+#include "WindowsUpdates.h"
 #include "resource.h"
 
 namespace
@@ -25,19 +28,21 @@ namespace
 constexpr UINT WM_APP_STATUS = WM_APP + 10;
 constexpr UINT WM_APP_TRAY = WM_APP + 11;
 constexpr UINT WM_APP_CLIENTS = WM_APP + 12;
+constexpr UINT WM_APP_TASK = WM_APP + 13;
 constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr DWORD WindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 constexpr int ClientWidth = 600, ClientHeight = 292; // Without the rows of the list.
-constexpr UINT_PTR PingTimer = 1;
+constexpr int UpdateHeight = 40; // More than without an update.
+constexpr UINT_PTR PingTimer = 1, UpdateTimer = 2;
 
 // clang-format off
 enum ControlId
 {
     IdTrayOpen = 113, IdTrayExit, // Another version may be running and gets IdTrayOpen: it must stay 113.
     IdRole = 200, IdRoleHint, IdSwitchRole, IdCodeLabel, IdCode, IdNewCode, IdHostLabel, IdAddress, IdStatus, IdStart,
-    IdProblem, IdName, IdIp, IdThisPc, IdSettings, IdListLabel, IdHint,
+    IdProblem, IdName, IdIp, IdThisPc, IdSettings, IdListLabel, IdHint, IdUpdateText, IdUpdate, IdUpdateClients,
     IdRows = 1000 // The parts of the first row, then those of the second one, and so on.
 };
 // clang-format on
@@ -82,6 +87,9 @@ const ControlDef Controls[] = {
 
     {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 212, 568, 18, 0},
     {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 568, 36, 0},
+    {IdUpdateText, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 568, 36, 0},
+    {IdUpdate, Anchor::BelowList, L"BUTTON", L"", WS_TABSTOP, 16, 56, 130, 28, 0},
+    {IdUpdateClients, Anchor::BelowList, L"BUTTON", UpdateClientsText, WS_TABSTOP, 154, 56, 130, 28, 0},
 };
 
 // A client in the list. Here id is the part, and y counts from the top of the row.
@@ -111,6 +119,7 @@ HFONT g_font, g_boldFont;
 NOTIFYICONDATAW g_tray{};
 UINT g_taskbarCreated;
 Bridge* g_bridge;
+Updater* g_updater;
 std::vector<Row> g_rows;
 bool g_isHost = true;
 Status g_status = Status::Stopped;
@@ -282,7 +291,7 @@ void Layout(UINT dpi)
     if (old) DeleteObject(old);
     if (oldBold) DeleteObject(oldBold);
 
-    RECT r{0, 0, px(ClientWidth), px(ClientHeight + listHeight)};
+    RECT r{0, 0, px(ClientWidth), px(ClientHeight + listHeight + (GetText(IdUpdateText).empty() ? 0 : UpdateHeight))};
     AdjustWindowRectExForDpi(&r, WindowStyle, FALSE, WS_EX_CONTROLPARENT, dpi);
     SetWindowPos(g_window, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -318,7 +327,7 @@ void ShowClients()
         const ClientState& c = clients[i];
         if (g_rows[i].id != c.client.id) g_rows[i] = {c.client.id, {}};
         SetText(RowId(i, RowName), NameOf(c.client));
-        SetText(RowId(i, RowIp), c.connected ? AddressText(c.address) : L"");
+        SetText(RowId(i, RowIp), AddressText(c));
         SetText(RowId(i, RowPosition), PositionText(c.client.side));
         SetText(RowId(i, RowStatus), ClientText(c, g_rows[i].ping, true));
         SetText(RowId(i, RowPause), PauseText(c.client.stopped));
@@ -342,6 +351,40 @@ void ShowStatus(Status s)
     g_tray.uFlags = NIF_TIP;
     lstrcpynW(g_tray.szTip, (std::wstring(AppName) + L": " + StatusText(s)).c_str(), ARRAYSIZE(g_tray.szTip));
     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
+}
+
+void ShowUpdate()
+{
+    // Also called while the updater is being made.
+    if (!g_updater) return;
+    const UpdateView view = g_updater->View();
+    const bool same = GetText(IdUpdateText).empty() == view.text.empty();
+    SetText(IdUpdateText, view.text);
+    SetText(IdUpdate, view.button);
+    EnableWindow(Ctl(IdUpdate), view.enabled);
+    EnableWindow(Ctl(IdUpdateClients), view.clientsEnabled);
+    // In the place of the hint: with many clients the window would not fit on the screen.
+    ShowWindow(Ctl(IdHint), view.text.empty() ? SW_SHOW : SW_HIDE);
+    ShowWindow(Ctl(IdUpdateText), view.text.empty() ? SW_HIDE : SW_SHOW);
+    ShowWindow(Ctl(IdUpdate), view.button.empty() ? SW_HIDE : SW_SHOW);
+    ShowWindow(Ctl(IdUpdateClients), view.clients ? SW_SHOW : SW_HIDE);
+    if (!same) Layout(GetDpiForWindow(g_window));
+}
+
+// On a host another protocol needs a question: whoever still has the old one cannot connect any more.
+void PressUpdate()
+{
+    const std::vector<ClientState> clients = g_bridge->Host().Clients();
+    if (g_isHost && !clients.empty() && g_updater->View().newProtocol)
+    {
+        std::wstring names;
+        for (const ClientState& c : clients)
+            if (c.update) names += L"\n" + NameOf(c.client);
+        if (!names.empty()) names = NotYetText + names;
+        const std::wstring text = ProtocolText(g_updater->Offer(), Updater::OwnVersion()) + names + UpdateAnywayText;
+        if (MessageBoxW(g_window, text.c_str(), AppName, MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) return;
+    }
+    g_updater->Press();
 }
 
 void MeasurePing()
@@ -427,6 +470,11 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         // They matter only on the client.
         EnableWindow(GetDlgItem(dlg, IDC_SPEED), !g_isHost);
         EnableWindow(GetDlgItem(dlg, IDC_SWAP), !g_isHost);
+        SetDlgItemTextW(dlg, IDC_UPDATES, CheckUpdatesText);
+        SetDlgItemTextW(dlg, IDC_TEST, g_isHost ? TestChannelText : TestChannelClientText);
+        CheckDlgButton(dlg, IDC_UPDATES, s.checkUpdates ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(dlg, IDC_TEST, s.testChannel ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(GetDlgItem(dlg, IDC_TEST), g_isHost);
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -439,8 +487,11 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         Settings s = LoadSettings(g_store);
         s.speedPercent = ParseSpeed(speed, s.speedPercent);
         s.swapCtrlAndWin = IsDlgButtonChecked(dlg, IDC_SWAP) == BST_CHECKED;
+        s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
         SaveSettings(g_store, s);
         g_bridge->Update(s);
+        if (g_isHost) g_updater->SetChannel(IsDlgButtonChecked(dlg, IDC_TEST) == BST_CHECKED);
+        g_updater->Look();
         const bool autostart = IsDlgButtonChecked(dlg, IDC_AUTOSTART) == BST_CHECKED;
         if (autostart != AutostartEnabled()) SetAutostart(autostart);
         EndDialog(dlg, IDOK);
@@ -549,9 +600,24 @@ void OnCommand(int id)
             StartBridge();
         }
         break;
+    case IdUpdate: PressUpdate(); break;
+    case IdUpdateClients: g_updater->UpdateClients(); break;
     case IdTrayOpen: ShowMainWindow(); break;
     case IdTrayExit: DestroyWindow(g_window); break;
     }
+}
+
+// The thread of a download may be there longer than the window.
+void Later(std::function<void()> task)
+{
+    auto owned = std::make_unique<std::function<void()>>(std::move(task));
+    if (PostMessageW(g_window, WM_APP_TASK, 0, reinterpret_cast<LPARAM>(owned.get()))) (void)owned.release();
+}
+
+// For the start after an update: it must not look different from now.
+std::wstring ArgumentsNow()
+{
+    return std::wstring(g_bridge->Running() ? L"--tray" : L"") + (IsWindowVisible(g_window) ? L" --show" : L"");
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -569,10 +635,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_APP_STATUS: ShowStatus(static_cast<Status>(wParam)); return 0;
     case WM_APP_CLIENTS:
         SaveClients(g_store, g_bridge->Host().List());
+        g_updater->TakeNews();
         ShowClients();
+        ShowUpdate();
         return 0;
+    case WM_APP_TASK:
+    {
+        const std::unique_ptr<std::function<void()>> task(reinterpret_cast<std::function<void()>*>(lParam));
+        (*task)();
+        return 0;
+    }
     case WM_TIMER:
         if (wParam == PingTimer) MeasurePing();
+        if (wParam == UpdateTimer) g_updater->Look();
         return 0;
     case WM_APP_TRAY:
         // Start and Exit must not work behind an open dialog.
@@ -604,6 +679,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_ENDSESSION:
         // When Windows shuts down, the window is not destroyed, but the held keys must be released.
         if (wParam) g_bridge->Stop();
+        // Only InputHop has to close: an installer wants to replace it.
+        if (wParam && (lParam & ENDSESSION_CLOSEAPP)) DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
         g_bridge->Stop();
@@ -617,11 +694,28 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
 {
+    const std::wstring arguments = cmdLine;
+    // The installer was opened by hand: see win/InputHop.wxs.
+    const bool installed = arguments.find(L"--installed") != std::wstring::npos;
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\InputHop.SingleInstance");
-    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    // There is no handle if the other one runs as administrator.
+    if (!single || GetLastError() == ERROR_ALREADY_EXISTS)
     {
-        if (HWND other = FindWindowW(WindowClass, nullptr)) PostMessageW(other, WM_COMMAND, IdTrayOpen, 0);
-        return 0;
+        constexpr WPARAM ExitBefore3 = 119; // Exit in 1.0.0 and 2.0.0. Later versions do nothing with it.
+        HWND other = FindWindowW(WindowClass, nullptr);
+        if (other && installed) PostMessageW(other, WM_COMMAND, ExitBefore3, 0);
+        if (other) PostMessageW(other, WM_COMMAND, installed ? IdTrayExit : IdTrayOpen, 0);
+        // The other one is an older exe from another folder. When it has ended, the new one takes its place.
+        const DWORD ended = installed ? WaitForSingleObject(single, 10'000) : WAIT_TIMEOUT;
+        if (ended != WAIT_OBJECT_0 && ended != WAIT_ABANDONED)
+        {
+            if (installed || !single)
+                MessageBoxW(nullptr,
+                            L"Another InputHop is still running. Right-click its icon next to the clock and choose Exit. "
+                            L"Then open InputHop from the Start menu.",
+                            AppName, MB_ICONINFORMATION);
+            return 0;
+        }
     }
 
     WSADATA wsa;
@@ -657,8 +751,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     CreateControls();
     UpdateControls();
 
-    if (std::wstring(cmdLine).find(L"--tray") != std::wstring::npos) StartBridge();
-    else ShowMainWindow();
+    WindowsUpdates updates(Later, ArgumentsNow, [] { DestroyWindow(g_window); });
+    // The exe of an older version may have set it: from now on the installed one starts with Windows.
+    if (AutostartEnabled() && !updates.Package().empty()) SetAutostart(true);
+    Updater updater(bridge, g_store, updates, [] { PostMessageW(g_window, WM_APP_CLIENTS, 0, 0); });
+    g_updater = &updater;
+    updater.Works();
+    updater.Look();
+    SetTimer(g_window, UpdateTimer, 3600 * 1000, nullptr);
+
+    const bool tray = arguments.find(L"--tray") != std::wstring::npos;
+    // After the installer it connects again by itself: on a client the mouse may come only from the host.
+    if (tray || (installed && FindMissing(LoadSettings(g_store)) == Missing::Nothing)) StartBridge();
+    if (!tray || arguments.find(L"--show") != std::wstring::npos) ShowMainWindow();
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0)

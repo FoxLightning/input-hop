@@ -6,6 +6,7 @@
 
 #include "Bridge.h"
 #include "MacDesktop.h"
+#include "MacUpdates.h"
 #include "Texts.h"
 
 namespace
@@ -77,16 +78,22 @@ NSString* StatusLine(Status status)
     NSButton* _startButton;
     NSTextField* _statusLabel;
     NSTextField* _pingLabel;
+    NSTextField* _updateLabel;
+    NSButton* _updateButton;
 
     NSWindow* _settingsWindow;
     NSTextField* _speedField;
     NSButton* _swapBox;
     NSButton* _loginBox;
+    NSButton* _updatesBox;
+    NSButton* _testBox;
 
     PreferencesStore _store;
     std::unique_ptr<MacDesktop> _desktop;
     NoCapture _capture;
     std::unique_ptr<Bridge> _bridge;
+    std::unique_ptr<MacUpdates> _updates;
+    std::unique_ptr<Updater> _updater;
     BOOL _running;
     BOOL _connected;
     id<NSObject> _activity;
@@ -107,13 +114,33 @@ NSString* StatusLine(Status status)
               [weakSelf bridgeStatus:status];
             });
         },
-        [] {});
+        [weakSelf]
+        {
+            dispatch_async(dispatch_get_main_queue(), ^{
+              [weakSelf takeNews];
+            });
+        });
 
     [self buildMainMenu];
     [self buildStatusItem];
     [self buildWindow];
     [self buildSettingsWindow];
     [self show:StatusLine(Status::Stopped)];
+    _updates = std::make_unique<MacUpdates>([weakSelf] { return static_cast<bool>([weakSelf stopForUpdate]); },
+                                            [weakSelf] { return static_cast<bool>([weakSelf newVersionWorks]); },
+                                            [weakSelf]
+                                            {
+                                                if ([NSUserDefaults.standardUserDefaults boolForKey:KeyRunning]) [weakSelf start];
+                                            });
+    _updater = std::make_unique<Updater>(*_bridge, _store, *_updates, [weakSelf] { [weakSelf showUpdate]; });
+    [self showUpdate];
+    _updater->Look();
+    [NSTimer scheduledTimerWithTimeInterval:3600
+                                    repeats:YES
+                                      block:^(NSTimer* timer) {
+                                        (void)timer;
+                                        [weakSelf look];
+                                      }];
     if ([NSUserDefaults.standardUserDefaults boolForKey:KeyRunning]) [self start];
     else [self showWindow];
 }
@@ -210,6 +237,10 @@ NSString* StatusLine(Status status)
     _pingLabel.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     _pingLabel.textColor = NSColor.secondaryLabelColor;
 
+    _updateLabel = [NSTextField wrappingLabelWithString:@""];
+    _updateLabel.preferredMaxLayoutWidth = FieldWidth;
+    _updateButton = [NSButton buttonWithTitle:@"" target:self action:@selector(update)];
+
     NSTextField* hint = [NSTextField
         wrappingLabelWithString:@"The host is the computer with the mouse. Ctrl+Alt+Home there switches between the computers. "
                                 @"Closing the window leaves InputHop in the menu bar."];
@@ -230,6 +261,8 @@ NSString* StatusLine(Status status)
                                   [NSStackView stackViewWithViews:@[ _startButton, settingsButton ]],
                                   _statusLabel,
                                   _pingLabel,
+                                  _updateLabel,
+                                  _updateButton,
                                   hint,
                               ]];
 }
@@ -248,12 +281,19 @@ NSString* StatusLine(Status status)
     _swapBox.state = settings.swapCtrlAndWin ? NSControlStateValueOn : NSControlStateValueOff;
     _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:self action:@selector(toggleLogin)];
 
+    _updatesBox = [NSButton checkboxWithTitle:FromWide(CheckUpdatesText) target:self action:@selector(applySettings)];
+    _updatesBox.state = settings.checkUpdates ? NSControlStateValueOn : NSControlStateValueOff;
+    _testBox = [NSButton checkboxWithTitle:FromWide(TestChannelClientText) target:nil action:nil];
+    _testBox.enabled = NO;
+
     NSTextField* speedLabel = [NSTextField labelWithString:@"Cursor speed, %:"];
     _settingsWindow = [self windowWithTitle:@"InputHop settings"
                                       views:@[
                                           [NSStackView stackViewWithViews:@[ speedLabel, _speedField ]],
                                           _swapBox,
                                           _loginBox,
+                                          _updatesBox,
+                                          _testBox,
                                       ]];
     _settingsWindow.delegate = self;
 }
@@ -261,6 +301,7 @@ NSString* StatusLine(Status status)
 - (void)showSettings
 {
     [self updateLoginBox];
+    _testBox.state = [self settings].testChannel ? NSControlStateValueOn : NSControlStateValueOff;
     [_settingsWindow makeKeyAndOrderFront:nil];
 }
 
@@ -323,9 +364,54 @@ NSString* StatusLine(Status status)
     Settings settings = [self settings];
     settings.speedPercent = ParseSpeed(Wide(_speedField.stringValue), settings.speedPercent);
     settings.swapCtrlAndWin = _swapBox.state == NSControlStateValueOn;
+    settings.checkUpdates = _updatesBox.state == NSControlStateValueOn;
     SaveSettings(_store, settings);
     _bridge->Update(settings);
+    _updater->Look();
     _speedField.stringValue = FromWide(std::to_wstring(settings.speedPercent));
+}
+
+// MARK: Updates
+
+- (void)look
+{
+    _updater->Look();
+}
+
+- (void)update
+{
+    _updater->Press();
+}
+
+// Tells whether it was connected.
+- (BOOL)stopForUpdate
+{
+    const BOOL connected = _connected;
+    [self halt];
+    return connected;
+}
+
+// The new version has called Updater::Works.
+- (BOOL)newVersionWorks
+{
+    return _store.Read(Updater::Updating).empty();
+}
+
+- (void)takeNews
+{
+    _updater->TakeNews();
+}
+
+- (void)showUpdate
+{
+    // Also called while the updater is being made.
+    if (!_updater) return;
+    const UpdateView view = _updater->View();
+    _updateLabel.hidden = _updateButton.hidden = view.button.empty();
+    _updateLabel.stringValue = FromWide(view.text);
+    _updateButton.title = FromWide(view.button);
+    _updateButton.enabled = view.enabled;
+    [_window setContentSize:_window.contentView.fittingSize];
 }
 
 // MARK: Connection
@@ -413,6 +499,8 @@ NSString* StatusLine(Status status)
     // Reported before Stop, but arrived after it.
     if (!_running) return;
     _connected = status == Status::Connected;
+    // Also with another protocol: then the host is updated next.
+    if (_connected || status == Status::WrongVersion) _updater->Works();
     _pingLabel.stringValue = @"";
     [self show:StatusLine(status)];
 }

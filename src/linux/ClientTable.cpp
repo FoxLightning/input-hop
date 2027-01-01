@@ -118,7 +118,8 @@ void ClientTable::Refresh()
         if (row.id != c.client.id) row.ping = {};
         row.id = c.client.id;
         const QString name = NameOf(c.client);
-        row.name->setText(row.name->fontMetrics().elidedText(name, Qt::ElideRight, NameWidth) + u'\n' + Position(c.client.side));
+        row.name->setText(row.name->fontMetrics().elidedText(name, Qt::ElideRight, NameWidth) + u'\n'
+                          + QString::fromStdWString(PlaceText(c)));
         row.name->setToolTip(name.toHtmlEscaped());
         row.status->setText(QString::fromStdWString(ClientText(c, row.ping, anyEdge || c.client.side)));
         row.stop->setText(QString::fromWCharArray(PauseText(c.client.stopped)));

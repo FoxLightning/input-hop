@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-enum class MsgType : uint8_t { Hello = 1, Ping, Enter, Leave, Move, Button, Wheel, Pong, Key };
+enum class MsgType : uint8_t { Hello = 1, Ping, Enter, Leave, Move, Button, Wheel, Pong, Key, Version, Channel };
 
 // The side of the first computer where the second one stands.
 enum class Side : uint8_t { Right = 0, Left, Top, Bottom };
@@ -12,11 +12,12 @@ enum class Side : uint8_t { Right = 0, Left, Top, Bottom };
 struct Msg
 {
     MsgType type = MsgType::Ping;
-    uint8_t a = 0; // Enter: Side or NoSide; Button: index; Wheel: 1 = horizontal
+    // Enter: Side or NoSide; Button: index; Wheel: 1 = horizontal; Version: UpdateState; Channel: 1 = test, 0 = release
+    uint8_t a = 0;
     uint8_t b = 0; // Button, Key: 1 = pressed
     uint8_t reserved = 0;
     // Move: dx; Wheel: delta; Enter/Leave: position along the edge, 0..EdgeScale; Ping/Pong: time the Ping was sent, us;
-    // Key: KeyUsage
+    // Key: KeyUsage; Version: the version of the client; Channel: the version to install, or 0
     int32_t x = 0;
     int32_t y = 0; // Move: dy; Pong: how long the reply waited to be sent, us
 };
@@ -29,6 +30,9 @@ constexpr uint8_t NoSide = 4;
 
 // Left, right, middle, back, forward.
 constexpr uint8_t ButtonCount = 5;
+
+// What is with the update of a client. It tells this together with its version, after connecting and after every change.
+enum class UpdateState : uint8_t { Ready, Working, Failed, ByHand };
 
 // Which computer it is. A client makes it once and keeps it: addresses change, and names may repeat.
 using ClientId = std::array<uint8_t, 16>;

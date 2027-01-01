@@ -3,6 +3,7 @@
 #include <QCloseEvent>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -15,6 +16,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
@@ -37,6 +40,7 @@
 #include "LinuxDesktop.h"
 #include "RemoteControl.h"
 #include "Texts.h"
+#include "Updater.h"
 
 namespace
 {
@@ -64,6 +68,30 @@ public:
 
 private:
     QSettings m_file{QSettings::IniFormat, QSettings::UserScope, AppName, QStringLiteral("settings")};
+};
+
+// The package can only be installed by the user, so this is only for the news.
+class LinuxUpdates final : public UpdateSystem
+{
+public:
+    [[nodiscard]] std::string Package() const override { return {}; }
+    void Fetch(const std::string& url, std::function<void(std::string)> done) override
+    {
+        QNetworkRequest request(QUrl(QString::fromStdString(url)));
+        request.setTransferTimeout();
+        QNetworkReply* const reply = m_web.get(request);
+        QObject::connect(reply, &QNetworkReply::finished, reply,
+                         [reply, done = std::move(done)]
+                         {
+                             reply->deleteLater();
+                             done(reply->error() == QNetworkReply::NoError ? reply->readAll().toStdString() : std::string());
+                         });
+    }
+    bool Install(const std::string& /*package*/) override { return false; }
+    void OpenPage(const std::string& url) override { QDesktopServices::openUrl(QUrl(QString::fromStdString(url))); }
+
+private:
+    QNetworkAccessManager m_web;
 };
 
 QString AutostartPath()
@@ -162,6 +190,7 @@ private:
     void ShowStatus(const QString& text);
     void OnStatus(Status status);
     void ClientsChanged();
+    void ShowUpdate();
 
     IniStore m_store;
     LinuxDesktop m_desktop;
@@ -172,6 +201,10 @@ private:
                     [this](Status status) { QMetaObject::invokeMethod(this, [this, status] { OnStatus(status); }); },
                     // Later, also from the window's own thread: a button may still be in use.
                     [this] { QMetaObject::invokeMethod(this, [this] { ClientsChanged(); }, Qt::QueuedConnection); }};
+    LinuxUpdates m_updates;
+    Updater m_updater{m_bridge, m_store, m_updates,
+                      [this] { QMetaObject::invokeMethod(this, [this] { ClientsChanged(); }, Qt::QueuedConnection); }};
+    QTimer m_updateTimer;
     bool m_running = false; // Also while the desktop is asking the user.
     int m_run = 0;          // What was reported for an earlier Start does not count.
     bool m_allowed = false; // Since Start.
@@ -191,6 +224,9 @@ private:
     QLabel* m_status = new QLabel;
     QLabel* m_ping = new QLabel;
     ClientTable* m_clients = nullptr;
+    QLabel* m_updateText = new QLabel;
+    QPushButton* m_updateButton = new QPushButton;
+    QPushButton* m_updateClients = new QPushButton(QString::fromWCharArray(UpdateClientsText));
     QLabel* m_hint = new QLabel;
     QTimer m_pingTimer;
     QMenu m_menu;
@@ -206,7 +242,7 @@ Window::Window()
     m_code->setMinimumWidth(FieldWidth * 2 / 3);
     m_ip->setReadOnly(true);
     m_name->setReadOnly(true);
-    for (QLabel* text : {m_status, m_hint})
+    for (QLabel* text : {m_status, m_updateText, m_hint})
     {
         text->setWordWrap(true);
         text->setMinimumWidth(FieldWidth);
@@ -229,6 +265,11 @@ Window::Window()
     buttons->addWidget(settings);
     buttons->addStretch();
 
+    auto* updates = new QHBoxLayout;
+    updates->addWidget(m_updateButton);
+    updates->addWidget(m_updateClients);
+    updates->addStretch();
+
     auto* layout = new QVBoxLayout(this);
     layout->setSizeConstraint(QLayout::SetFixedSize);
     layout->addWidget(m_hostRole);
@@ -243,6 +284,8 @@ Window::Window()
     layout->addWidget(m_status);
     layout->addWidget(m_ping);
     layout->addWidget(m_clients);
+    layout->addWidget(m_updateText);
+    layout->addLayout(updates);
     layout->addWidget(m_hint);
 
     Settings s = LoadSettings(m_store);
@@ -257,6 +300,12 @@ Window::Window()
     connect(m_startButton, &QPushButton::clicked, this, &Window::Toggle);
     connect(settings, &QPushButton::clicked, this, &Window::EditSettings);
     m_startButton->setDefault(true);
+    connect(m_updateButton, &QPushButton::clicked, this, [this] { m_updater.Press(); });
+    connect(m_updateClients, &QPushButton::clicked, this, [this] { m_updater.UpdateClients(); });
+    connect(&m_updateTimer, &QTimer::timeout, this, [this] { m_updater.Look(); });
+    m_updateTimer.start(3600'000);
+    ShowUpdate();
+    m_updater.Look();
 
     m_pingTimer.setInterval(1000);
     connect(&m_pingTimer, &QTimer::timeout, this,
@@ -349,7 +398,21 @@ void Window::OnStatus(Status status)
 void Window::ClientsChanged()
 {
     SaveClients(m_store, m_bridge.Host().List());
+    m_updater.TakeNews();
     m_clients->Refresh();
+    ShowUpdate();
+}
+
+void Window::ShowUpdate()
+{
+    const UpdateView view = m_updater.View();
+    m_updateText->setVisible(!view.text.empty());
+    m_updateText->setText(FromWide(view.text));
+    m_updateButton->setVisible(!view.button.empty());
+    m_updateButton->setText(FromWide(view.button));
+    m_updateButton->setEnabled(view.enabled);
+    m_updateClients->setVisible(view.clients);
+    m_updateClients->setEnabled(view.clientsEnabled);
 }
 
 void Window::Toggle()
@@ -475,6 +538,11 @@ void Window::EditSettings()
     // They matter only on the client.
     speed->setEnabled(!HostSelected());
     swap->setEnabled(!HostSelected());
+    auto* updates = new QCheckBox(QString::fromWCharArray(CheckUpdatesText));
+    updates->setChecked(s.checkUpdates);
+    auto* test = new QCheckBox(QString::fromWCharArray(HostSelected() ? TestChannelText : TestChannelClientText));
+    test->setChecked(s.testChannel);
+    test->setEnabled(HostSelected());
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -483,6 +551,8 @@ void Window::EditSettings()
     form->addRow(QStringLiteral("Cursor speed, %:"), speed);
     form->addRow(swap);
     form->addRow(autostart);
+    form->addRow(updates);
+    form->addRow(test);
     form->addRow(buttons);
     if (dialog.exec() != QDialog::Accepted) return;
 
@@ -490,8 +560,11 @@ void Window::EditSettings()
     s = LoadSettings(m_store);
     s.speedPercent = ParseSpeed(speed->text().toStdWString(), s.speedPercent);
     s.swapCtrlAndWin = swap->isChecked();
+    s.checkUpdates = updates->isChecked();
     SaveSettings(m_store, s);
     m_bridge.Update(s);
+    if (HostSelected()) m_updater.SetChannel(test->isChecked());
+    m_updater.Look();
     if (autostart->isChecked() != AutostartEnabled()) SetAutostart(autostart->isChecked());
 }
 

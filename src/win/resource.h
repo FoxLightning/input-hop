@@ -7,3 +7,5 @@
 #define IDC_SWAP 13
 #define IDC_MANUAL 14
 #define IDC_FORGET 15
+#define IDC_UPDATES 16
+#define IDC_TEST 17

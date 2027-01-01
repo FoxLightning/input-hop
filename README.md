@@ -10,7 +10,7 @@ One mouse. One keyboard. Your Windows or Linux PC, plus other PCs and MacBooks.
 
 For two Windows PCs. Is one of them a Mac or a Linux PC? See [MacBook as the second computer](#macbook-as-the-second-computer) and [Linux](#linux).
 
-1. [Download `InputHop.exe`](https://github.com/Eamirus/input-hop/releases/latest/download/InputHop.exe) and run it on both PCs.
+1. [Download `InputHop.msi`](https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop.msi) and open it on both PCs. It installs InputHop without administrator rights and starts it.
 2. PC with the mouse: it is the **Host** already, press **Start**.
 3. Second PC: press **Switch to client**, type the code and the ID or IP from the first PC, press **Connect**.
 
@@ -34,20 +34,13 @@ No edge leads to a **Manual** computer, and none leads back. `Ctrl+Alt+Page Down
 
 ## MacBook as the second computer
 
-The mouse and keyboard stay on the Windows PC. There is no ready-made Mac app to download yet: you build it with one script.
+The mouse and keyboard stay on the Windows PC. For these first steps the Mac still needs its own trackpad or mouse.
 
-1. Windows PC: run `InputHop.exe`, press **Start**. It must have the same version as the Mac app. The download above is still 1.0.0 and does not work with it, so [build the exe](#build) too. You can do that on the Mac.
-2. Mac: install the Xcode Command Line Tools with `xcode-select --install`, and [Homebrew](https://brew.sh). Then run this in Terminal:
-
-```sh
-brew install cmake ninja
-git clone https://github.com/FoxLightning/input-hop.git
-cd input-hop
-./build.sh mac
-```
-
-3. Open `dist/InputHop-mac.zip`, move InputHop to Applications and open it. Type the code and the ID or IP from the Windows PC, press **Connect**.
-4. Allow InputHop in **System Settings > Privacy & Security > Accessibility**. If macOS asks about the local network, allow that too.
+1. Windows PC: install InputHop as above, press **Start**.
+2. Mac: [download `InputHop-mac.dmg`](https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop-mac.dmg), open it and move InputHop to Applications.
+3. Open InputHop there. The first time macOS refuses, because the app has no certificate from Apple. Open **System Settings > Privacy & Security**, scroll down and press **Open Anyway**.
+4. Type the code and the ID or IP from the Windows PC, press **Connect**.
+5. Allow InputHop in **System Settings > Privacy & Security > Accessibility**. If macOS asks about the local network, allow that too.
 
 | Windows keyboard | Mac |
 |---|---|
@@ -61,15 +54,27 @@ InputHop stays in the menu bar and reconnects by itself. In **Settings** you can
 
 ## Linux
 
-Works as either computer. Tried with KDE Plasma 6.6 on Wayland. Other desktops and X11 have not been tried. There is no package to download yet: you build it.
+Works as either computer. Tried with KDE Plasma 6.6 on Wayland. Other desktops and X11 have not been tried.
 
-1. Install what the build needs. On Ubuntu:
+1. On Ubuntu 26.04 or newer, [download `InputHop-linux.deb`](https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop-linux.deb) and install it:
+
+```sh
+sudo apt install ./InputHop-linux.deb
+```
+
+2. Open **InputHop** from the application menu. PC with the mouse: leave **Host** selected, press **Start**. Second PC: choose **Client**, type the code and the ID or IP from the host, press **Connect**.
+3. KDE asks whether InputHop may use the mouse and keyboard: allow it. The second computer asks only once. The computer with the mouse asks after every **Start**, because KDE cannot remember this answer yet.
+
+<details>
+<summary><b>Another Linux: build it yourself</b></summary>
+
+Install what the build needs. This is for Ubuntu and Debian:
 
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config libei-dev qt6-base-dev
 ```
 
-2. Build and install InputHop for your user:
+Then build and install InputHop for your user:
 
 ```sh
 git clone https://github.com/FoxLightning/input-hop.git
@@ -79,8 +84,20 @@ cmake --build build/linux
 cmake --install build/linux
 ```
 
-3. Open **InputHop** from the application menu. PC with the mouse: leave **Host** selected, press **Start**. Second PC: choose **Client**, type the code and the ID or IP from the host, press **Connect**.
-4. KDE asks whether InputHop may use the mouse and keyboard: allow it. The second computer asks only once. The computer with the mouse asks after every **Start**, because KDE cannot remember this answer yet.
+</details>
+
+## Updates
+
+InputHop looks for a new version at the start and every hour. Nothing is installed before you press a button.
+
+- **Update** brings this computer to the new version. InputHop closes, starts again and connects.
+- **Update clients** on the PC with the mouse does the same on all connected Windows PCs and Macs. They need the internet for it.
+- **Linux** only tells you that there is a new version. Download the package and install it by hand.
+- **Is the first number of the version another one?** Then the old and the new InputHop do not connect to each other. Press **Update clients** first, then **Update** on the PC with the mouse.
+
+In **Settings** you can turn the check off. On the PC with the mouse you can also choose **Get test versions, on all clients too**. Without the tick all computers go back to the released version, also if it is older: you press **Update** there as well.
+
+Do you have InputHop from before 4.1.0? Install 4.1.0 by hand once on every computer. On Windows, delete the old `InputHop.exe` afterwards: only the installed InputHop can update itself. On a Mac, 4.1.0 is a new app for macOS: type the code and allow Accessibility once more.
 
 ## You need
 
@@ -90,7 +107,8 @@ cmake --install build/linux
 
 ## You get
 
-- On Windows, one small exe. No installer, no account.
+- A small app. No account, and no administrator rights on Windows.
+- [Updates](#updates) for all computers with one button.
 - An encrypted connection.
 - Live ping in the window.
 
@@ -120,10 +138,11 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <details>
 <summary><b>Mac: good to know</b></summary>
 
-- **The cursor does not move after a rebuild?** macOS may ignore the old permission. Remove InputHop from the Accessibility list and allow it again.
+- **The cursor does not move after you installed your own build?** macOS ignores the old permission. Remove InputHop from the Accessibility list and allow it again. Updates from inside the app keep the permission.
 - `Win+L` locks the Windows PC. For `Cmd+L`, tick **Use Ctrl as Command** in **Settings** and press `Ctrl+L`.
 - The keyboard layout is the Mac's own. The Mac's keypad has no Num Lock: it always types digits.
-- The app is not signed with an Apple certificate, so macOS may warn about it.
+- The app is not signed with a certificate from Apple, so macOS warns before the first start. It does not ask again after an update.
+- InputHop updates itself only if it is in a folder that you can change, like Applications. Otherwise it shows **Download...**.
 
 </details>
 
@@ -153,7 +172,7 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 - `Ctrl+Alt+Del`, `Win+L`, the UAC prompt and the lock screen do not work on a second Windows PC.
 - The cursor does not cross while a button is held, near a screen corner, or while a game holds it. Linux is different, see above.
 - Windows that run as administrator need InputHop as administrator on both PCs.
-- The exe is not signed, so SmartScreen or an antivirus may warn about it.
+- The installer is not signed by a company that Windows knows, so SmartScreen or an antivirus may warn about it.
 
 Keyboard layout, Caps Lock and Num Lock follow the second computer. If the first one runs Linux, they change there too.
 
@@ -172,14 +191,16 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
   - `Link`: connection over TCP 45871, encrypted. `Crypto`: the keys and the encryption.
   - `Bridge`: starts the host or the client. The client connects and reconnects.
   - `HostServer`, `ClientList`: the host's connections to all clients, and who stands where.
+  - `Updater`: looks for new versions and brings this computer and the clients there. `Release`: reads the signed file of a channel.
   - `Settings`, `Texts`: what the windows of all systems share.
   - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
-- `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.
-- `src/mac`: the same for a Mac, but only as the second computer. `src/posix`: what the Mac shares with Linux.
+- `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `WindowsUpdates`: downloads and starts the installer. `main.cpp`: window and tray.
+- `src/mac`: the same for a Mac, but only as the second computer. `MacUpdates`: replaces the app. `src/posix`: what the Mac shares with Linux.
 - `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window. `main.cpp`: window and tray.
+- `win/InputHop.wxs`: the installer for Windows. `tools/channel.cpp`: signs the files of the channels.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.
-- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md), [006: builds on a Mac](docs/ADR/006_BuildsOnAMac.md).
+- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md), [006: builds on a Mac](docs/ADR/006_BuildsOnAMac.md), [007: installers and updates](docs/ADR/007_Updates.md).
 
 </details>
 
@@ -236,19 +257,20 @@ To keep the reformatting commit out of `git blame`, run `git config blame.ignore
 **Mac, and from a Mac for Windows and Linux.** Install the Xcode Command Line Tools with `xcode-select --install`, and [Homebrew](https://brew.sh). Then install the tools:
 
 ```sh
-brew install cmake ninja mingw-w64 colima docker
+brew install cmake ninja mingw-w64 msitools colima docker
 ```
 
-`mingw-w64` is only for Windows, `colima` and `docker` are only for Linux. On Apple silicon, Linux also needs Rosetta: `softwareupdate --install-rosetta`.
+`mingw-w64` and `msitools` are only for Windows, `colima` and `docker` are only for Linux. On Apple silicon, Linux also needs Rosetta: `softwareupdate --install-rosetta`.
 
 | Command | What it does |
 |---|---|
 | `./build.sh run` | builds InputHop Dev and starts it, `Ctrl+C` stops it |
 | `./build.sh test` | runs the tests on the Mac and looks for memory errors |
-| `./build.sh mac` | makes `dist/InputHop-mac.zip`, for Apple silicon and Intel |
-| `./build.sh windows` | makes `dist/InputHop.exe` |
+| `./build.sh mac` | makes `dist/InputHop-mac.dmg`, for Apple silicon and Intel |
+| `./build.sh windows` | makes `dist/InputHop.msi` |
 | `./build.sh linux` | makes `dist/InputHop-linux.deb`, for Ubuntu 26.04 and newer |
 | `./build.sh all` | makes all three |
+| `./build.sh keys`, `publish`, `promote` | only for the owner of the project: how a new version gets to everybody, see [ADR 007](docs/ADR/007_Updates.md#how-to-publish) |
 
 <details>
 <summary><b>Good to know</b></summary>

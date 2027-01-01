@@ -8,6 +8,7 @@
 
 #include "Settings.h"
 #include "System.h"
+#include "Version.h"
 
 namespace
 {
@@ -15,6 +16,7 @@ constexpr size_t FrameSize = sizeof(Msg) + CipherStream::TagSize;
 constexpr char Magic[3] = {'M', 'B', 'R'};
 // Raise it when an older InputHop cannot work with this one. See docs/ADR/001_ProtocolVersion.md.
 constexpr char ProtocolVersion = '4';
+static_assert(INPUTHOP_VERSION[0] == ProtocolVersion && INPUTHOP_VERSION[1] == '.', "the first number of the app version");
 constexpr uint32_t DeadPeerTimeoutMs = 3500;
 constexpr std::chrono::milliseconds MinSendInterval{4};
 constexpr std::chrono::milliseconds PingInterval{100};

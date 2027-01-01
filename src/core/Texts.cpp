@@ -12,6 +12,12 @@ std::wstring WithPing(const wchar_t* text, const PingStats& ping)
 {
     return ping.count ? text + (L", " + Milliseconds(ping.averageUs)) + L" ms" : text;
 }
+
+std::wstring VersionText(Version version)
+{
+    const std::string text = ToText(version);
+    return {text.begin(), text.end()};
+}
 }
 
 const wchar_t* StatusText(Status status)
@@ -93,6 +99,12 @@ std::wstring AddressText(Ip4 address)
     return text;
 }
 
+std::wstring AddressText(const ClientState& client)
+{
+    if (!client.connected) return {};
+    return AddressText(client.address) + (client.version ? L", v" + VersionText(client.version) : L"");
+}
+
 const wchar_t* ClientsTitle(bool empty)
 {
     return empty ? L"No clients yet. Enter the code and the ID or IP on another computer." : L"Clients:";
@@ -110,8 +122,36 @@ const wchar_t* PositionText(const std::optional<Side>& side)
     }
 }
 
+std::wstring PlaceText(const ClientState& client)
+{
+    std::wstring text = PositionText(client.client.side);
+    if (client.version) text += L", " + VersionText(client.version);
+    return text;
+}
+
+std::wstring UpdateText(Version offer, Version own, UpdateState state)
+{
+    const std::wstring version = VersionText(offer);
+    if (state == UpdateState::Working) return L"Updating. InputHop will start again by itself.";
+    if (offer == own) return L"Some clients do not have version " + version + L".";
+    if (state == UpdateState::Failed) return L"The update to " + version + L" did not work.";
+    std::wstring text = L"Version " + version + L" is available.";
+    if (offer < own) text += L" It is older than this one.";
+    if (Major(offer) != Major(own)) text += L" It does not connect to this one: first update the clients, then the host.";
+    return text;
+}
+
+std::wstring ProtocolText(Version offer, Version own)
+{
+    return L"Version " + VersionText(offer) + L" does not connect to " + VersionText(own)
+         + L". Go on only when all clients have it. A client whose update has failed comes back here within a minute.";
+}
+
 std::wstring ClientText(const ClientState& client, const PingStats& ping, bool reachable)
 {
+    if (client.update == UpdateState::Working) return L"Updating...";
+    if (client.update == UpdateState::Failed) return L"Update failed";
+    if (client.update == UpdateState::ByHand) return L"Update by hand";
     if (client.client.stopped) return L"Paused";
     if (!client.connected) return L"Offline";
     if (!client.active && !reachable) return L"Connected, out of reach";

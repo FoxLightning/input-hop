@@ -12,6 +12,7 @@
 #include "Desktop.h"
 #include "HostInput.h"
 #include "Link.h"
+#include "Release.h"
 #include "Status.h"
 
 // What the window shows about a client.
@@ -21,6 +22,8 @@ struct ClientState
     bool connected = false;
     bool active = false; // The cursor is there.
     Ip4 address = 0;     // Only while it is connected.
+    Version version = 0; // 0: it is not connected or is 4.0.0, which does not tell it.
+    std::optional<UpdateState> update = {}; // None: it has the right version.
 };
 
 // The host: every client has its own connection and thread, so a slow one does not stop the others. One thread, the one in Run,
@@ -48,6 +51,10 @@ public:
     void SetFirstSide(Side side);
     // Measurements since the previous call. Empty if this client is not connected.
     PingStats TakePing(const ClientId& id);
+    // The channel for all clients, also for those who connect later, and the version that they should have. 0: not known.
+    void SetWanted(bool testChannel, Version version);
+    // Those who have another version and can update themselves.
+    void UpdateClients();
 
 private:
     struct Connection;
@@ -69,10 +76,12 @@ private:
     HostInput m_input;
     std::atomic<uint32_t> m_active{0}; // The connection that has the cursor, or 0.
 
-    mutable std::mutex m_mutex; // For the next three. Nothing slow happens while it is locked.
+    mutable std::mutex m_mutex; // For the next five. Nothing slow happens while it is locked.
     ClientList m_list;
     std::vector<ConnectionPtr> m_online; // They have introduced themselves. One for each client.
     Side m_side = Side::Right;
+    bool m_testChannel = false;
+    Version m_wanted = 0;
 
     // Only for the thread in Run.
     uint32_t m_lastNumber = 0;

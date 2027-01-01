@@ -49,7 +49,8 @@ endif()
 # Everything except the window, so that the tests can link it. src/core must not include system headers.
 add_library(InputHopCore STATIC
     src/core/Bridge.cpp src/core/ClientList.cpp src/core/Crypto.cpp src/core/GuestInput.cpp src/core/HostInput.cpp
-    src/core/HostServer.cpp src/core/Link.cpp src/core/Settings.cpp src/core/Texts.cpp)
+    src/core/HostServer.cpp src/core/Link.cpp src/core/Release.cpp src/core/Settings.cpp src/core/Texts.cpp
+    src/core/Updater.cpp)
 target_include_directories(InputHopCore PUBLIC src/core)
 target_link_libraries(InputHopCore PUBLIC monocypher)
 if(MSVC)
@@ -61,14 +62,14 @@ endif()
 if(WIN32)
     target_sources(InputHopCore PRIVATE
         src/win/HookedInput.cpp src/win/Net.cpp src/win/System.cpp src/win/WindowsCapture.cpp src/win/WindowsDesktop.cpp
-        src/win/WindowsKeys.cpp)
+        src/win/WindowsKeys.cpp src/win/WindowsUpdates.cpp)
     target_include_directories(InputHopCore PUBLIC src/win)
     target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
         _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-    target_link_libraries(InputHopCore PUBLIC ws2_32 bcrypt winmm user32 advapi32)
+    target_link_libraries(InputHopCore PUBLIC ws2_32 bcrypt winmm user32 advapi32 shell32 winhttp)
 
     add_executable(InputHop WIN32 src/win/main.cpp res/app.rc)
-    target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 shell32 ole32 gdi32 uuid)
+    target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 ole32 gdi32 uuid)
     if(MSVC)
         set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT InputHop)
         target_link_options(InputHop PRIVATE /MANIFEST:NO)
@@ -99,7 +100,7 @@ else()
             set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.foxlightning.inputhop)
         endif()
         set(MACOSX_BUNDLE_BUNDLE_VERSION "${version}")
-        add_executable(InputHop MACOSX_BUNDLE src/mac/main.mm)
+        add_executable(InputHop MACOSX_BUNDLE src/mac/main.mm src/mac/MacUpdates.mm)
         target_link_libraries(InputHop PRIVATE InputHopCore "-framework ServiceManagement")
         set_target_properties(InputHop PROPERTIES
             MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/mac/Info.plist.in"
@@ -115,12 +116,12 @@ else()
         target_include_directories(InputHopCore PUBLIC src/linux)
         target_link_libraries(InputHopCore PUBLIC PkgConfig::LIBEI)
 
-        find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Widgets)
+        find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Network Widgets)
         add_executable(InputHop
             src/linux/ClientTable.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp src/linux/PortalSession.cpp
             src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
-        target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Widgets)
+        target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Network Qt6::Widgets)
         qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.foxlightning.inputhop.png)
         include(GNUInstallDirs)
         # With the whole path: the portals do not accept the file if they cannot find the program.
@@ -145,6 +146,10 @@ else()
         include(CPack)
     endif()
 endif()
+
+# Only for ./build.sh publish and promote.
+add_executable(channel EXCLUDE_FROM_ALL tools/channel.cpp)
+target_link_libraries(channel PRIVATE InputHopCore)
 
 if(INPUTHOP_TESTS)
     enable_testing()
