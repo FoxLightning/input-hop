@@ -8,6 +8,7 @@
 #include "Crypto.h"
 #include "Message.h"
 #include "Net.h"
+#include "Session.h"
 
 // Time to the second computer and back, without the wait in the send queue.
 struct PingStats
@@ -16,15 +17,15 @@ struct PingStats
     uint32_t lastUs = 0, averageUs = 0, maxUs = 0;
 };
 
-enum class LinkResult { HandshakeFailed, WrongVersion, WrongCode, Disconnected };
-
 class Link
 {
 public:
     // Blocks the thread until the link breaks. Owns the socket.
     // client: on the client what it tells about itself, on the host what has come, known from onReady on.
+    // onClipboard: only on the host, if the other computer has connected for the clipboard. The connection ends after it, and
+    // the rest is not called.
     LinkResult Run(Socket socket, const Key256& master, bool isHost, ClientInfo& client, const std::function<void()>& onReady,
-                   const std::function<void(const Msg&)>& onMessage);
+                   const std::function<void(const Msg&)>& onMessage, const std::function<void(Session&)>& onClipboard = {});
 
     void Post(const Msg& msg);
     void Interrupt();
@@ -32,12 +33,10 @@ public:
     PingStats TakePing();
 
 private:
-    bool Handshake(const Key256& master, bool isHost, ClientInfo& client, CipherStream& tx, CipherStream& rx,
-                   LinkResult& failure);
-    void SendLoop(CipherStream& tx);
-    void ReceiveLoop(CipherStream& rx, const std::function<void(const Msg&)>& onMessage);
+    void Talk(Session& session, const std::function<void()>& onReady, const std::function<void(const Msg&)>& onMessage);
+    void SendLoop(Session& session);
+    void ReceiveLoop(Session& session, const std::function<void(const Msg&)>& onMessage);
     void RecordPing(uint32_t rttUs);
-    bool SendMessages(CipherStream& tx, const std::vector<Msg>& messages) const;
 
     std::mutex m_socketMutex;
     Socket m_socket = NoSocket;

@@ -71,6 +71,13 @@ Key256 DeriveKey(const Key256& key, std::string_view text)
     return out;
 }
 
+Key256 Hash::Finish()
+{
+    Key256 out;
+    crypto_blake2b_final(&m_state, out.data());
+    return out;
+}
+
 void CipherStream::Init(const Key256& key)
 {
     // The nonce may be constant because no key is ever used twice.

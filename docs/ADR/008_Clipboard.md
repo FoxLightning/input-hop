@@ -1,6 +1,6 @@
 # 008. Shared clipboard
 
-- Status: accepted, nothing is written yet
+- Status: accepted. Text and files are written, see [the state](#state). Pictures and formatted text are not
 - Date: 2027-01-01
 - Version: InputHop 5.0.0, protocol 5
 
@@ -18,10 +18,10 @@
 6. **A new protocol version is fine.** So 5.0.0 does not connect to 4.x, see [001](001_ProtocolVersion.md).
 7. **Data travels in one common format**, in blocks that are put together at the end. A hash of the whole confirms it.
 8. **Files are checked on both sides**, see [below](#files).
-9. **Passwords: the risk is accepted.** A copied password goes to the other computer like any other text. This has to be in [Security.md](../Security.md) in the same commit as the feature, see [below](#text-for-securitymd).
+9. **Passwords: the risk is accepted.** A copied password goes to the other computer like any other text. This has to be in [Security.md](../Security.md) in the same commit as the feature.
 10. **InputHop does not look for viruses.** A file can bring one in any other way too, and that is the job of the antivirus.
 11. **The computer that gets the data shows the progress with Cancel**: on Windows and KDE in the window of the system, on a Mac in a small window of InputHop, see [below](#what-the-computer-that-gets-the-files-shows).
-12. **Nothing is sent before the paste**, neither text nor pictures nor files. Until then the active computer only knows that there is a copy.
+12. **Nothing is sent before the paste**, neither text nor pictures nor files. Until then the active computer only knows that there is a copy. Some programs look at the names and sizes of files earlier, see [below](#how-it-is-written).
 13. **A copy is a change of the clipboard, not the keys.** Then a copy from a menu counts too. What InputHop itself has put there does not count. Otherwise two computers would pass it to each other forever.
 14. **Two clients try both directions.** If the active one cannot connect to the other, the other connects to it. Then one open firewall of the two is enough. If neither works, the window says so. The data never takes the way through the host instead.
 15. **The computer with the copy gives it only to the one that the host has named.**
@@ -31,7 +31,7 @@
 19. **The hash is BLAKE2b** from Monocypher, which is in the app already. Every message is protected against changes on the way anyway. The hash finds a mistake in putting the blocks together, or a file that changed while it was read.
 20. **Short transfers show no progress.** Under half a second the column would only flicker.
 21. **If a transfer fails**, the row of the active computer says `Not inserted`, and the window says why.
-22. **The order:** plain text up to 1 MB with the new column and the direct connection first, then pictures, formatted text, files. And a setting that turns the clipboard off.
+22. **The order:** plain text up to 1 MB with the new column and the direct connection first, then pictures, formatted text, files. And a setting that turns the clipboard off. Later the owner asked for the files first, so pictures and formatted text come last.
 
 | Data | Common format |
 |---|---|
@@ -59,6 +59,7 @@ A new column between the status and the buttons, in the row of the host too. Her
 
 - So usually at most two rows have something in this column, for more see [below](#twice-and-at-the-same-time). Afterwards the first one says `Copied 3 files` again, and the second one is empty.
 - `2/3` is the file that is on its way now. The percent are those of all bytes together, so they never go back.
+- `Not inserted` stays until the next copy on any computer, or the next paste there.
 - Other data: `Copied text`, `Copied picture`, `Copied folder`, and `Inserting picture 90%`, `Inserting folder 90%`.
 - The window of a client has no list of the others, so it shows only what belongs in its own row. For the progress there, see [below](#what-the-computer-that-gets-the-files-shows).
 
@@ -70,8 +71,8 @@ The user looks at the computer that has the cursor, and there the window of Inpu
 
 | System | Where | Why |
 |---|---|---|
-| Windows | the copy window of the system, `IOperationsProgressDialog` | looks like every other copy. Notifications have a progress bar too, but they can be turned off |
-| KDE | the notifications, like the progress of Dolphin: `org.kde.JobViewServerV2` over D-Bus | the same |
+| Windows | the copy window of Explorer. It opens it by itself, see [below](#windows) | looks like every other copy |
+| KDE | the notifications. Dolphin puts its progress there by itself, see [below](#linux) | the same |
 | Mac | a small window of InputHop | notifications have no progress bar, no other program can open the copy window of Finder, and InputHop has no icon in the Dock |
 
 The window on a Mac:
@@ -88,7 +89,7 @@ The window on a Mac:
 
 On every system:
 
-- The progress comes when a transfer takes longer than a second, for every kind of data. Text is nearly always faster.
+- The progress comes when a transfer takes longer than a second. For text only a Mac shows it: on Windows and KDE the program just waits, at most 15 seconds.
 - **Cancel** ends this transfer and deletes what has come so far. The next one begins.
 - It is the same when the host gets the data.
 
@@ -111,7 +112,7 @@ sequenceDiagram
 
 The host only tells who has the copy and what kind it is, and shows the progress. If one of the two is the host itself, the client connects to it, as for the mouse.
 
-**Two clients are new to each other.** Today a client only connects and never accepts a connection, and it does not know the addresses of the others. Now the host tells the address, and every computer has to listen. So the firewall of a client may ask, or block without asking.
+**Two clients are new to each other.** Up to 4.x a client only connected and never accepted a connection, and it did not know the addresses of the others. Now the host tells the address, and every computer has to listen. So the firewall of a client may ask, or block without asking.
 
 ## Files
 
@@ -141,22 +142,89 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 | Two computers fetch from the same one | Both at the same time. Its row says `Copying` until the last one is done |
 | Two files with the same name in one folder | The file manager decides, as always: it asks or adds a number |
 
+## How it is written
+
+| Part | What it does |
+|---|---|
+| `Session` | the greeting, the keys and the proof of the code, for every connection. The first message says what the connection is for: the input or the clipboard. So both use the same port, 45871 |
+| `CopyRouter` | on the host: who has the last copy, and who may get it. The host is one of the computers, with the number 0 |
+| `SharedClipboard` | on every computer: tells the host about a copy, puts the promise of another computer into the clipboard, and gets the data when somebody pastes |
+| `Transfer` | one transfer over its own connection: the list, what is wanted of it, the blocks, a hash for every file |
+| `FileList` | goes through the copied files, and checks the list on the other side |
+| `Clipboard.h` | what every system has to provide |
+
+**A ticket for every copy.** The host makes a random number of 64 bits for each new copy. It tells it to the computer with the copy, and to the one that has the cursor. Whoever connects has to show it. So "only to the one that the host has named" also holds against somebody who knows the code.
+
+**First the list, then the content.** Some programs look at the names without a paste: Explorer, and file managers on Linux. That brings only the names and sizes. The content begins to come when a program reads it.
+
+**Both directions.** The active computer tries to connect for one second. Then it asks the host, and the computer with the copy connects to it. What did not work is not tried again until the next connection with the host.
+
+**What cannot be sent is a copy too.** If somebody copies a picture, the text of another computer is not the last copy any more, and nothing can be pasted elsewhere. An emptied clipboard does not count: some programs take a password away after a while.
+
+**Limits:** 1 MB of text, 64 GB and 100,000 entries of files. They are in `FileList.h`.
+
+**Two copied files with the same name,** from a search for example: the second one becomes `a (2).txt`.
+
+**Pause** ends what this computer gives and gets, as decision 17 says. Its ticket is worth nothing afterwards: the host makes a new one for the others.
+
+**A paste at the moment of a new copy** still gets the old one: the computer with it keeps the old ticket for ten seconds.
+
+**What has come is kept until the next copy,** so the same paste again sends only what has changed. After Cancel it is deleted at once. After a broken connection the files that were complete stay, and the next paste goes on from there.
+
+### Windows
+
+The clipboard gets an OLE data object. Text is `CF_UNICODETEXT`. Files are `FileGroupDescriptorW` and `FileContents`, a list and a stream for each file, which Explorer reads while the files still arrive.
+
+- **Explorer opens its own copy window then, with Cancel.** InputHop must not open a second one.
+- **No `CF_HDROP` next to it.** Explorer would take that first and wait for all files without a window. The price: programs that only know paths, like Chrome, cannot paste these files.
+- **Every thread may call the object.** Otherwise COM refuses the call while Windows asks for the text for a program like Notepad, and nothing is inserted there. Word and Explorer would still work, so test with Notepad.
+- **The history of Windows (`Win+V`) and its cloud leave it out:** three marks are next to the data, `ExcludeClipboardContentFromMonitorProcessing` and two more.
+- Windows gives up after 30 seconds without the text, so InputHop gives up after 15.
+
+### Mac
+
+The pasteboard gets one promise for each file. The program that pastes waits for it, and InputHop shows its small window.
+
+- **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more. If something else was copied in the meantime, they are lost.
+- The mark `com.apple.is-remote-clipboard` keeps Finder from fetching the files when somebody only opens its menu.
+- macOS does not ask twice for a promise that was not kept. After Cancel or a failure InputHop writes it again.
+- Spotlight and other programs that keep a history leave out what has the mark `org.nspasteboard.TransientType`.
+- At its end a program is asked for everything that it has promised. InputHop takes the promise back before that.
+- `NSFilePromiseProvider` is only for dragging. Finder ignores it at a paste.
+
+### Linux
+
+Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-data-control` itself, on its own connection and thread. KDE has it since Plasma 6.4. Without it the window says that this desktop cannot share the clipboard.
+
+- **Not Qt and not KDE's `KSystemClipboard`.** With Qt a program without the focus hears nothing. With `KSystemClipboard` everything stands still while one promise is being kept, Plasma too.
+- **Dolphin asks for the list of files long before a paste,** as soon as its window comes to the front. At the paste it asks nobody any more, and it gives up after one second of silence. So the list has paths that exist at once.
+- **The paths lead into a small file system of InputHop** (FUSE, in `$XDG_RUNTIME_DIR/inputhop`). Names and sizes are there at once. Whoever reads a file waits until its bytes have come, and the first read begins the transfer. So only names and sizes travel before the paste.
+- **Dolphin shows its own progress with Cancel.** InputHop hears about Cancel because the file is closed before its end. If only the first 16 KB were read, it is no Cancel: Dolphin does that to find out what a file is.
+- A read is answered with its whole size or with an error, never with less. Some programs would take less for the end of the file, and report a good copy of a part of it.
+- Klipper keeps nothing of it: the data has the mark `x-kde-passwordManagerHint`. KDE Connect ignores this mark: if a phone is connected and the sharing of the clipboard is on there, the text goes to the phone without a paste.
+- **A second paste brings what has come already,** also if a file has changed on the other computer since then: programs know the names and sizes, and do not ask again. If a file changes before the first paste, that paste fails, and the next one brings the new file.
+- After a crash the folder stays there until InputHop starts again. A program that reads from it gets an error at once.
+- When a clipboard becomes empty, Klipper puts its last entry back. That has a mark too, and is no copy.
+- What was copied on Linux is read at once and kept in InputHop, because on Wayland it is gone when its program ends.
+
+## State
+
+| Part | State |
+|---|---|
+| The core: text and files, both directions, waiting in line, Cancel, checks | written. Tested with whole computers inside one program, on a Mac and on Linux |
+| Mac | written. Tested with a pasteboard of its own, never with a real Finder |
+| Windows | written, only built. Nothing of it has run |
+| Linux | written, and tried in KDE without a screen. Details are in the [Roadmap](../Roadmap.md#step-9-shared-clipboard) |
+| The column, the setting, the progress on a Mac | written |
+| Pictures, formatted text | not begun. A copy that has plain text too is sent as plain text |
+
 ## Open questions
 
-- Programs that keep a history of the clipboard, like `Win+V` and Klipper, read every copy at once. That would start the transfer without a paste. Windows has a mark against it, `ExcludeClipboardContentFromMonitorProcessing`, and Klipper has `x-kde-passwordManagerHint`. Then data from another computer is not in these histories. What does a Mac need?
-- The program that pastes waits until the data is there. How long do programs wait for a large picture?
-- Do Finder and Dolphin wait at the paste until large files are there? To be tried before the step with the files. If not, files need another way to start.
-- Does Explorer open its copy window by itself at the paste? Then InputHop must not open a second one.
-- Other desktops on Linux may not have `org.kde.JobViewServerV2`. What do they show?
-- May a program in the background read the clipboard on KDE with Wayland? To be tried before anything else on Linux.
-- `HostServer::Meet` ends the old connection when the same client connects again. The connection for the clipboard has to say what it is, or use another port.
+Answered since the decision: Finder waits only 60 seconds, Dolphin one second, Explorer opens its own copy window, a program in the background may read the clipboard on KDE, and both connections use the same port. Still open:
 
-## Text for Security.md
-
-To be added together with the feature. Under "What is not protected":
-
-> **Copied passwords.** What you copy goes to the computer where you paste it, passwords included. It may stay there in the history of the clipboard, for example `Win+V` in Windows or Klipper in KDE. All computers know the same code, so one that records the network traffic can read it too. Do not want that? Turn the shared clipboard off.
-
-In the table, under "Knows the code": can also get what you copied last, and can send you something to paste.
-
-And: every computer accepts connections now, not only the host. The same rules apply to all: the code is needed, and public internet addresses are refused.
+- **Large files on a Mac without a second paste.** Finder seems to read files through `NSFileCoordinator`. Then a placeholder in the folder of InputHop could make it wait as long as needed, with its own progress window. This comes from reading the code of macOS 26.0 and has to be tried in a real Finder.
+- **The mark `com.apple.is-remote-clipboard`** keeps Finder from fetching the files when somebody only opens its menu. Apple does not describe it. To be tried on macOS 13 to 27.
+- **Files for programs like Chrome on Windows.** They need paths, and so real files or a file system as on Linux.
+- **Files from another computer carry no mark of their origin.** Windows would ask for one (`ZoneIdentifier`), and a Mac knows `com.apple.quarantine`. With it the system would warn before it opens a program.
+- Other desktops on Linux. GNOME does not have `ext-data-control`.
+- Is 64 GB the right limit?

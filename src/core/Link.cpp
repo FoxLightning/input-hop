@@ -10,15 +10,10 @@
 
 #include "Settings.h"
 #include "System.h"
-#include "Version.h"
 
 namespace
 {
 constexpr size_t FrameSize = sizeof(Msg) + CipherStream::TagSize;
-constexpr char Magic[3] = {'M', 'B', 'R'};
-// Raise it when an older InputHop cannot work with this one. See docs/ADR/001_ProtocolVersion.md.
-constexpr char ProtocolVersion = '4';
-static_assert(INPUTHOP_VERSION[0] == ProtocolVersion && INPUTHOP_VERSION[1] == '.', "the first number of the app version");
 constexpr uint32_t DeadPeerTimeoutMs = 3500;
 constexpr std::chrono::milliseconds MinSendInterval{4};
 constexpr std::chrono::milliseconds PingInterval{100};
@@ -77,15 +72,6 @@ uint32_t NowUs()
     return static_cast<uint32_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
 }
 
-// Not encrypted. Its layout must never change: this is how any two versions recognize each other.
-struct Greeting
-{
-    char magic[3];
-    char version;
-    uint8_t nonce[16];
-};
-static_assert(sizeof(Greeting) == 20, "wire format");
-
 // Sent by the client right after its Hello.
 struct Introduction
 {
@@ -95,71 +81,37 @@ struct Introduction
 static_assert(sizeof(Introduction) == 80, "wire format");
 constexpr size_t IntroductionFrameSize = sizeof(Introduction) + CipherStream::TagSize;
 
-Key256 SessionKey(const Key256& master, const char* label, const Greeting& host, const Greeting& guest)
+bool Introduce(Session& session, bool isHost, ClientInfo& client)
 {
-    std::string text(label);
-    text.append(reinterpret_cast<const char*>(host.nonce), sizeof(host.nonce));
-    text.append(reinterpret_cast<const char*>(guest.nonce), sizeof(guest.nonce));
-    return DeriveKey(master, text);
-}
-}
-
-bool Link::Handshake(const Key256& master, bool isHost, ClientInfo& client, CipherStream& tx, CipherStream& rx,
-                     LinkResult& failure)
-{
-    failure = LinkResult::HandshakeFailed;
-    Greeting mine{}, theirs{};
-    std::memcpy(mine.magic, Magic, sizeof(Magic));
-    mine.version = ProtocolVersion;
-    if (!RandomBytes(mine.nonce, sizeof(mine.nonce))) return false;
-    if (!SendAll(m_socket, &mine, sizeof(mine)) || !ReceiveAll(m_socket, &theirs, sizeof(theirs))) return false;
-    if (std::memcmp(theirs.magic, Magic, sizeof(Magic)) != 0) return false;
-    if (theirs.version != ProtocolVersion)
-    {
-        failure = LinkResult::WrongVersion;
-        return false;
-    }
-
-    const Greeting& host = isHost ? mine : theirs;
-    const Greeting& guest = isHost ? theirs : mine;
-    const Key256 hostToGuest = SessionKey(master, "host->guest", host, guest);
-    const Key256 guestToHost = SessionKey(master, "guest->host", host, guest);
-    tx.Init(isHost ? hostToGuest : guestToHost);
-    rx.Init(isHost ? guestToHost : hostToGuest);
-
-    // Both sides prove that they know the code: a Hello made with another code does not decrypt.
-    Msg hello;
-    hello.type = MsgType::Hello;
-    uint8_t frame[FrameSize];
-    if (!SendMessages(tx, {hello}) || !ReceiveAll(m_socket, frame, sizeof(frame))) return false;
-
-    Msg reply;
-    if (!rx.Open(frame, sizeof(Msg), reinterpret_cast<uint8_t*>(&reply)) || reply.type != MsgType::Hello)
-    {
-        failure = LinkResult::WrongCode;
-        return false;
-    }
-
     Introduction introduction{};
-    uint8_t introductionFrame[IntroductionFrameSize];
+    uint8_t frame[IntroductionFrameSize];
     if (!isHost)
     {
         const std::string name = CleanName(client.name);
         std::ranges::copy(client.id, introduction.id);
         std::ranges::copy(name, introduction.name);
-        tx.Seal(reinterpret_cast<const uint8_t*>(&introduction), sizeof(introduction), introductionFrame);
-        return SendAll(m_socket, introductionFrame, sizeof(introductionFrame));
+        session.tx.Seal(reinterpret_cast<const uint8_t*>(&introduction), sizeof(introduction), frame);
+        return SendAll(session.socket, frame, sizeof(frame));
     }
-    if (!ReceiveAll(m_socket, introductionFrame, sizeof(introductionFrame))
-        || !rx.Open(introductionFrame, sizeof(introduction), reinterpret_cast<uint8_t*>(&introduction)))
+    if (!ReceiveAll(session.socket, frame, sizeof(frame))
+        || !session.rx.Open(frame, sizeof(introduction), reinterpret_cast<uint8_t*>(&introduction)))
         return false;
     std::ranges::copy(introduction.id, client.id.begin());
     client.name = CleanName({introduction.name, std::ranges::find(introduction.name, '\0')});
     return true;
 }
 
+bool SendMessages(Session& session, const std::vector<Msg>& messages)
+{
+    std::vector<uint8_t> wire(messages.size() * FrameSize);
+    for (size_t i = 0; i < messages.size(); ++i)
+        session.tx.Seal(reinterpret_cast<const uint8_t*>(&messages[i]), sizeof(Msg), &wire[i * FrameSize]);
+    return SendAll(session.socket, wire.data(), wire.size());
+}
+}
+
 LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, ClientInfo& client, const std::function<void()>& onReady,
-                     const std::function<void(const Msg&)>& onMessage)
+                     const std::function<void(const Msg&)>& onMessage, const std::function<void(Session&)>& onClipboard)
 {
     PrepareForInput(socket, DeadPeerTimeoutMs);
     {
@@ -167,33 +119,17 @@ LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, ClientInf
         m_socket = socket;
     }
 
-    LinkResult result = LinkResult::HandshakeFailed;
-    CipherStream tx, rx;
-    if (Handshake(master, isHost, client, tx, rx, result))
+    Session session{.socket = socket, .tx = {}, .rx = {}};
+    Purpose purpose = Purpose::Input;
+    LinkResult result = Greet(session, master, isHost, purpose).value_or(LinkResult::Disconnected);
+    if (result == LinkResult::Disconnected && purpose == Purpose::Clipboard)
     {
-        {
-            std::scoped_lock lock(m_queueMutex);
-            m_queue.clear();
-            m_urgent = false;
-            m_open = true;
-        }
-        TakePing();
-        std::thread sender([&] { SendLoop(tx); });
-        // Only now: whoever does not know the code gets no priority. On its own thread, because Windows may have to start a service
-        // for it, and the input must not wait for that.
-        std::thread priority([socket] { Prioritize(socket); });
-        onReady();
-        ReceiveLoop(rx, onMessage);
-
-        {
-            std::scoped_lock lock(m_queueMutex);
-            m_open = false;
-        }
-        m_queueSignal.notify_all();
-        Shutdown(socket);
-        sender.join();
-        priority.join();
-        result = LinkResult::Disconnected;
+        if (onClipboard) onClipboard(session);
+    }
+    else if (result == LinkResult::Disconnected)
+    {
+        if (Introduce(session, isHost, client)) Talk(session, onReady, onMessage);
+        else result = LinkResult::HandshakeFailed;
     }
 
     {
@@ -204,15 +140,41 @@ LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, ClientInf
     return result;
 }
 
+void Link::Talk(Session& session, const std::function<void()>& onReady, const std::function<void(const Msg&)>& onMessage)
+{
+    {
+        std::scoped_lock lock(m_queueMutex);
+        m_queue.clear();
+        m_urgent = false;
+        m_open = true;
+    }
+    TakePing();
+    std::thread sender([&] { SendLoop(session); });
+    // Only now: whoever does not know the code gets no priority. On its own thread, because Windows may have to start a service for
+    // it, and the input must not wait for that. The clipboard gets none: that is what the mouse has to overtake.
+    std::thread priority([socket = session.socket] { Prioritize(socket); });
+    onReady();
+    ReceiveLoop(session, onMessage);
+
+    {
+        std::scoped_lock lock(m_queueMutex);
+        m_open = false;
+    }
+    m_queueSignal.notify_all();
+    Shutdown(session.socket);
+    sender.join();
+    priority.join();
+}
+
 // Until the link breaks or something forged comes.
-void Link::ReceiveLoop(CipherStream& rx, const std::function<void(const Msg&)>& onMessage)
+void Link::ReceiveLoop(Session& session, const std::function<void(const Msg&)>& onMessage)
 {
     LateMoves moves(onMessage);
     std::array<uint8_t, MaxFramesAtOnce * FrameSize> buffer;
     size_t size = 0;
     for (;;)
     {
-        const size_t more = ReceiveSome(m_socket, buffer.data() + size, buffer.size() - size);
+        const size_t more = ReceiveSome(session.socket, buffer.data() + size, buffer.size() - size);
         if (!more) return;
         size += more;
 
@@ -220,7 +182,7 @@ void Link::ReceiveLoop(CipherStream& rx, const std::function<void(const Msg&)>& 
         for (; size - used >= FrameSize; used += FrameSize)
         {
             Msg msg;
-            if (!rx.Open(&buffer[used], sizeof(Msg), reinterpret_cast<uint8_t*>(&msg))) return moves.Finish();
+            if (!session.rx.Open(&buffer[used], sizeof(Msg), reinterpret_cast<uint8_t*>(&msg))) return moves.Finish();
             if (msg.type == MsgType::Ping)
             {
                 // Time of receipt; SendLoop replaces it with the waiting time.
@@ -294,7 +256,7 @@ PingStats Link::TakePing()
 
 // A 1000-8000 Hz mouse would flood Wi-Fi with packets, so movements within MinSendInterval are merged. A click or a key does not
 // wait, and takes along what came before it.
-void Link::SendLoop(CipherStream& tx)
+void Link::SendLoop(Session& session)
 {
     KeepThreadFast();
     std::vector<Msg> batch;
@@ -328,7 +290,7 @@ void Link::SendLoop(CipherStream& tx)
         }
         if (batch.empty()) continue;
 
-        if (!SendMessages(tx, batch))
+        if (!SendMessages(session, batch))
         {
             Interrupt();
             return;
@@ -336,12 +298,4 @@ void Link::SendLoop(CipherStream& tx)
         // Service messages must not delay the movement that comes right after them.
         if (hasInput) nextInput = std::chrono::steady_clock::now() + MinSendInterval;
     }
-}
-
-bool Link::SendMessages(CipherStream& tx, const std::vector<Msg>& messages) const
-{
-    std::vector<uint8_t> wire(messages.size() * FrameSize);
-    for (size_t i = 0; i < messages.size(); ++i)
-        tx.Seal(reinterpret_cast<const uint8_t*>(&messages[i]), sizeof(Msg), &wire[i * FrameSize]);
-    return SendAll(m_socket, wire.data(), wire.size());
 }

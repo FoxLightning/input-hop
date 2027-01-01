@@ -11,10 +11,12 @@
 #include <vector>
 
 #include "ClientList.h"
+#include "CopyRouter.h"
 #include "Desktop.h"
 #include "HostInput.h"
 #include "Link.h"
 #include "Release.h"
+#include "SharedClipboard.h"
 #include "Status.h"
 
 // What the window shows about a client.
@@ -27,6 +29,7 @@ struct ClientState
     Version version = 0; // 0: it is not connected or is 4.0.0, which does not tell it.
     std::optional<UpdateState> update = {}; // None: it has the right version.
     bool test = false; // Its version is not released yet.
+    CopyState copy = {};
 };
 
 // The host: every client has its own connection and thread, so a slow one does not stop the others. One thread, the one in Run,
@@ -35,8 +38,9 @@ class HostServer
 {
 public:
     // onClients: something in Clients has changed. Both functions are called on different threads and must not wait.
-    HostServer(Desktop& desktop, Capture& capture, std::function<void(Status)> onStatus, std::function<void()> onClients,
-               uint16_t port, Ip4 listenOn);
+    // clipboard: the one of this computer.
+    HostServer(Desktop& desktop, Capture& capture, SharedClipboard& clipboard, std::function<void(Status)> onStatus,
+               std::function<void()> onClients, uint16_t port, Ip4 listenOn);
 
     // Blocks the thread until stop is set.
     void Run(const Key256& master, const std::atomic<bool>& stop);
@@ -62,6 +66,12 @@ public:
     void SetReleased(Version version);
     // Those who have another version and can update themselves.
     void UpdateClients();
+    // Off: no computer gets what another one has copied.
+    void SetClipboard(bool on) { m_clipboardOn = on; }
+    // From the clipboard of this computer.
+    void HandleClipboard(const Msg& msg);
+    // What is with the clipboard of this computer.
+    [[nodiscard]] CopyState OwnCopy() const { return m_router.StateOf(CopyRouter::Host); }
 
 private:
     struct Connection;
@@ -73,17 +83,22 @@ private:
     void TakeNews();
     void Meet(const ConnectionPtr& connection);
     void GiveClients();
+    void RouteCopies();
     void Report();
     void Change(const std::function<void(ClientList&)>& change);
     [[nodiscard]] ConnectionPtr FindOnline(const ClientId& id) const;
 
     Capture& m_capture;
+    SharedClipboard& m_clipboard;
     std::function<void(Status)> m_onStatus;
     std::function<void()> m_onClients;
     const uint16_t m_port;
     const Ip4 m_listenOn;
     HostInput m_input;
     std::atomic<uint32_t> m_active{0}; // The connection that has the cursor, or 0.
+    CopyRouter m_router;
+    std::atomic<bool> m_clipboardOn{true};
+    std::atomic<int> m_transfers{0}; // Connections that are only for the clipboard.
 
     mutable std::mutex m_mutex; // For the next seven. Nothing slow happens while it is locked.
     ClientList m_list;

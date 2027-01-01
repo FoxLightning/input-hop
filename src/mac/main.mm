@@ -6,7 +6,10 @@
 #include <string>
 
 #include "Bridge.h"
+#include "MacClipboard.h"
 #include "MacDesktop.h"
+#include "MacProgress.h"
+#include "MacText.h"
 #include "MacUpdates.h"
 #include "System.h"
 #include "Texts.h"
@@ -14,9 +17,9 @@
 namespace
 {
 NSString* const KeyRunning = @"running";
-// The columns of a row, as in the windows on Windows and Linux: who and where, what is with it, and two buttons.
-constexpr CGFloat FieldWidth = 268, StatusWidth = 140, ActionWidth = 100, SettingsWidth = 92, Gap = 6;
-constexpr CGFloat RowHeight = 40, RowWidth = FieldWidth + StatusWidth + ActionWidth + SettingsWidth + 3 * Gap;
+// The columns of a row, as in the windows on Windows and Linux: who and where, what is with it, its clipboard, and two buttons.
+constexpr CGFloat FieldWidth = 268, StatusWidth = 140, CopyWidth = 190, ActionWidth = 100, SettingsWidth = 92, Gap = 6;
+constexpr CGFloat RowHeight = 40, RowWidth = FieldWidth + StatusWidth + CopyWidth + ActionWidth + SettingsWidth + 4 * Gap;
 constexpr CGFloat SettingsWindowWidth = 300;
 
 // To be done: a Mac can only be the second computer for now. See docs/ADR/002_SharedCore.md.
@@ -32,19 +35,6 @@ public:
     void Hold() override {}
     void Release(ScreenPoint /*p*/) override {}
 };
-
-std::wstring Wide(NSString* text)
-{
-    NSData* data = [text dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
-    return {static_cast<const wchar_t*>(data.bytes), data.length / sizeof(wchar_t)};
-}
-
-NSString* FromWide(const std::wstring& text)
-{
-    return [[NSString alloc] initWithBytes:text.data()
-                                    length:text.size() * sizeof(wchar_t)
-                                  encoding:NSUTF32LittleEndianStringEncoding];
-}
 
 class PreferencesStore final : public SettingsStore
 {
@@ -129,8 +119,10 @@ NSStackView* Lines(NSArray<NSView*>* views)
     NSTextField* _statusLabel;
     NSButton* _startButton;
     NSTextField* _problemLabel;
+    NSString* _connectionProblem; // nil: none.
     NSTextField* _nameLabel;
     NSTextField* _ipLabel;
+    NSTextField* _copyLabel;
     NSTextField* _hintLabel;
     NSTextField* _updateLabel;
     NSButton* _updateButton;
@@ -138,18 +130,23 @@ NSStackView* Lines(NSArray<NSView*>* views)
     NSWindow* _settingsWindow;
     NSTextField* _speedField;
     NSButton* _loginBox;
+    NSButton* _clipboardBox;
     NSButton* _updatesBox;
     NSPopUpButton* _channelList;
 
     PreferencesStore _store;
     std::unique_ptr<MacDesktop> _desktop;
     NoCapture _capture;
+    std::unique_ptr<MacClipboard> _clipboard;
     std::unique_ptr<Bridge> _bridge;
+    MacProgress* _progress;
+    NSTimer* _progressTimer;
     std::unique_ptr<MacUpdates> _updates;
     std::unique_ptr<Updater> _updater;
     BOOL _running;
     BOOL _connected;
     id<NSObject> _activity;
+    id<NSObject> _transfer; // While something is copied from or to this Mac.
     NSTimer* _timer;
 }
 
@@ -157,10 +154,11 @@ NSStackView* Lines(NSArray<NSView*>* views)
 {
     (void)notification;
     _desktop = std::make_unique<MacDesktop>();
+    _clipboard = std::make_unique<MacClipboard>();
     __weak AppDelegate* weakSelf = self;
     // Called from the thread of the connection.
     _bridge = std::make_unique<Bridge>(
-        *_desktop, _capture,
+        *_desktop, _capture, *_clipboard,
         [weakSelf](Status status)
         {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -174,6 +172,8 @@ NSStackView* Lines(NSArray<NSView*>* views)
             });
         });
 
+    _progress = [[MacProgress alloc] initWithClipboard:_bridge->Clipboard()];
+    _clipboard->OnReady([weakSelf] { [weakSelf showReady]; });
     [self buildMainMenu];
     [self buildStatusItem];
     [self buildWindow];
@@ -196,6 +196,16 @@ NSStackView* Lines(NSArray<NSView*>* views)
                                       }];
     if ([NSUserDefaults.standardUserDefaults boolForKey:KeyRunning]) [self start];
     else [self showWindow];
+}
+
+// At the end macOS wants all data that was promised, and that would begin a transfer. applicationWillTerminate comes after it.
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app
+{
+    (void)app;
+    // A program may be waiting for a paste just now.
+    [self halt];
+    _clipboard->End();
+    return NSTerminateNow;
 }
 
 - (void)applicationWillTerminate:(NSNotification*)notification
@@ -296,8 +306,13 @@ NSStackView* Lines(NSArray<NSView*>* views)
     _startButton = [NSButton buttonWithTitle:FromWide(StartText(false, false)) target:self action:@selector(toggle)];
     _startButton.keyEquivalent = @"\r";
     SetWidth(_startButton, ActionWidth);
-    NSStackView* hostRow = [NSStackView stackViewWithViews:@[ _addressField, _statusLabel, _startButton ]];
-    hostRow.spacing = Gap;
+    NSStackView* state = [NSStackView stackViewWithViews:@[ _addressField, _statusLabel ]];
+    state.spacing = Gap;
+    NSView* noSettings = [[NSView alloc] init];
+    SetWidth(noSettings, SettingsWidth);
+    NSStackView* start = [NSStackView stackViewWithViews:@[ _startButton, noSettings ]];
+    start.spacing = Gap;
+    NSStackView* hostRow = Ends(state, start, RowWidth);
     _problemLabel = LongLabel();
 
     // Not "This PC": nobody calls a Mac so.
@@ -307,7 +322,14 @@ NSStackView* Lines(NSArray<NSView*>* views)
     for (NSTextField* label in @[ _nameLabel, _ipLabel ]) label.selectable = YES;
     NSButton* settingsButton = [NSButton buttonWithTitle:FromWide(SettingsText) target:self action:@selector(showSettings)];
     SetWidth(settingsButton, SettingsWidth);
-    NSStackView* ownRow = Ends(Lines(@[ _nameLabel, _ipLabel ]), settingsButton, RowWidth);
+    _copyLabel = Label(L"");
+    _copyLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    SetWidth(_copyLabel, CopyWidth);
+    NSView* noAction = [[NSView alloc] init];
+    SetWidth(noAction, ActionWidth);
+    NSStackView* copyAndSettings = [NSStackView stackViewWithViews:@[ _copyLabel, noAction, settingsButton ]];
+    copyAndSettings.spacing = Gap;
+    NSStackView* ownRow = Ends(Lines(@[ _nameLabel, _ipLabel ]), copyAndSettings, RowWidth);
     for (NSStackView* row in @[ hostRow, ownRow ]) [row.heightAnchor constraintEqualToConstant:RowHeight].active = YES;
 
     _hintLabel = LongLabel();
@@ -339,6 +361,7 @@ NSStackView* Lines(NSArray<NSView*>* views)
     _speedField = [NSTextField textFieldWithString:@""];
     SetWidth(_speedField, 60);
     _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:nil action:nil];
+    _clipboardBox = [NSButton checkboxWithTitle:FromWide(ShareClipboardText) target:nil action:nil];
     _updatesBox = [NSButton checkboxWithTitle:FromWide(CheckUpdatesText) target:nil action:nil];
     _channelList = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     for (const wchar_t* name : ChannelNames) [_channelList addItemWithTitle:FromWide(name)];
@@ -350,6 +373,7 @@ NSStackView* Lines(NSArray<NSView*>* views)
     NSStackView* stack = [NSStackView stackViewWithViews:@[
         [NSStackView stackViewWithViews:@[ [NSTextField labelWithString:@"Cursor speed, %:"], _speedField ]],
         _loginBox,
+        _clipboardBox,
         _updatesBox,
         [NSStackView stackViewWithViews:@[ Label(ChannelText), _channelList ]],
         Ends([[NSView alloc] init], [NSStackView stackViewWithViews:@[ cancel, ok ]], SettingsWindowWidth),
@@ -366,6 +390,7 @@ NSStackView* Lines(NSArray<NSView*>* views)
         const Settings settings = [self settings];
         _speedField.stringValue = FromWide(std::to_wstring(settings.speedPercent));
         _loginBox.state = [self startsAtLogin] ? NSControlStateValueOn : NSControlStateValueOff;
+        _clipboardBox.state = settings.shareClipboard ? NSControlStateValueOn : NSControlStateValueOff;
         _updatesBox.state = settings.checkUpdates ? NSControlStateValueOn : NSControlStateValueOff;
         [_channelList selectItemAtIndex:settings.testChannel];
         [_settingsWindow makeFirstResponder:_speedField];
@@ -391,9 +416,18 @@ NSStackView* Lines(NSArray<NSView*>* views)
 {
     NSString* line = notice ?: StatusLine(status);
     _statusLabel.stringValue = FromWide(notice ? NotAllowedText : ConnectionText(status, {}));
-    _problemLabel.stringValue = notice || IsProblem(status) ? line : @"";
+    _connectionProblem = notice || IsProblem(status) ? line : nil;
+    [self showProblem];
     _menuStatus.title = line;
     _statusItem.button.toolTip = [@"InputHop: " stringByAppendingString:line];
+}
+
+// The connection first: without it nothing can be inserted.
+- (void)showProblem
+{
+    NSString* text = _connectionProblem ?: FromWide(CopyProblemText(_bridge->Clipboard().Now().state.problem));
+    if ([_problemLabel.stringValue isEqualToString:text]) return;
+    _problemLabel.stringValue = text;
     [_window setContentSize:_window.contentView.fittingSize];
 }
 
@@ -433,6 +467,7 @@ NSStackView* Lines(NSArray<NSView*>* views)
     Settings settings = [self settings];
     settings.speedPercent = ParseSpeed(Wide(_speedField.stringValue), settings.speedPercent);
     settings.checkUpdates = _updatesBox.state == NSControlStateValueOn;
+    settings.shareClipboard = _clipboardBox.state == NSControlStateValueOn;
     SaveSettings(_store, settings);
     _bridge->Update(settings);
     _updater->SetChannel(_channelList.indexOfSelectedItem == 1);
@@ -471,6 +506,44 @@ NSStackView* Lines(NSArray<NSView*>* views)
 - (void)takeNews
 {
     _updater->TakeNews();
+    [self showCopy];
+}
+
+- (void)showReady
+{
+    [_progress showReady];
+}
+
+// What is with the clipboard of this Mac.
+- (void)showCopy
+{
+    const CopyState copy = _bridge->Clipboard().Now().state;
+    _copyLabel.stringValue = FromWide(CopyText(copy));
+    [self showProblem];
+    [_progress refresh:_clipboard->IsLate()];
+    // The user may work on another computer meanwhile, and then this one would fall asleep.
+    const BOOL busy = copy.getting.kind != CopyKind::None || copy.giving.kind != CopyKind::None;
+    if (busy && !_transfer)
+        _transfer = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated
+                                                                 reason:@"Copying to another computer"];
+    if (!busy && _transfer)
+    {
+        [NSProcessInfo.processInfo endActivity:_transfer];
+        _transfer = nil;
+    }
+    // The transfer may stop sending news: then nobody else would show the window or hide it.
+    const BOOL getting = copy.getting.kind != CopyKind::None;
+    if (getting == (_progressTimer != nil)) return;
+    [_progressTimer invalidate];
+    _progressTimer = nil;
+    if (!getting) return;
+    __weak AppDelegate* weakSelf = self;
+    _progressTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+                                                     repeats:YES
+                                                       block:^(NSTimer* timer) {
+                                                         (void)timer;
+                                                         [weakSelf showCopy];
+                                                       }];
 }
 
 - (void)showUpdate

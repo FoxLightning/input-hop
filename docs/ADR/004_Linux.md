@@ -49,5 +49,5 @@ This comes from its source code. The held button, the held key, the layout and t
 - The portal ends the whole session if barriers are placed for screens that have just changed. So `LinuxCapture` waits for the new screens first.
 - If the portal of the client crashes, InputHop asks for a new session by itself, up to five times in a row. The stored permission makes this possible without a question. If the user stops the session in KDE, it stays stopped. The host would have to ask, so it waits for **Start**.
 - Wayland does not tell where the cursor is. If the mouse of the second computer has moved it, the cursor jumps back at the next movement.
-- Building needs Qt 6 and libei, the tests also libeis.
+- Building needs Qt 6 and libei, since 5.0.0 also libfuse, libwayland and wayland-protocols, the tests also libeis.
 - The same portals exist in GNOME. It has not been tried.

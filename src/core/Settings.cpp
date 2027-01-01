@@ -17,6 +17,7 @@ constexpr const wchar_t* Speed = L"speed";
 constexpr const wchar_t* Id = L"id";
 constexpr const wchar_t* Updates = L"updates";
 constexpr const wchar_t* ChannelName = L"channel";
+constexpr const wchar_t* ClipboardName = L"clipboard";
 
 int ParseNumber(const std::wstring& text, int otherwise, int min, int max)
 {
@@ -37,6 +38,7 @@ Settings LoadSettings(const SettingsStore& store)
     if (!FromHex(store.Read(Id), s.id.data(), s.id.size())) RandomBytes(s.id.data(), s.id.size());
     s.checkUpdates = store.Read(Updates) != L"0";
     s.testChannel = store.Read(ChannelName) == L"test";
+    s.shareClipboard = store.Read(ClipboardName) != L"0";
     return s;
 }
 
@@ -50,6 +52,7 @@ void SaveSettings(SettingsStore& store, const Settings& settings)
     store.Write(Id, ToHex(settings.id.data(), settings.id.size()));
     store.Write(Updates, settings.checkUpdates ? L"1" : L"0");
     store.Write(ChannelName, settings.testChannel ? L"test" : L"release");
+    store.Write(ClipboardName, settings.shareClipboard ? L"1" : L"0");
 }
 
 std::wstring ToHex(const uint8_t* data, size_t size)

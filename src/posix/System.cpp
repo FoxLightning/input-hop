@@ -8,6 +8,8 @@
 #include <pthread.h>
 #endif
 
+const NameRules OwnNameRules{};
+
 bool RandomBytes(void* out, size_t size)
 {
     constexpr size_t MaxAtOnce = 256;
@@ -35,5 +37,12 @@ void KeepThreadFast()
 {
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+}
+
+void KeepThreadSlow()
+{
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #endif
 }

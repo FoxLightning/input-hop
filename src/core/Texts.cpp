@@ -20,6 +20,25 @@ std::wstring VersionText(Version version)
 }
 
 const wchar_t* TestMark(bool test) { return test ? L" Test" : L""; }
+
+std::wstring CountText(const CopyInfo& info)
+{
+    switch (info.kind)
+    {
+    case CopyKind::Text: return L"text";
+    case CopyKind::Folder: return L"folder";
+    default: return std::to_wstring(info.count) + (info.count == 1 ? L" file" : L" files");
+    }
+}
+
+// Inserting 2/3 files
+std::wstring GettingText(const CopyState& state)
+{
+    const bool several = state.getting.kind == CopyKind::Files && state.getting.count > 1 && state.current;
+    return L"Inserting " + (several ? std::to_wstring(state.current) + L"/" : L"") + CountText(state.getting);
+}
+
+std::wstring PercentText(const CopyState& state) { return L" " + std::to_wstring(state.percent) + L"%"; }
 }
 
 std::wstring TitleText(bool test) { return std::wstring(L"InputHop " INPUTHOP_VERSION) + TestMark(test); }
@@ -160,3 +179,61 @@ std::wstring ClientText(const ClientState& client, const PingStats& ping, bool r
 }
 
 const wchar_t* PauseText(bool paused) { return paused ? L"Resume" : L"Pause"; }
+
+std::wstring CopyText(const CopyState& state)
+{
+    if (state.getting.kind != CopyKind::None)
+        return GettingText(state) + PercentText(state) + (state.waiting ? L", +" + std::to_wstring(state.waiting) : L"");
+    if (state.giving.kind != CopyKind::None) return L"Copying " + CountText(state.giving);
+    if (state.problem != CopyProblem::None && state.problem != CopyProblem::LeftOut && state.problem != CopyProblem::Cancelled)
+        return L"Not inserted";
+    return state.copied.kind == CopyKind::None ? L"" : L"Copied " + CountText(state.copied);
+}
+
+std::wstring CopyProblemText(CopyProblem problem)
+{
+    switch (problem)
+    {
+    case CopyProblem::None:
+    case CopyProblem::Cancelled: return {};
+    case CopyProblem::Unreachable:
+        return L"Not inserted: the two computers cannot connect to each other. Allow InputHop in the firewall of one of them.";
+    case CopyProblem::Gone: return L"Not inserted: the other computer does not have it any more.";
+    case CopyProblem::Lost: return L"Not inserted: the connection to the other computer has ended.";
+    case CopyProblem::TooLarge: return L"Not inserted: it is too large.";
+    case CopyProblem::NoSpace: return L"Not inserted: there is not enough free space.";
+    case CopyProblem::Changed: return L"Not inserted: a file has changed in the meantime. Copy it again.";
+    case CopyProblem::Disk: return L"Not inserted: the files cannot be written.";
+    case CopyProblem::Nothing:
+        return L"Not inserted: links, files that cannot be read, and names that do not work on both systems are left out.";
+    case CopyProblem::LeftOut:
+        return L"Some files were left out: links, files that cannot be read, or names that do not work on both systems.";
+    default: return L"Not inserted: the other computer has sent something wrong.";
+    }
+}
+
+std::wstring CopyProblemText(const CopyState& own, const std::vector<ClientState>& clients,
+                             const std::function<std::wstring(const KnownClient&)>& nameOf)
+{
+    // First what was not inserted at all.
+    for (const bool failed : {true, false})
+    {
+        const auto fits = [failed](CopyProblem problem) { return (problem != CopyProblem::LeftOut) == failed; };
+        if (std::wstring text = CopyProblemText(own.problem); !text.empty() && fits(own.problem)) return text;
+        for (const ClientState& c : clients)
+            if (const std::wstring text = CopyProblemText(c.copy.problem); !text.empty() && fits(c.copy.problem))
+                return nameOf(c.client) + L": " + text;
+    }
+    return {};
+}
+
+std::wstring ProgressText(const CopyState& state, const std::wstring& from)
+{
+    return GettingText(state) + (from.empty() ? L"" : L" from " + from);
+}
+
+std::wstring WaitingText(const CopyState& state)
+{
+    if (!state.waiting) return {};
+    return std::to_wstring(state.waiting) + (state.waiting == 1 ? L" more is waiting" : L" more are waiting");
+}

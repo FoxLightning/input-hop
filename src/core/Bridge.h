@@ -9,6 +9,7 @@
 #include "HostServer.h"
 #include "Link.h"
 #include "Settings.h"
+#include "SharedClipboard.h"
 #include "Status.h"
 
 class Bridge
@@ -18,11 +19,13 @@ public:
 
     // onClients: something about the clients of Host has changed, or there is an Order. Both functions are called on other
     // threads and must not wait.
-    // The tests take another port and listen only on this computer: otherwise the firewall asks about them.
-    Bridge(Desktop& desktop, Capture& capture, std::function<void(Status)> onStatus, std::function<void()> onClients,
-           uint16_t port = Port, Ip4 listenOn = AnyAddress)
+    // The tests take other ports and listen only on this computer: otherwise the firewall asks about them.
+    // clipboardPort: where a client takes connections for the clipboard.
+    Bridge(Desktop& desktop, Capture& capture, SystemClipboard& clipboard, std::function<void(Status)> onStatus,
+           std::function<void()> onClients, uint16_t port = Port, Ip4 listenOn = AnyAddress, uint16_t clipboardPort = Port)
         : m_desktop(desktop), m_onStatus(std::move(onStatus)), m_onNews(std::move(onClients)), m_port(port),
-          m_host(desktop, capture, m_onStatus, m_onNews, port, listenOn)
+          m_clipboard(clipboard, m_onNews, port, clipboardPort, listenOn),
+          m_host(desktop, capture, m_clipboard, m_onStatus, m_onNews, port, listenOn)
     {
     }
     ~Bridge() { Stop(); }
@@ -31,7 +34,9 @@ public:
     void Stop();
     // The clients of this computer. Can be asked and changed at any time.
     HostServer& Host() { return m_host; }
-    // Takes over the speed, also while connected. The rest needs a new Start.
+    // What is going on with the clipboard of this computer. A host also has it in Host, like that of its clients.
+    SharedClipboard& Clipboard() { return m_clipboard; }
+    // Takes over the speed and the clipboard, also while connected. The rest needs a new Start.
     void Update(const Settings& settings);
     bool Running() const { return m_thread.joinable(); }
     // To the host. The host asks Host for each of its clients.
@@ -55,6 +60,7 @@ private:
     std::function<void(Status)> m_onStatus;
     std::function<void()> m_onNews;
     const uint16_t m_port;
+    SharedClipboard m_clipboard;
     HostServer m_host;
     Settings m_settings;
     std::atomic<int> m_speedPercent{100};

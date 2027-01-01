@@ -13,6 +13,7 @@ struct Settings
     ClientId id{};          // Of this computer when it is a client.
     bool checkUpdates = true;
     bool testChannel = false; // Every computer has its own.
+    bool shareClipboard = true; // On a host it is for all computers, on a client only for this one.
 };
 
 // Keeps texts by their names. Every system has its own place for them.

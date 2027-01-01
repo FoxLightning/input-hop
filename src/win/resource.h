@@ -10,3 +10,4 @@
 #define IDC_UPDATES 16
 #define IDC_CHANNEL 17
 #define IDC_CHANNEL_LABEL 18
+#define IDC_CLIPBOARD 19

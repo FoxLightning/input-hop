@@ -3,6 +3,9 @@
 #include <windows.h>
 #include <bcrypt.h>
 
+// With \\?\ in front Windows itself has no limit that matters. But the list for the Explorer has room for 259 characters.
+const NameRules OwnNameRules{.windows = true, .longestPath = MAX_PATH - 1};
+
 bool RandomBytes(void* out, size_t size)
 {
     return BCRYPT_SUCCESS(
@@ -33,3 +36,5 @@ void KeepThreadFast()
         SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &never, sizeof(never));
     }
 }
+
+void KeepThreadSlow() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }

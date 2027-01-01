@@ -1,7 +1,9 @@
 #pragma once
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Bridge.h"
 #include "Version.h"
@@ -42,6 +44,24 @@ const wchar_t* PositionText(const std::optional<Side>& side);
 // What is with a client. reachable: something leads there, an edge or a shortcut.
 std::wstring ClientText(const ClientState& client, const PingStats& ping, bool reachable);
 const wchar_t* PauseText(bool paused); // For the button that keeps the cursor away from a client.
+
+// The shared clipboard.
+// For the column of its own in every row. Mostly empty.
+std::wstring CopyText(const CopyState& state);
+constexpr const wchar_t* LongestCopyText = L"Inserting 20/30 files 90%, +1"; // As wide as the column has to be. More is cut off.
+// Why something was not inserted. Empty if nothing is wrong.
+std::wstring CopyProblemText(CopyProblem problem);
+// The same for the whole window of a host: the first problem, and on which computer. Empty if nothing is wrong.
+std::wstring CopyProblemText(const CopyState& own, const std::vector<ClientState>& clients,
+                             const std::function<std::wstring(const KnownClient&)>& nameOf);
+// For the small window on the computer that gets something: what, from where, and what else is waiting.
+std::wstring ProgressText(const CopyState& state, const std::wstring& from);
+std::wstring WaitingText(const CopyState& state);
+// Only a Mac needs these: a program there does not wait long.
+constexpr const wchar_t* LateText = L"When it is ready, paste once more.";
+constexpr const wchar_t* ReadyText = L"It is here now. Paste once more.";
+constexpr const wchar_t* ShareClipboardText = L"Shared clipboard";
+constexpr const wchar_t* CancelText = L"Cancel";
 
 // The updates. offer: what the channel has. state: of this computer.
 std::wstring UpdateText(Version offer, Version own, UpdateState state);

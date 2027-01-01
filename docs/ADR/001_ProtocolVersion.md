@@ -19,7 +19,7 @@ The fourth byte of the greeting is the protocol version:
 | Bytes | Meaning |
 |---|---|
 | 0-2 | `MBR`: this is InputHop |
-| 3 | protocol version: `1` in InputHop 1.0.0, `2` in 2.0.0, `3` in 3.0.0, `4` in 4.0.0 |
+| 3 | protocol version: `1` in InputHop 1.0.0, `2` in 2.0.0, `3` in 3.0.0, `4` in 4.0.0, `5` in 5.0.0 |
 | 4-19 | random bytes for this connection |
 
 1. Each side sends its greeting first, then reads the other one.
@@ -27,7 +27,7 @@ The fourth byte of the greeting is the protocol version:
 3. Versions must be equal. There is no list of supported versions and no fallback to an older one.
 4. The size and layout of the greeting never change, so any two versions can recognize each other.
 
-**When to raise it:** when an older InputHop cannot work with the new one. Examples: another message format, another code length, another way to make keys. Raise it in `src/core/Link.cpp`, and raise the first number of the app version too.
+**When to raise it:** when an older InputHop cannot work with the new one. Examples: another message format, another code length, another way to make keys. Raise it in `src/core/Session.cpp`, and raise the first number of the app version too.
 
 **The app version** is separate. It is in `src/core/Version.h` and `res/app.manifest`, and the window shows it in its title. A release that keeps the protocol does not touch the protocol version.
 
