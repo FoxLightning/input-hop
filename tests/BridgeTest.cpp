@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <string>
+#include <thread>
 
 #include "Computers.h"
 #include "KeyNames.h"
@@ -20,6 +22,21 @@ class BridgeTest : public ComputersTest
 protected:
     void StartHost() { hostComputer.StartAsHost(master); }
     void StartGuest(const Key256& key) { guestComputer.StartAsClient(key, 1); }
+    // When the test itself plays the host.
+    static Socket TakeGuest(Socket listener)
+    {
+        Ip4 peer = 0;
+        if (WaitReadable(listener, 5000)) return AcceptLocal(listener, peer);
+        ADD_FAILURE() << "the client does not come";
+        return NoSocket;
+    }
+    void ExpectToStopAtOnce()
+    {
+        const auto start = std::chrono::steady_clock::now();
+        guest.Stop();
+        EXPECT_LT(std::chrono::steady_clock::now() - start, 1s);
+        EXPECT_EQ(guestStatus.Last(), Status::Stopped);
+    }
     // Does what comes from the other threads until the clients stand there.
     bool WaitForSide(Side side)
     {
@@ -140,13 +157,72 @@ TEST_F(BridgeTest, TheNextConnectionStartsAtTheNewSide)
 
 TEST_F(BridgeTest, StopsAtOnceWhileLookingForAName)
 {
-    Settings settings;
-    settings.isHost = false;
-    settings.address = L"no-such-computer-here";
-    const auto start = std::chrono::steady_clock::now();
-    guest.Start(settings, master);
-    guest.Stop();
-    EXPECT_LT(std::chrono::steady_clock::now() - start, 1s);
+    guestComputer.StartAsClient(master, 1, L"no-such-computer-here");
+    ASSERT_TRUE(WaitFor([&] { return guestStatus.Has(Status::Connecting); }));
+    std::this_thread::sleep_for(50ms); // Otherwise Stop comes before the search.
+    ExpectToStopAtOnce();
+}
+
+// Windows needs about two seconds to find out that nobody listens. Other systems know it at once.
+TEST_F(BridgeTest, StopsAtOnceWhileConnecting)
+{
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return guestStatus.Has(Status::Connecting); }));
+    std::this_thread::sleep_for(50ms);
+    ExpectToStopAtOnce();
+}
+
+TEST_F(BridgeTest, LooksForTheNameAgain)
+{
+    // No part of a name is longer than 63 characters, so the system says no without asking the network.
+    guestComputer.StartAsClient(master, 1, std::wstring(70, L'x'));
+    EXPECT_TRUE(WaitFor([&] { return guestStatus.Count(Status::HostNotFound) == 2; }));
+    ExpectToStopAtOnce();
+}
+
+TEST_F(BridgeTest, ConnectsWhenTheHostStartsLater)
+{
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return guestStatus.Has(Status::Unreachable); }));
+    StartHost();
+    EXPECT_TRUE(WaitFor([&] { return guestStatus.Last() == Status::Connected; }));
+}
+
+TEST_F(BridgeTest, WaitsBeforeTheNextAttempt)
+{
+    guestComputer.StartAsClient(master, 1, L"0.0.0.0"); // Every system refuses it at once.
+    ASSERT_TRUE(WaitFor([&] { return guestStatus.Has(Status::Unreachable); }));
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(guestStatus.Count(Status::Unreachable), 1);
+}
+
+// The host is InputHop 3.0.0, whose protocol version is '3'. Somebody may be updating it, so the client tries again.
+TEST_F(BridgeTest, SaysThatTheHostHasAnotherVersion)
+{
+    const Socket listener = Listen(port, ThisComputer);
+    ASSERT_NE(listener, NoSocket);
+    StartGuest(master);
+    const Socket old = TakeGuest(listener);
+    const uint8_t greeting[20] = {'M', 'B', 'R', '3'};
+    EXPECT_TRUE(SendAll(old, greeting, sizeof(greeting)));
+    EXPECT_TRUE(WaitFor([&] { return guestStatus.Last() == Status::WrongVersion; }));
+    Close(TakeGuest(listener));
+    Close(old);
+    Close(listener);
+}
+
+TEST_F(BridgeTest, AnotherProgramIsNotAHost)
+{
+    const Socket listener = Listen(port, ThisComputer);
+    ASSERT_NE(listener, NoSocket);
+    StartGuest(master);
+    const Socket other = TakeGuest(listener);
+    const std::string answer = "HTTP/1.1 400 Bad Request\r\n\r\n";
+    EXPECT_TRUE(SendAll(other, answer.data(), answer.size()));
+    EXPECT_TRUE(WaitFor([&] { return guestStatus.Last() == Status::Unreachable; }));
+    EXPECT_FALSE(guestStatus.Has(Status::Connected));
+    Close(other);
+    Close(listener);
 }
 
 TEST_F(BridgeTest, BothSidesNoticeAnotherCode)
@@ -157,6 +233,8 @@ TEST_F(BridgeTest, BothSidesNoticeAnotherCode)
     StartGuest(other);
     EXPECT_TRUE(WaitFor([&] { return hostStatus.Has(Status::WrongCode) && guestStatus.Has(Status::WrongCode); }));
     EXPECT_EQ(hostCapture.host, nullptr);
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(guestStatus.Count(Status::WrongCode), 1) << "it must not flood the host";
 }
 
 TEST_F(BridgeTest, SaysThatTheMouseCannotBeCaptured)

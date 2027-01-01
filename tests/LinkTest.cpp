@@ -8,6 +8,7 @@
 #include <future>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "Loopback.h"
 
@@ -198,8 +199,9 @@ TEST_F(LinkTest, DropsMessagesPostedBeforeTheConnection)
     EXPECT_EQ(got, 2);
 }
 
-// A guest written from the description of the protocol, not from Link.cpp.
-class WireTest : public LinkTest
+// A guest written from the description of the protocol, not from Link.cpp. It has shown that it knows the code, but the host
+// does not know yet who it is.
+class HelloTest : public LinkTest
 {
 protected:
     static constexpr size_t FrameSize = 28;
@@ -207,7 +209,12 @@ protected:
     void SetUp() override
     {
         LinkTest::SetUp();
-        result = RunHost([this] { host.Post(Message(MsgType::Enter, 0x01020304, -2)); });
+        result = RunHost(
+            [this]
+            {
+                ready = true;
+                host.Post(Message(MsgType::Enter, 0x01020304, -2));
+            });
 
         uint8_t mine[20] = {'M', 'B', 'R', '4', 1, 2, 3}, theirs[20];
         ASSERT_TRUE(SendAll(guestSocket, mine, sizeof(mine)));
@@ -223,11 +230,6 @@ protected:
         tx.Init(derive("guest->host"));
         ASSERT_TRUE(Send({1}));
         ASSERT_EQ(Next()[0], 1) << "Hello";
-        std::array<uint8_t, 80> introduction{0xA1, 0xA2};
-        introduction[15] = 0xAF;
-        introduction[16] = 'P';
-        introduction[17] = 'C';
-        ASSERT_TRUE(Send(introduction));
     }
 
     void TearDown() override
@@ -255,8 +257,46 @@ protected:
         return plain;
     }
 
+    void ExpectRefused()
+    {
+        ASSERT_EQ(result.wait_for(2s), std::future_status::ready);
+        EXPECT_EQ(result.get(), LinkResult::HandshakeFailed);
+        EXPECT_FALSE(ready);
+        EXPECT_EQ(met.id, ClientId{});
+    }
+
+    std::array<uint8_t, 80> introduction{0xA1, 0xA2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAF, 'P', 'C'};
     CipherStream tx, rx;
     std::future<LinkResult> result;
+    bool ready = false; // Belongs to the host until there is a result.
+};
+
+TEST_F(HelloTest, RefusesAForgedIntroduction)
+{
+    std::array<uint8_t, 96> frame{};
+    tx.Seal(introduction.data(), introduction.size(), frame.data());
+    frame[0] ^= 1;
+    ASSERT_TRUE(SendAll(guestSocket, frame.data(), frame.size()));
+    ExpectRefused();
+}
+
+TEST_F(HelloTest, RefusesHalfAnIntroduction)
+{
+    std::array<uint8_t, 96> frame{};
+    tx.Seal(introduction.data(), introduction.size(), frame.data());
+    ASSERT_TRUE(SendAll(guestSocket, frame.data(), frame.size() / 2));
+    Close(std::exchange(guestSocket, NoSocket));
+    ExpectRefused();
+}
+
+class WireTest : public HelloTest
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(HelloTest::SetUp());
+        ASSERT_TRUE(Send(introduction));
+    }
 };
 
 TEST_F(WireTest, MessageLayout)

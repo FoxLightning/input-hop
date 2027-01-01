@@ -5,6 +5,7 @@
 #include <chrono>
 #include <functional>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -32,6 +33,11 @@ public:
         const std::scoped_lock lock(m_mutex);
         return std::ranges::find(m_all, s) != m_all.end();
     }
+    auto Count(Status s)
+    {
+        const std::scoped_lock lock(m_mutex);
+        return std::ranges::count(m_all, s);
+    }
     Status Last()
     {
         const std::scoped_lock lock(m_mutex);
@@ -52,11 +58,11 @@ struct Computer
     }
 
     void StartAsHost(const Key256& key) { bridge.Start(Settings{}, key); }
-    void StartAsClient(const Key256& key, uint8_t id)
+    void StartAsClient(const Key256& key, uint8_t id, const std::wstring& address = L"127.0.0.1")
     {
         Settings settings;
         settings.isHost = false;
-        settings.address = L"127.0.0.1";
+        settings.address = address;
         settings.id = {id};
         bridge.Start(settings, key);
     }

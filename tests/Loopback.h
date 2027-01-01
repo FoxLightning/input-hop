@@ -13,12 +13,12 @@ class LoopbackTest : public testing::Test
 {
 protected:
 #ifdef _WIN32
+    // Without WSACleanup: the search for a name may live longer than its test.
     LoopbackTest()
     {
         WSADATA data;
         WSAStartup(MAKEWORD(2, 2), &data);
     }
-    ~LoopbackTest() override { WSACleanup(); }
 #endif
 
     // A listening socket on a free port, only for this computer.
