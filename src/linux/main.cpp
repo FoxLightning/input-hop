@@ -200,7 +200,7 @@ private:
 
 Window::Window()
 {
-    setWindowTitle(AppName);
+    setWindowTitle(QString::fromWCharArray(WindowTitle));
     m_bridge.Host().SetList(LoadClients(m_store));
     m_clients = new ClientTable(m_bridge.Host());
     m_code->setMinimumWidth(FieldWidth * 2 / 3);

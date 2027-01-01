@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "../src/core/Version.h"
 #include "../src/win/resource.h"
 IDI_APP ICON "app.ico"
 1 24 "app.manifest"
@@ -28,10 +29,9 @@ BEGIN
     PUSHBUTTON "Cancel", IDCANCEL, 170, 54, 50, 14
 END
 
-// The same version is in app.manifest and mac/Info.plist.
 1 VERSIONINFO
-FILEVERSION 4,0,0,0
-PRODUCTVERSION 4,0,0,0
+FILEVERSION INPUTHOP_VERSION_NUMBERS
+PRODUCTVERSION INPUTHOP_VERSION_NUMBERS
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -40,9 +40,9 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "InputHop"
-            VALUE "FileVersion", "4.0.0"
+            VALUE "FileVersion", INPUTHOP_VERSION
             VALUE "ProductName", "InputHop"
-            VALUE "ProductVersion", "4.0.0"
+            VALUE "ProductVersion", INPUTHOP_VERSION
         END
     END
     BLOCK "VarFileInfo"

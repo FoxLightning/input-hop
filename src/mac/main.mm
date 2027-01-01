@@ -221,7 +221,7 @@ NSString* StatusLine(Status status)
         [_codeField.widthAnchor constraintEqualToConstant:FieldWidth],
         [_addressField.widthAnchor constraintEqualToConstant:FieldWidth],
     ]];
-    _window = [self windowWithTitle:@"InputHop"
+    _window = [self windowWithTitle:FromWide(WindowTitle)
                               views:@[
                                   [NSTextField labelWithString:@"Pairing code from the host:"],
                                   _codeField,

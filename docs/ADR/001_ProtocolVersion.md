@@ -29,7 +29,7 @@ The fourth byte of the greeting is the protocol version:
 
 **When to raise it:** when an older InputHop cannot work with the new one. Examples: another message format, another code length, another way to make keys. Raise it in `src/core/Link.cpp`, and raise the first number of the app version too.
 
-**The app version** is separate. It is in `res/app.rc`, `res/app.manifest` and `mac/Info.plist`. A release that keeps the protocol does not touch the protocol version.
+**The app version** is separate. It is in `src/core/Version.h`, `res/app.manifest` and `mac/Info.plist`, and the window shows it in its title. A release that keeps the protocol does not touch the protocol version.
 
 ## Why this way
 

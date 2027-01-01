@@ -3,8 +3,10 @@
 #include <string>
 
 #include "Bridge.h"
+#include "Version.h"
 
 // What the window says on every system. A system may add its own words.
+constexpr const wchar_t* WindowTitle = L"InputHop " INPUTHOP_VERSION;
 const wchar_t* StatusText(Status status);
 const wchar_t* MissingText(Missing missing);
 const wchar_t* StartText(bool isHost, bool running); // For the button that starts and stops.

@@ -603,7 +603,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     wc.lpszClassName = WindowClass;
     RegisterClassExW(&wc);
 
-    g_window = CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, AppName, WindowStyle, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100,
+    g_window = CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, WindowTitle, WindowStyle, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100,
                                nullptr, nullptr, instance, nullptr);
     if (!g_window) return 1;
 

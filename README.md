@@ -98,7 +98,7 @@ cmake --install build/linux
 
 **"The codes on the two computers do not match"**: type the code again.
 
-**"Different InputHop versions"**: install the same version on all computers, the Mac too. 4.0.0 does not connect to 3.0.0. InputHop 1.0.0 does not know this message: it shows "No connection" or keeps waiting. Its codes are also shorter: 8 characters, not 14.
+**"Different InputHop versions"**: install the same version on all computers, the Mac too. The version is in the title of the window. 4.0.0 does not connect to 3.0.0. InputHop 1.0.0 does not know this message: it shows "No connection" or keeps waiting. Its codes are also shorter: 8 characters, not 14.
 
 **"No connection"**:
 
