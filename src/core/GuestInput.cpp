@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "Screen.h"
 
@@ -10,11 +11,12 @@ void GuestInput::Handle(const Msg& msg)
     switch (msg.type)
     {
     case MsgType::Enter:
-        if (msg.a > static_cast<uint8_t>(Side::Bottom)) return;
-        m_returnSide = Opposite(static_cast<Side>(msg.a));
+        if (msg.a > NoSide) return;
         m_inside = true;
         m_restX = m_restY = 0;
-        PlaceCursor(EdgePoint(m_desktop, m_returnSide, msg.x), 0, 0);
+        if (msg.a == NoSide) return EnterWithoutEdge();
+        m_returnSide = Opposite(static_cast<Side>(msg.a));
+        PlaceCursor(EdgePoint(m_desktop, *m_returnSide, msg.x), 0, 0);
         break;
     case MsgType::Leave:
         ReleaseAll();
@@ -36,9 +38,20 @@ void GuestInput::Handle(const Msg& msg)
     }
 }
 
+void GuestInput::EnterWithoutEdge()
+{
+    m_returnSide.reset();
+    // Where it is now. If the system does not tell this: where it was, or in the middle.
+    const ScreenRect all = m_desktop.VirtualScreen();
+    ScreenPoint p = m_placed ? m_pos : ScreenPoint{std::midpoint(all.left, all.right), std::midpoint(all.top, all.bottom)};
+    m_desktop.ReadCursor(p);
+    PlaceCursor(ClampTo(p, m_desktop.MonitorRect(p)), 0, 0);
+}
+
 void GuestInput::PlaceCursor(ScreenPoint p, int32_t dx, int32_t dy)
 {
     m_pos = p;
+    m_placed = true;
     m_lastMove = m_desktop.NowMs();
     m_desktop.MoveCursor(p, dx, dy);
 }
@@ -62,13 +75,13 @@ void GuestInput::Move(int32_t dx, int32_t dy)
                            : m_returnSide == Side::Top   ? stepY < 0
                                                          : stepY > 0;
 
-    if (towardsHost && !m_held && CrossesEdge(m_desktop, m_pos, to, m_returnSide, INT32_MIN / 2))
+    if (m_returnSide && towardsHost && !m_held && CrossesEdge(m_desktop, m_pos, to, *m_returnSide, INT32_MIN / 2))
     {
         ReleaseAll();
         m_inside = false;
         Msg leave;
         leave.type = MsgType::Leave;
-        leave.x = EdgeRatio(m_desktop, to, m_returnSide);
+        leave.x = EdgeRatio(m_desktop, to, *m_returnSide);
         m_post(leave);
         return;
     }

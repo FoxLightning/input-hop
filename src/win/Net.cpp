@@ -37,7 +37,7 @@ Socket Listen(uint16_t port, Ip4 address)
     const BOOL exclusive = TRUE;
     setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive));
     const sockaddr_in addr = SocketAddress(address, port);
-    if (bind(s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0 && listen(s, 1) == 0) return s;
+    if (bind(s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0 && listen(s, 8) == 0) return s;
     closesocket(s);
     return NoSocket;
 }

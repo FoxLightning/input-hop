@@ -8,7 +8,7 @@ set(INSTALL_GTEST OFF)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(InputHopTests
-    BridgeTest.cpp CryptoTest.cpp GuestInputTest.cpp HostInputTest.cpp LinkTest.cpp NetTest.cpp ScreenTest.cpp
+    BridgeTest.cpp ClientListTest.cpp CryptoTest.cpp GuestInputTest.cpp HostInputTest.cpp HostServerTest.cpp LinkTest.cpp NetTest.cpp ScreenTest.cpp
     SettingsTest.cpp TextsTest.cpp)
 if(WIN32)
     target_sources(InputHopTests PRIVATE WindowsDesktopTest.cpp WindowsKeysTest.cpp)

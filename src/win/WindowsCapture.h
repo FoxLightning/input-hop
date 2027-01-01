@@ -7,7 +7,9 @@ class WindowsCapture final : public Capture
 public:
     bool Start(HostInput& host) override;
     void Stop() override;
-    void GuestLeft(int32_t ratio) override;
+    void Run(std::function<void()> task) override;
+    // The hooks see every movement, and HostInput knows the sides itself. Only the shortcuts may have to change.
+    void SetSides(const std::vector<Side>& sides) override;
 
     [[nodiscard]] bool AnyButtonDown() const override;
     [[nodiscard]] bool CursorIsCaptured() const override;

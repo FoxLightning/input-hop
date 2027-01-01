@@ -19,7 +19,8 @@ class NoCapture final : public Capture
 public:
     bool Start(HostInput& /*host*/) override { return false; }
     void Stop() override {}
-    void GuestLeft(int32_t /*ratio*/) override {}
+    void Run(std::function<void()> /*task*/) override {}
+    void SetSides(const std::vector<Side>& /*sides*/) override {}
     [[nodiscard]] bool AnyButtonDown() const override { return false; }
     [[nodiscard]] bool CursorIsCaptured() const override { return false; }
     void Hold() override {}
@@ -55,7 +56,7 @@ public:
 
 NSString* StatusLine(Status status)
 {
-    NSString* text = FromWide(StatusText(status, false));
+    NSString* text = FromWide(StatusText(status));
     // Only macOS asks whether a program may use the local network.
     if (status != Status::Unreachable) return text;
     return [text stringByAppendingString:@" Also check System Settings > Privacy & Security > Local Network."];
@@ -98,13 +99,15 @@ NSString* StatusLine(Status status)
     _desktop = std::make_unique<MacDesktop>();
     __weak AppDelegate* weakSelf = self;
     // Called from the thread of the connection.
-    _bridge = std::make_unique<Bridge>(*_desktop, _capture,
-                                       [weakSelf](Status status)
-                                       {
-                                           dispatch_async(dispatch_get_main_queue(), ^{
-                                             [weakSelf bridgeStatus:status];
-                                           });
-                                       });
+    _bridge = std::make_unique<Bridge>(
+        *_desktop, _capture,
+        [weakSelf](Status status)
+        {
+            dispatch_async(dispatch_get_main_queue(), ^{
+              [weakSelf bridgeStatus:status];
+            });
+        },
+        [] {});
 
     [self buildMainMenu];
     [self buildStatusItem];

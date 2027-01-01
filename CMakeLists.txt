@@ -37,8 +37,8 @@ target_include_directories(monocypher SYSTEM PUBLIC third_party/monocypher)
 
 # Everything except the window, so that the tests can link it. src/core must not include system headers.
 add_library(InputHopCore STATIC
-    src/core/Bridge.cpp src/core/Crypto.cpp src/core/GuestInput.cpp src/core/HostInput.cpp src/core/Link.cpp
-    src/core/Settings.cpp src/core/Texts.cpp)
+    src/core/Bridge.cpp src/core/ClientList.cpp src/core/Crypto.cpp src/core/GuestInput.cpp src/core/HostInput.cpp
+    src/core/HostServer.cpp src/core/Link.cpp src/core/Settings.cpp src/core/Texts.cpp)
 target_include_directories(InputHopCore PUBLIC src/core)
 target_link_libraries(InputHopCore PUBLIC monocypher)
 if(MSVC)
@@ -84,7 +84,8 @@ else()
 
         find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Widgets)
         add_executable(InputHop
-            src/linux/LinuxCapture.cpp src/linux/main.cpp src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
+            src/linux/ClientTable.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp src/linux/PortalSession.cpp
+            src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
         target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Widgets)
         qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.eamirus.inputhop.png)

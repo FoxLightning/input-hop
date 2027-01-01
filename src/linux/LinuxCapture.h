@@ -18,14 +18,14 @@ public:
 
     // Asks the user. It has to be done before Start, because Start must not wait for a person.
     // onReady: they agreed. onClosed: the user or the desktop has refused or ended it. Both are called on the other thread.
-    void Open(Side side, std::function<void()> onReady, std::function<void()> onClosed);
+    void Open(std::function<void()> onReady, std::function<void()> onClosed);
     void Close();
-    // The desktop has to know the side in advance.
-    void SetSide(Side side);
 
     bool Start(HostInput& host) override;
     void Stop() override;
-    void GuestLeft(int32_t ratio) override;
+    void Run(std::function<void()> task) override;
+    // The desktop has to know them in advance.
+    void SetSides(const std::vector<Side>& sides) override;
 
     // HostInput asks this only when it decides about crossing by itself, and here the desktop does.
     [[nodiscard]] bool AnyButtonDown() const override { return false; }

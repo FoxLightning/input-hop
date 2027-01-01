@@ -22,6 +22,15 @@ bool RandomBytes(void* out, size_t size)
     return true;
 }
 
+std::string OwnName()
+{
+    char name[256]{};
+    if (gethostname(name, sizeof(name) - 1) != 0) return {};
+    // Without the network after it, like ".local".
+    const std::string whole = name;
+    return whole.substr(0, whole.find('.'));
+}
+
 void KeepThreadFast()
 {
 #ifdef __APPLE__

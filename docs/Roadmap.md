@@ -17,17 +17,19 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
+| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Only step 1 was tried on Windows. **Next: build it on Windows and on a Mac, and try it with a real mouse** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
-Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md). How the connection is protected: [Security.md](Security.md).
+Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md), [005 several clients](ADR/005_SeveralClients.md). How the connection is protected: [Security.md](Security.md).
 
 ## How the code fits together
 
 | Part | What it does |
 |---|---|
-| `src/core/Bridge` | starts, stops, reconnects, reports `Status` |
-| `src/core/HostInput` | host: when the cursor leaves, what is sent |
+| `src/core/Bridge` | starts and stops the host or the client. The client connects and reconnects |
+| `src/core/HostServer`, `ClientList` | host: the connections of all clients, and who stands where |
+| `src/core/HostInput` | host: when the cursor leaves and to which client, what is sent |
 | `src/core/GuestInput` | guest: replays the input, returns the cursor, swaps Ctrl and Win |
 | `src/core/Link`, `Crypto` | connection and encryption |
 | `src/core/Settings`, `Texts` | what both windows share: the settings with their limits, and the texts |
@@ -41,7 +43,7 @@ Rules that keep it working:
 
 - `src/core` includes no system headers.
 - `Capture` reports events, `HostInput` decides. On Linux the system decides when the edge is crossed, and then the capture calls `HostInput::Enter` itself.
-- Threads: `Capture` calls `HostInput` always on one thread. `Capture::GuestLeft` comes from another one and must pass the event over.
+- Threads: `Capture` calls `HostInput` always on one thread. Whoever else wants something from `HostInput` passes it over with `Capture::Run`.
 - Keys travel as USB HID usages (`Keys.h`). Every system translates its own codes in one table.
 - Raise `ProtocolVersion` in `Link.cpp` when an older InputHop cannot work with the new one, and the first number of the app version with it (`res/app.rc`, `res/app.manifest`, `mac/Info.plist`).
 
@@ -56,8 +58,9 @@ What both windows share:
 | Loading, saving, limits, what has to be entered before Start | `src/core/Settings`, over a small `SettingsStore` |
 | Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
 | Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
+| The texts for the list of the clients | `src/core/Texts` |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`, `id`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
 
 The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
 
@@ -80,7 +83,7 @@ On the same day the owner tried it on real computers: Linux as the second comput
 
 ### Known problems on Linux
 
-1. **A game on the client loses the mouse** after a long turn towards the host. `GuestInput` adds up the movement and thinks that the cursor has reached the edge, but the game holds the cursor in place, and Wayland does not tell where it is. An idea: a way to keep the cursor on the client while playing. The owner wants to come back to this.
+1. **A game on the client loses the mouse** after a long turn towards the host. `GuestInput` adds up the movement and thinks that the cursor has reached the edge, but the game holds the cursor in place, and Wayland does not tell where it is. The owner wants to come back to this. A Manual client does not have the problem, because no edge returns the cursor.
 2. **A button or key that is held while crossing** stays pressed on the host until it is pressed again. The cause is in KDE. Nothing is planned.
 3. **Caps Lock, Num Lock and layout keys like `Alt+Shift` change the host too** when they are pressed for the client. The cause is in KDE. Nothing is planned.
 4. **The cursor crosses from the lock screen of the host.** The owner accepts this: the host itself stays locked.
@@ -100,11 +103,31 @@ Put off. It is possible: the branch `mac-host-check` has the experiment (`mac/Ho
 
 Not known: which macOS version the experiment ran on. [Reports about macOS 27.3](https://developer.apple.com/forums/thread/857997) say that active taps did not work in its test versions, so try the released one first.
 
+## Step 7. Several clients
+
+The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). **Step 1:** `HostInput` and `Capture` can do several sides, Manual clients and the shortcuts for them.
+
+**Step 2:** the host takes several clients at once, knows them again and stores their sides. The version is 4.0.0 and does not connect to 3.0.0. A new client gets a free side by itself: first the right, then the left, above, below, then Manual.
+
+**Step 3:** the window of the host shows the clients, on Linux with `ClientTable`, on Windows with rows of controls in `main.cpp`. The side is no longer in the general settings. `side` in the store is only for the first new client, so that people keep it after the update from 3.0.0.
+
+Steps 2 and 3 were built and tested only on Linux, with invented mice. The real Linux window was driven by a program against an imitation of the portal. The Windows window was only checked against invented headers: it has never been on a screen.
+
+Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. The code for the Mac was never compiled. To be done by hand:
+
+1. Build it on a Mac and on Windows. On Windows look at the list with none, one and several clients, at the dialog of a client, and at another screen scale.
+2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
+3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Stop** in a row, a swap of the sides, Manual, and the sides stay after a restart.
+4. Make a new `docs/window.png` for the README.
+
 ## Not checked, small things
 
 - The tests have never run on a Mac: they need CMake there. `tests/MacDesktopTest.mm` has never been compiled.
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
 - Two Windows computers have not been tried with protocol 3.
+- On a Windows host, `Ctrl+Alt+Home` with the keypad (Num Lock off) goes to the client but does not come back.
+- On a Windows host, if `Ctrl+Alt` were pressed on the client and stay pressed after `Ctrl+Alt+Home`, the next Home goes to the host as a plain key. Release them first.
+- On Linux, if the screens change in the same moment as a client connects, KDE refuses the barriers and ends the session. Press **Start** again.
 - The cursor comes back up to two pixels higher or further left after a round trip: the place along the edge is rounded down on both computers.
 - There is no ready 3.0.0 to download. The link in the README leads to 1.0.0 in the original repository.
 - Nothing builds the code automatically. The owner was not convinced by GitHub Actions, so ask before adding it.

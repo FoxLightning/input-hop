@@ -1,10 +1,21 @@
 #pragma once
+#include <optional>
 #include <string>
 
 #include "Bridge.h"
 
 // What the window says on every system. A system may add its own words.
-const wchar_t* StatusText(Status status, bool isHost);
+const wchar_t* StatusText(Status status);
 const wchar_t* MissingText(Missing missing);
 const wchar_t* StartText(bool isHost, bool running); // For the button that starts and stops.
 std::wstring PingText(const PingStats& ping);
+
+// The list of the clients on the host.
+const wchar_t* ClientsTitle(bool empty);
+const wchar_t* PositionText(const std::optional<Side>& side);
+// What is with a client. reachable: something leads there, an edge or a shortcut.
+std::wstring ClientText(const ClientState& client, const PingStats& ping, bool reachable);
+constexpr const wchar_t* UnnamedText = L"Unnamed";
+constexpr const wchar_t* ManualText = L"Manual: no edge leads there, only Ctrl+Alt+Page Up and Page Down.";
+constexpr const wchar_t* StillConnectedText =
+    L"This client is connected and would come back at once. Disconnect it there first.";

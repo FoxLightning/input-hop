@@ -3,27 +3,15 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <map>
 #include <string>
 #include <utility>
+
+#include "FakeStore.h"
 
 namespace
 {
 using testing::ElementsAre;
 using testing::Pair;
-
-class FakeStore final : public SettingsStore
-{
-public:
-    std::map<std::wstring, std::wstring> texts;
-
-    [[nodiscard]] std::wstring Read(const wchar_t* name) const override
-    {
-        const auto found = texts.find(name);
-        return found == texts.end() ? L"" : found->second;
-    }
-    void Write(const wchar_t* name, const std::wstring& text) override { texts[name] = text; }
-};
 
 constexpr const wchar_t* GoodCode = L"ABCD-EFGH-JKLM-NP";
 
@@ -49,6 +37,7 @@ TEST(SettingsTest, LoadsWhatWasSaved)
     saved.address = L"192.168.1.10";
     saved.speedPercent = 150;
     saved.swapCtrlAndWin = true;
+    saved.id = {1, 2, 0xFE};
     SaveSettings(store, saved);
 
     const Settings s = LoadSettings(store);
@@ -58,9 +47,10 @@ TEST(SettingsTest, LoadsWhatWasSaved)
     EXPECT_EQ(s.address, L"192.168.1.10");
     EXPECT_EQ(s.speedPercent, 150);
     EXPECT_TRUE(s.swapCtrlAndWin);
+    EXPECT_EQ(s.id, saved.id);
 }
 
-// The names and values of InputHop 3.0.0. If this test fails, people lose their settings.
+// The names and values of InputHop 3.0.0, and the id of 4.0.0. If this test fails, people lose their settings.
 TEST(SettingsTest, KeepsTheNames)
 {
     FakeStore store;
@@ -70,9 +60,11 @@ TEST(SettingsTest, KeepsTheNames)
     s.code = GoodCode;
     s.address = L"desk";
     s.swapCtrlAndWin = true;
+    s.id = {0x0A, 0xB1};
     SaveSettings(store, s);
     EXPECT_THAT(store.texts, ElementsAre(Pair(L"address", L"desk"), Pair(L"code", GoodCode), Pair(L"ctrlAsCommand", L"1"),
-                                         Pair(L"role", L"guest"), Pair(L"side", L"2"), Pair(L"speed", L"100")));
+                                         Pair(L"id", L"0ab10000000000000000000000000000"), Pair(L"role", L"guest"),
+                                         Pair(L"side", L"2"), Pair(L"speed", L"100")));
 }
 
 TEST(SettingsTest, RepairsImpossibleValues)
@@ -89,6 +81,32 @@ TEST(SettingsTest, RepairsImpossibleValues)
     s = LoadSettings(store);
     EXPECT_EQ(s.side, Side::Right);
     EXPECT_EQ(s.speedPercent, 100);
+}
+
+TEST(SettingsTest, MakesANewIdUntilOneIsSaved)
+{
+    FakeStore store;
+    const Settings first = LoadSettings(store);
+    EXPECT_NE(first.id, ClientId{});
+    EXPECT_NE(first.id, LoadSettings(store).id);
+    SaveSettings(store, first);
+    EXPECT_EQ(LoadSettings(store).id, first.id);
+    for (const wchar_t* broken : {L"0ab1", L"0ab1000000000000000000000000000g", L"0AB10000000000000000000000000000"})
+    {
+        store.texts[L"id"] = broken;
+        EXPECT_NE(LoadSettings(store).id, LoadSettings(store).id) << testing::PrintToString(broken);
+    }
+}
+
+TEST(SettingsTest, CleansTheNameOfAnotherComputer)
+{
+    EXPECT_EQ(CleanName("My PC"), "My PC");
+    EXPECT_EQ(CleanName(std::string("a\0b\n\x1B[31m\x7F", 10)), "ab[31m");
+    EXPECT_EQ(CleanName(std::string(100, 'x')), std::string(64, 'x'));
+    // A letter of two bytes that would be cut in half.
+    EXPECT_EQ(CleanName(std::string(63, 'x') + "\xD0\x91"), std::string(63, 'x'));
+    EXPECT_EQ(CleanName(std::string(62, 'x') + "\xD0\x91"), std::string(62, 'x') + "\xD0\x91");
+    EXPECT_EQ(CleanName(std::string(100, '\x80')), "") << "not a letter at all";
 }
 
 TEST(SettingsTest, ParsesTheSpeed)

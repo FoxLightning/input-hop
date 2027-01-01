@@ -22,7 +22,7 @@ sequenceDiagram
     Note over H,G: Different versions? Stop here
     Note over H,G: Master key + random bytes = keys for this connection
     H->>G: encrypted Hello
-    G->>H: encrypted Hello
+    G->>H: encrypted Hello, then its number and name
     Note over H,G: Cannot decrypt it? The codes differ, stop here
     H->>G: encrypted mouse and keyboard input
 ```
@@ -31,7 +31,7 @@ sequenceDiagram
 2. **Master key.** The code goes through Argon2id with 64 MB of memory and 3 passes. You wait a fraction of a second once. An attacker pays that price, in time and memory, for every guess.
 3. **Greeting.** Each side sends its [protocol version](ADR/001_ProtocolVersion.md) and 16 random bytes. This is the only part that is not encrypted.
 4. **Connection keys.** Keyed BLAKE2b mixes the master key with the random bytes of both sides. Every connection gets new keys, one for each direction.
-5. **Proof.** Each side sends an encrypted Hello. Only someone with the same code can make it.
+5. **Proof.** Each side sends an encrypted Hello. Only someone with the same code can make it. Then the second computer tells its name and a random number, so that the first one knows it again. The number is no proof: whoever knows the code can send any.
 6. **Input.** Every message is encrypted with ChaCha20-Poly1305, and the key changes after every message. A changed, repeated, skipped or reordered message ends the connection.
 
 The code is in `src/core/Crypto.cpp` and `src/core/Link.cpp`. The algorithms come from [Monocypher](https://monocypher.org), a small library that Cure53 [audited](https://monocypher.org/quality-assurance/audit) in 2020. Why it was chosen: [ADR 003](ADR/003_Protocol3.md).
@@ -43,13 +43,14 @@ The code is in `src/core/Crypto.cpp` and `src/core/Link.cpp`. The algorithms com
 | Listens on your network | Sees that InputHop is running, its protocol version, and when and how much you type or move the mouse. Not what you type. |
 | Records traffic and guesses codes later | Has to try up to 2^70 codes, each with 64 MB of memory. |
 | Changes the traffic | Can break the connection. Cannot add a click or a key. |
-| Connects without the code | Is refused. Can get in the way while trying, because connections are handled one at a time. |
-| Knows the code | Can pretend to be either computer: control the second one or receive your typing. Can also read traffic recorded earlier with the same code. |
+| Connects without the code | Is refused. Eight such attempts at the same time keep new computers out. Those that are connected already are not disturbed. |
+| Knows the code | Can pretend to be either computer: control the second one or receive your typing. Can also read traffic recorded earlier with the same code, and fill the list of known clients. A new code does not empty that list. |
 
 The PC with the mouse also refuses connections from public internet addresses.
 
 ## What is not protected
 
+- **Several second computers from each other.** All of them know the same code. One that records the network traffic can read what you type on another, and it can pretend to be the PC with the mouse. Connect only computers that you trust equally.
 - **The saved code is not encrypted.** On Windows it is in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences, on Linux in `~/.config/InputHop/settings.ini`. Any program running as you can read it. On Linux the same file keeps the token that lets InputHop control this computer without asking again. Delete the line `restoreToken` there, and it will ask.
 - **A locked host on Linux.** KDE lets the cursor cross from the lock screen, so whoever sits there can use the second computer. The host itself stays locked. Lock both.
 - **An infected computer.** If either computer has malware, InputHop does not help.

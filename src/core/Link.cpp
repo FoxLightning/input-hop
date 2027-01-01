@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 
+#include "Settings.h"
 #include "System.h"
 
 namespace
@@ -13,7 +14,7 @@ namespace
 constexpr size_t FrameSize = sizeof(Msg) + CipherStream::TagSize;
 constexpr char Magic[3] = {'M', 'B', 'R'};
 // Raise it when an older InputHop cannot work with this one. See docs/ADR/001_ProtocolVersion.md.
-constexpr char ProtocolVersion = '3';
+constexpr char ProtocolVersion = '4';
 constexpr uint32_t DeadPeerTimeoutMs = 3500;
 constexpr std::chrono::milliseconds MinSendInterval{4};
 constexpr std::chrono::milliseconds PingInterval{100};
@@ -34,6 +35,15 @@ struct Greeting
 };
 static_assert(sizeof(Greeting) == 20, "wire format");
 
+// Sent by the client right after its Hello.
+struct Introduction
+{
+    uint8_t id[sizeof(ClientId)];
+    char name[MaxNameSize]; // UTF-8, the rest is zero.
+};
+static_assert(sizeof(Introduction) == 80, "wire format");
+constexpr size_t IntroductionFrameSize = sizeof(Introduction) + CipherStream::TagSize;
+
 Key256 SessionKey(const Key256& master, const char* label, const Greeting& host, const Greeting& guest)
 {
     std::string text(label);
@@ -43,7 +53,8 @@ Key256 SessionKey(const Key256& master, const char* label, const Greeting& host,
 }
 }
 
-bool Link::Handshake(const Key256& master, bool isHost, CipherStream& tx, CipherStream& rx, LinkResult& failure)
+bool Link::Handshake(const Key256& master, bool isHost, ClientInfo& client, CipherStream& tx, CipherStream& rx,
+                     LinkResult& failure)
 {
     failure = LinkResult::HandshakeFailed;
     Greeting mine{}, theirs{};
@@ -72,12 +83,31 @@ bool Link::Handshake(const Key256& master, bool isHost, CipherStream& tx, Cipher
     if (!SendMessages(tx, {hello}) || !ReceiveAll(m_socket, frame, sizeof(frame))) return false;
 
     Msg reply;
-    if (rx.Open(frame, sizeof(Msg), reinterpret_cast<uint8_t*>(&reply)) && reply.type == MsgType::Hello) return true;
-    failure = LinkResult::WrongCode;
-    return false;
+    if (!rx.Open(frame, sizeof(Msg), reinterpret_cast<uint8_t*>(&reply)) || reply.type != MsgType::Hello)
+    {
+        failure = LinkResult::WrongCode;
+        return false;
+    }
+
+    Introduction introduction{};
+    uint8_t introductionFrame[IntroductionFrameSize];
+    if (!isHost)
+    {
+        const std::string name = CleanName(client.name);
+        std::ranges::copy(client.id, introduction.id);
+        std::ranges::copy(name, introduction.name);
+        tx.Seal(reinterpret_cast<const uint8_t*>(&introduction), sizeof(introduction), introductionFrame);
+        return SendAll(m_socket, introductionFrame, sizeof(introductionFrame));
+    }
+    if (!ReceiveAll(m_socket, introductionFrame, sizeof(introductionFrame))
+        || !rx.Open(introductionFrame, sizeof(introduction), reinterpret_cast<uint8_t*>(&introduction)))
+        return false;
+    std::ranges::copy(introduction.id, client.id.begin());
+    client.name = CleanName({introduction.name, std::ranges::find(introduction.name, '\0')});
+    return true;
 }
 
-LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, const std::function<void()>& onReady,
+LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, ClientInfo& client, const std::function<void()>& onReady,
                      const std::function<void(const Msg&)>& onMessage)
 {
     PrepareForInput(socket, DeadPeerTimeoutMs);
@@ -88,7 +118,7 @@ LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, const std
 
     LinkResult result = LinkResult::HandshakeFailed;
     CipherStream tx, rx;
-    if (Handshake(master, isHost, tx, rx, result))
+    if (Handshake(master, isHost, client, tx, rx, result))
     {
         {
             std::scoped_lock lock(m_queueMutex);

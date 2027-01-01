@@ -3,8 +3,12 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <algorithm>
+#include <functional>
 #include <future>
+#include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "WindowsDesktop.h"
 #include "WindowsKeys.h"
@@ -12,8 +16,7 @@
 namespace
 {
 constexpr UINT MsgEnter = WM_APP + 1;
-constexpr UINT MsgLeave = WM_APP + 2;
-constexpr int HotkeyToggle = 1;
+constexpr UINT MsgTasks = WM_APP + 2;
 constexpr ULONGLONG StaleEventMs = 50;
 
 const WindowsDesktop g_desktop;
@@ -21,10 +24,17 @@ HostInput* g_host = nullptr;
 std::thread g_thread;
 DWORD g_threadId = 0;
 
+std::mutex g_tasksMutex;
+std::vector<std::function<void()>> g_tasks;
+bool g_takesTasks = false; // Between Start and Stop.
+
 // Everything below belongs to the hook thread only.
 POINT g_park{};
 POINT g_edge{};              // Where the cursor was before parking, or where it returned afterwards.
 bool g_parkSettled = false;  // The first event calculated from the parking point has arrived.
+bool g_switchKeys = false;   // Ctrl+Alt+Page Up and Page Down are registered.
+DWORD g_shortcutKey = 0;     // The key of the last shortcut that the hook has swallowed, while it is held.
+std::vector<std::pair<int, KeyUsage>> g_heldBefore; // Ctrl and Alt that were pressed before the cursor left.
 ULONGLONG g_leftAt = 0;
 HWND g_cover = nullptr;
 
@@ -89,15 +99,34 @@ LRESULT CALLBACK MouseHook(int code, WPARAM wParam, LPARAM lParam)
     return 1;
 }
 
+// Asks Windows: the hook does not see every release, for example that of the Ctrl in AltGr or of a key from another program.
+void ForgetReleasedKeys()
+{
+    std::erase_if(g_heldBefore,
+                  [](const auto& held)
+                  {
+                      if (GetAsyncKeyState(held.first) & 0x8000) return false;
+                      g_host->HeldBefore(held.second, false);
+                      return true;
+                  });
+}
+
 LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam)
 {
     const auto& e = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
-    if (code != HC_ACTION || !g_host->Remote() || (e.flags & LLKHF_INJECTED) || e.vkCode > 255)
-        return CallNextHookEx(nullptr, code, wParam, lParam);
+    if (code != HC_ACTION || (e.flags & LLKHF_INJECTED) || e.vkCode > 255) return CallNextHookEx(nullptr, code, wParam, lParam);
+
+    const bool down = !(e.flags & LLKHF_UP);
+    if (e.vkCode == g_shortcutKey)
+    {
+        if (!down) g_shortcutKey = 0;
+        // Windows has not seen the first press, so it would take the auto-repeat for a new shortcut and leave again.
+        else if (!g_host->Remote()) return 1;
+    }
+    if (!g_host->Remote()) return CallNextHookEx(nullptr, code, wParam, lParam);
 
     // Windows does not count swallowed presses. So if it sees the key as held, the key was pressed before the cursor left:
     // this computer needs the release, and nobody needs the auto-repeat.
-    const bool down = !(e.flags & LLKHF_UP);
     if (GetAsyncKeyState(static_cast<int>(e.vkCode)) & 0x8000) return down ? 1 : CallNextHookEx(nullptr, code, wParam, lParam);
 
     // Fake Ctrl and Shift that Windows adds to AltGr and the numeric keypad. The second computer will add its own.
@@ -106,8 +135,13 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam)
     // The hook marks right Shift as extended, although no such scan code exists.
     const bool extended = (e.flags & LLKHF_EXTENDED) && e.vkCode != VK_RSHIFT;
     const KeyUsage key = UsageFromWindows(e.scanCode, extended, e.vkCode);
+    ForgetReleasedKeys();
     // RegisterHotKey would not work here: Ctrl and Alt are swallowed.
-    if (g_host->Key(key, down)) PostThreadMessageW(g_threadId, WM_HOTKEY, HotkeyToggle, 0);
+    if (const Shortcut shortcut = g_host->Key(key, down); shortcut != Shortcut::None)
+    {
+        g_shortcutKey = e.vkCode;
+        PostThreadMessageW(g_threadId, WM_HOTKEY, static_cast<WPARAM>(shortcut), 0);
+    }
     return 1;
 }
 
@@ -134,16 +168,67 @@ HWND CreateCover()
     return hwnd;
 }
 
+void RunTasks()
+{
+    std::vector<std::function<void()>> tasks;
+    {
+        const std::scoped_lock lock(g_tasksMutex);
+        tasks.swap(g_tasks);
+    }
+    for (const auto& task : tasks) task();
+}
+
+void Register(Shortcut shortcut, UINT vk)
+{
+    RegisterHotKey(nullptr, static_cast<int>(shortcut), MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk);
+}
+
+void Unregister(Shortcut shortcut) { UnregisterHotKey(nullptr, static_cast<int>(shortcut)); }
+
+// Other programs keep Page Up and Page Down while there is no client that needs them.
+void UpdateSwitchKeys(bool needed)
+{
+    if (needed == std::exchange(g_switchKeys, needed)) return;
+    if (needed)
+    {
+        Register(Shortcut::Next, VK_NEXT);
+        Register(Shortcut::Previous, VK_PRIOR);
+    }
+    else
+    {
+        Unregister(Shortcut::Next);
+        Unregister(Shortcut::Previous);
+    }
+}
+
+void DoShortcut(Shortcut shortcut)
+{
+    const bool wasHere = !g_host->Remote();
+    g_host->Do(shortcut);
+    if (!wasHere || !g_host->Remote()) return;
+    // Ctrl and Alt are still held, and the hook does not pass them on: this computer has got them already.
+    constexpr std::pair<int, KeyUsage> Modifiers[] = {
+        {VK_LCONTROL, KeyLeftCtrl}, {VK_RCONTROL, KeyRightCtrl}, {VK_LMENU, KeyLeftAlt}, {VK_RMENU, KeyRightAlt}};
+    for (const auto& [vk, key] : Modifiers)
+    {
+        if (!(GetAsyncKeyState(vk) & 0x8000)) continue;
+        g_host->HeldBefore(key, true);
+        g_heldBefore.emplace_back(vk, key);
+    }
+}
+
 void ThreadMain(std::promise<bool> ready)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     g_threadId = GetCurrentThreadId();
+    g_shortcutKey = 0;
     MSG m;
     PeekMessageW(&m, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
 
     g_cover = CreateCover();
     timeBeginPeriod(1);
-    RegisterHotKey(nullptr, HotkeyToggle, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_HOME);
+    Register(Shortcut::Toggle, VK_HOME);
+    UpdateSwitchKeys(g_host->HasManual());
     const HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, MouseHook, GetModuleHandleW(nullptr), 0);
     const HHOOK keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardHook, GetModuleHandleW(nullptr), 0);
     const bool hooked = hook && keyboardHook;
@@ -157,13 +242,13 @@ void ThreadMain(std::promise<bool> ready)
             SetWindowPos(g_cover, HWND_TOPMOST, g_park.x - 50, g_park.y - 50, 100, 100, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             SetCursorPos(g_park.x, g_park.y);
         }
-        else if (m.hwnd == nullptr && m.message == MsgLeave)
+        else if (m.hwnd == nullptr && m.message == MsgTasks)
         {
-            g_host->Leave(static_cast<int32_t>(m.lParam));
+            RunTasks();
         }
         else if (m.hwnd == nullptr && m.message == WM_HOTKEY)
         {
-            g_host->Toggle();
+            DoShortcut(static_cast<Shortcut>(m.wParam));
         }
         else
         {
@@ -175,7 +260,8 @@ void ThreadMain(std::promise<bool> ready)
     if (hook) UnhookWindowsHookEx(hook);
     if (keyboardHook) UnhookWindowsHookEx(keyboardHook);
     g_host->Reset();
-    UnregisterHotKey(nullptr, HotkeyToggle);
+    Unregister(Shortcut::Toggle);
+    UpdateSwitchKeys(false);
     timeEndPeriod(1);
     if (g_cover) DestroyWindow(g_cover);
     g_cover = nullptr;
@@ -188,17 +274,38 @@ bool WindowsCapture::Start(HostInput& host)
     std::promise<bool> ready;
     auto result = ready.get_future();
     g_thread = std::thread(ThreadMain, std::move(ready));
-    return result.get();
+    if (!result.get()) return false;
+    const std::scoped_lock lock(g_tasksMutex);
+    g_takesTasks = true;
+    return true;
 }
 
 void WindowsCapture::Stop()
 {
     if (!g_thread.joinable()) return;
+    {
+        const std::scoped_lock lock(g_tasksMutex);
+        g_takesTasks = false;
+    }
     PostThreadMessageW(g_threadId, WM_QUIT, 0, 0);
     g_thread.join();
+    g_threadId = 0;
+    g_tasks.clear();
 }
 
-void WindowsCapture::GuestLeft(int32_t ratio) { PostThreadMessageW(g_threadId, MsgLeave, 0, ratio); }
+void WindowsCapture::SetSides(const std::vector<Side>& /*sides*/)
+{
+    // Before Start there is no such thread yet, and it looks for itself when it begins.
+    if (GetCurrentThreadId() == g_threadId) UpdateSwitchKeys(g_host->HasManual());
+}
+
+void WindowsCapture::Run(std::function<void()> task)
+{
+    const std::scoped_lock lock(g_tasksMutex);
+    if (!g_takesTasks) return;
+    g_tasks.push_back(std::move(task));
+    PostThreadMessageW(g_threadId, MsgTasks, 0, 0);
+}
 
 bool WindowsCapture::AnyButtonDown() const
 {
@@ -223,6 +330,7 @@ bool WindowsCapture::CursorIsCaptured() const
 void WindowsCapture::Hold()
 {
     g_parkSettled = false;
+    g_heldBefore.clear();
     GetCursorPos(&g_edge);
     const ScreenRect m = g_desktop.MonitorRect({0, 0});
     g_park = {(m.left + m.right) / 2, (m.top + m.bottom) / 2};

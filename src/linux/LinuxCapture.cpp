@@ -10,6 +10,7 @@
 #include <cmath>
 #include <future>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "Barriers.h"
@@ -70,13 +71,13 @@ class CaptureWorker final : public QObject
 public:
     explicit CaptureWorker(LinuxDesktop& desktop) : m_desktop(desktop) {}
 
-    void Open(Side side, std::function<void()> onReady, std::function<void()> onClosed);
+    void Open(std::function<void()> onReady, std::function<void()> onClosed);
     void Close();
-    void SetSide(Side side);
+    void SetSides(const std::vector<Side>& sides);
     // started: whether the cursor can cross now.
     void Begin(HostInput& host, std::function<void(bool)> started);
     void End();
-    void GuestLeft(int32_t ratio);
+    void Run(const std::function<void()>& task) const;
     void Release(ScreenPoint p);
 
 private slots:
@@ -90,6 +91,7 @@ private:
     void Dispatch();
     void AskZones();
     void PlaceBarriers();
+    void PlaceLateBarriers();
     void Lose();
     void ReportStart(bool ok);
     [[nodiscard]] bool IsMine(const QDBusObjectPath& session) const { return m_portal && m_portal->Path() == session; }
@@ -101,18 +103,19 @@ private:
     std::unique_ptr<QSocketNotifier> m_notifier;
     QTimer* m_screensTimer = nullptr;
 
-    Side m_side = Side::Right;
+    std::vector<Side> m_sides;
+    bool m_sidesLate = false; // They have changed while the input was here, and the barriers are still the old ones.
     std::vector<ScreenRect> m_screens;
     uint m_zoneSet = 0;
     bool m_screensOld = false; // They have changed, and the new ones are not known yet.
     int m_placing = 0; // The number of the last PlaceBarriers. The answers to the earlier ones do not count.
-    HostInput* m_host = nullptr; // Only while connected to the second computer.
+    HostInput* m_host = nullptr; // Only while connected to a client.
     std::function<void(bool)> m_started;
     bool m_active = false; // The desktop is giving the input to InputHop.
     uint m_activation = 0;
 };
 
-void CaptureWorker::Open(Side side, std::function<void()> onReady, std::function<void()> onClosed)
+void CaptureWorker::Open(std::function<void()> onReady, std::function<void()> onClosed)
 {
     if (!m_screensTimer)
     {
@@ -133,7 +136,6 @@ void CaptureWorker::Open(Side side, std::function<void()> onReady, std::function
     }
 
     Close();
-    m_side = side;
     m_onReady = std::move(onReady);
     m_onClosed = std::move(onClosed);
     m_portal.reset(new PortalSession(CaptureInterface, [this](PortalEnd) { Lose(); }));
@@ -169,24 +171,27 @@ void CaptureWorker::AskZones()
                   });
 }
 
-// With no second computer there are no barriers. The portal also has Disable, but in KDE 6.6 it enables instead.
+// With no client there are no barriers. The portal also has Disable, but in KDE 6.6 it enables instead.
 void CaptureWorker::PlaceBarriers()
 {
     const int placing = ++m_placing;
+    m_sidesLate = false;
     // The portal ends the whole session if the barriers are for the old screens. AskZones comes back here with the new ones.
     if (m_screensOld) return;
     QList<QVariantMap> barriers;
     if (m_host)
-        for (const Barrier& b : BarriersAt(m_side, m_screens))
-            barriers.append({{QStringLiteral("barrier_id"), static_cast<uint>(barriers.size() + 1)},
-                             {QStringLiteral("position"), QVariant::fromValue(b)}});
+        for (const Side side : m_sides)
+            for (const Barrier& b : BarriersAt(side, m_screens))
+                barriers.append({{QStringLiteral("barrier_id"), static_cast<uint>(barriers.size() + 1)},
+                                 {QStringLiteral("position"), QVariant::fromValue(b)}});
     m_portal->Ask(QStringLiteral("SetPointerBarriers"), {}, {}, {QVariant::fromValue(barriers), m_zoneSet},
                   [this, placing, placed = barriers.size()](const QVariantMap& results)
                   {
                       if (!m_host || placing != m_placing) return;
                       const auto failed = qdbus_cast<QList<uint>>(results[QStringLiteral("failed_barriers")]);
                       if (failed.size() < placed) m_portal->Tell(QStringLiteral("Enable"), {});
-                      ReportStart(failed.size() < placed);
+                      // Without a side there is nothing to place: all clients are Manual.
+                      ReportStart(failed.size() < placed || m_sides.empty());
                   });
 }
 
@@ -195,10 +200,17 @@ void CaptureWorker::ReportStart(bool ok)
     if (const auto started = std::exchange(m_started, {})) started(ok);
 }
 
-void CaptureWorker::SetSide(Side side)
+void CaptureWorker::SetSides(const std::vector<Side>& sides)
 {
-    if (side == std::exchange(m_side, side) || !m_portal || !m_host) return;
-    PlaceBarriers();
+    if (sides == std::exchange(m_sides, sides) || !m_portal || !m_host) return;
+    // New barriers take the input away from InputHop, and the cursor may be on a client that has not changed.
+    if (m_active) m_sidesLate = true;
+    else PlaceBarriers();
+}
+
+void CaptureWorker::PlaceLateBarriers()
+{
+    if (m_sidesLate && m_portal && m_host) PlaceBarriers();
 }
 
 void CaptureWorker::Begin(HostInput& host, std::function<void(bool)> started)
@@ -213,14 +225,15 @@ void CaptureWorker::End()
 {
     ReportStart(false);
     if (!m_host) return;
+    m_sidesLate = false;
     m_host->Reset();
     m_host = nullptr;
     if (m_portal) PlaceBarriers();
 }
 
-void CaptureWorker::GuestLeft(int32_t ratio)
+void CaptureWorker::Run(const std::function<void()>& task) const
 {
-    if (m_host) m_host->Leave(ratio);
+    if (m_host) task();
 }
 
 void CaptureWorker::OnActivated(const QDBusObjectPath& session, const QVariantMap& options)
@@ -231,8 +244,10 @@ void CaptureWorker::OnActivated(const QDBusObjectPath& session, const QVariantMa
     // Where the cursor would be without the edge, so a little outside of the screen.
     const auto at = qdbus_cast<QPointF>(options[QStringLiteral("cursor_position")]);
     const ScreenPoint point{static_cast<int32_t>(std::floor(at.x())), static_cast<int32_t>(std::floor(at.y()))};
-    if (m_host) m_host->Enter(EdgeRatio(m_desktop, point, m_side));
-    else Release(ClampTo(point, m_desktop.MonitorRect(point)));
+    // The desktop may still have an old barrier: then nobody is behind it.
+    const std::optional<Side> side = CrossedSide(point, m_sides, m_screens);
+    if (!m_host || !side || !m_host->Enter(*side, EdgeRatio(m_desktop, point, *side)))
+        Release(ClampTo(point, m_desktop.MonitorRect(point)));
 }
 
 // Not sent after an own Release, or sent with the number of an activation that is over.
@@ -242,6 +257,7 @@ void CaptureWorker::OnDeactivated(const QDBusObjectPath& session, const QVariant
     // The user has pressed the shortcut of the desktop, Meta+Shift+Esc in KDE.
     m_active = false;
     if (m_host && m_host->Remote()) m_host->Toggle();
+    PlaceLateBarriers();
 }
 
 // Comes after new barriers and after the shortcut of the desktop. The barriers stay, but they have to be enabled again.
@@ -262,6 +278,7 @@ void CaptureWorker::Release(ScreenPoint p)
     if (!m_portal || !std::exchange(m_active, false)) return;
     m_portal->Tell(QStringLiteral("Release"),
                    {{QStringLiteral("activation_id"), m_activation}, {QStringLiteral("cursor_position"), QPointF(p.x, p.y)}});
+    PlaceLateBarriers();
 }
 
 void CaptureWorker::Lose()
@@ -303,10 +320,10 @@ LinuxCapture::~LinuxCapture()
     m_thread.wait();
 }
 
-void LinuxCapture::Open(Side side, std::function<void()> onReady, std::function<void()> onClosed)
+void LinuxCapture::Open(std::function<void()> onReady, std::function<void()> onClosed)
 {
-    QMetaObject::invokeMethod(m_worker, [this, side, onReady = std::move(onReady), onClosed = std::move(onClosed)]
-                              { m_worker->Open(side, onReady, onClosed); });
+    QMetaObject::invokeMethod(m_worker, [this, onReady = std::move(onReady), onClosed = std::move(onClosed)]
+                              { m_worker->Open(onReady, onClosed); });
 }
 
 // Waits, so that afterwards no callback comes.
@@ -315,9 +332,10 @@ void LinuxCapture::Close()
     QMetaObject::invokeMethod(m_worker, [this] { m_worker->Close(); }, Qt::BlockingQueuedConnection);
 }
 
-void LinuxCapture::SetSide(Side side)
+// At once on the thread of the events, otherwise in turn with Start and Stop.
+void LinuxCapture::SetSides(const std::vector<Side>& sides)
 {
-    QMetaObject::invokeMethod(m_worker, [this, side] { m_worker->SetSide(side); });
+    QMetaObject::invokeMethod(m_worker, [this, sides] { m_worker->SetSides(sides); });
 }
 
 bool LinuxCapture::Start(HostInput& host)
@@ -335,9 +353,9 @@ void LinuxCapture::Stop()
     QMetaObject::invokeMethod(m_worker, [this] { m_worker->End(); }, Qt::BlockingQueuedConnection);
 }
 
-void LinuxCapture::GuestLeft(int32_t ratio)
+void LinuxCapture::Run(std::function<void()> task)
 {
-    QMetaObject::invokeMethod(m_worker, [this, ratio] { m_worker->GuestLeft(ratio); });
+    QMetaObject::invokeMethod(m_worker, [this, task = std::move(task)] { m_worker->Run(task); }, Qt::QueuedConnection);
 }
 
 void LinuxCapture::Release(ScreenPoint p) { m_worker->Release(p); }

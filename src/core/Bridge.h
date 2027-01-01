@@ -4,55 +4,45 @@
 #include <thread>
 
 #include "Desktop.h"
-#include "HostInput.h"
+#include "HostServer.h"
 #include "Link.h"
 #include "Settings.h"
-
-enum class Status {
-    Stopped,
-    Waiting,
-    Connecting,
-    Connected,
-    WrongVersion,
-    WrongCode,
-    HostNotFound,
-    Unreachable,
-    PortBusy,
-    HookFailed
-};
+#include "Status.h"
 
 class Bridge
 {
 public:
     static constexpr uint16_t Port = 45871;
 
+    // onClients: something about the clients of Host has changed. Both functions are called on other threads and must not wait.
     // The tests take another port and listen only on this computer: otherwise the firewall asks about them.
-    Bridge(Desktop& desktop, Capture& capture, std::function<void(Status)> onStatus, uint16_t port = Port,
-           Ip4 listenOn = AnyAddress)
-        : m_desktop(desktop), m_capture(capture), m_onStatus(std::move(onStatus)), m_port(port), m_listenOn(listenOn)
+    Bridge(Desktop& desktop, Capture& capture, std::function<void(Status)> onStatus, std::function<void()> onClients,
+           uint16_t port = Port, Ip4 listenOn = AnyAddress)
+        : m_desktop(desktop), m_onStatus(std::move(onStatus)), m_port(port),
+          m_host(desktop, capture, m_onStatus, std::move(onClients), port, listenOn)
     {
     }
     ~Bridge() { Stop(); }
 
     void Start(const Settings& settings, const Key256& master);
     void Stop();
-    // Takes over the side, the speed, and Ctrl and Win, also while connected. The rest needs a new Start.
+    // The clients of this computer. Can be asked and changed at any time.
+    HostServer& Host() { return m_host; }
+    // Takes over the speed, and Ctrl and Win, also while connected. The rest needs a new Start.
     void Update(const Settings& settings);
     bool Running() const { return m_thread.joinable(); }
+    // To the host. The host asks Host for each of its clients.
     PingStats TakePing() { return m_link.TakePing(); }
 
 private:
-    void HostLoop();
     void GuestLoop();
     void Pause(int ms) const;
 
     Desktop& m_desktop;
-    Capture& m_capture;
     std::function<void(Status)> m_onStatus;
     const uint16_t m_port;
-    const Ip4 m_listenOn;
+    HostServer m_host;
     Settings m_settings;
-    std::atomic<Side> m_side{Side::Right};
     std::atomic<int> m_speedPercent{100};
     std::atomic<bool> m_swapCtrlAndWin{false};
     Key256 m_master{};

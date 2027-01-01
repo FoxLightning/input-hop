@@ -6,11 +6,12 @@
 struct Settings
 {
     bool isHost = true;
-    Side side = Side::Right; // Matters only on the computer with the mouse.
+    Side side = Side::Right; // Of the first new client on the host. The rest is in ClientList.
     std::wstring code;
     std::wstring address;
     int speedPercent = 100;      // These two matter only on the second computer.
     bool swapCtrlAndWin = false; // Win is Command on a Mac.
+    ClientId id{};               // Of this computer when it is a client.
 };
 
 // Keeps texts by their names. Every system has its own place for them.
@@ -27,8 +28,16 @@ public:
     virtual void Write(const wchar_t* name, const std::wstring& text) = 0;
 };
 
+// Makes a new id if none is stored: SaveSettings has to follow before it is used.
 Settings LoadSettings(const SettingsStore& store);
 void SaveSettings(SettingsStore& store, const Settings& settings);
+
+std::wstring ToHex(const uint8_t* data, size_t size);
+// False if the text is not exactly this long or has other characters. Then out is not usable.
+bool FromHex(const std::wstring& text, uint8_t* out, size_t size);
+
+// Without control characters and not longer than MaxNameSize. The name comes from another computer.
+std::string CleanName(const std::string& name);
 
 // The entered speed within the limits, or the old one if this is not a number.
 int ParseSpeed(const std::wstring& text, int old);
