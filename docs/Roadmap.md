@@ -153,7 +153,7 @@ From the earlier plan. The part about the certificate was tried, the rest comes 
 - `InputHop.exe` in the MSI is made with clang-cl on a Mac since 4.1.1. Before, it was made with mingw-w64, and Microsoft Defender blocked it, see [ADR 006](ADR/006_BuildsOnAMac.md#why-not-mingw-w64-any-more). The new one was only tried in Wine: the MSI installs, the window opens, and 215 of 216 tests pass. The other one needs scan codes that Wine does not know. On a real Windows, open the MSI with Defender on and run `InputHopTests.exe`.
 - `dist/InputHop-linux.deb` was installed and started on Ubuntu 26.04 without a screen. It has not been tried in a real KDE.
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
-- The lower latency that came after 4.1.2 was only tried with the tests, on the Mac and Linux, and built for Windows. To be tried by hand:
+- The lower latency that came with 4.1.3 was only tried with the tests, on the Mac and Linux, and built for Windows. To be tried by hand:
   - On Windows 11 as the host: close the window, then move the cursor on a client. It must be as smooth as with the window open. `KeepThreadFast` forbids Windows to slow InputHop down, otherwise a pause of 4 ms may take 16.
   - On Wi-Fi: move the cursor on a client during a large download, with this version and the one before. `Prioritize` asks for the way of voice calls. Nobody has measured yet whether it helps. Both computers need the new version, because each one marks only what it sends itself. On Windows it needs the service qWAVE.
   - The ping in the window shows the second one, because it contains the way through the Wi-Fi card. It does not show the first: the wait in the send queue is not in it.
