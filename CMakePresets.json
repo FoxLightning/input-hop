@@ -3,17 +3,22 @@
   "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
   "configurePresets": [
     {
-      "name": "base",
+      "name": "common",
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
-      "architecture": { "value": "x64", "strategy": "external" },
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "INPUTHOP_TESTS": "ON"
       }
+    },
+    {
+      "name": "base",
+      "hidden": true,
+      "inherits": "common",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
       "name": "msvc",
@@ -53,6 +58,39 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "INPUTHOP_COVERAGE": "ON"
       }
+    },
+    {
+      "name": "mac-release",
+      "displayName": "Mac, for both Apple silicon and Intel",
+      "inherits": "common",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": { "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64" }
+    },
+    {
+      "name": "mac-debug",
+      "displayName": "Mac for debugging: InputHop Dev next to the installed InputHop",
+      "inherits": "mac-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_OSX_ARCHITECTURES": "" }
+    },
+    {
+      "name": "mac-asan",
+      "displayName": "Mac for debugging with AddressSanitizer",
+      "inherits": "mac-debug",
+      "cacheVariables": { "INPUTHOP_ASAN": "ON" }
+    },
+    {
+      "name": "windows",
+      "displayName": "Windows with mingw-w64, built on a Mac or on Linux",
+      "inherits": "common",
+      "toolchainFile": "${sourceDir}/cmake/Mingw.cmake",
+      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux, for a package",
+      "inherits": "common",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "CMAKE_INSTALL_PREFIX": "/usr" }
     }
   ],
   "buildPresets": [
@@ -60,7 +98,12 @@
     { "name": "clang", "configurePreset": "clang" },
     { "name": "clang-asan", "configurePreset": "clang-asan" },
     { "name": "clang-debug", "configurePreset": "clang-debug" },
-    { "name": "clang-coverage", "configurePreset": "clang-coverage" }
+    { "name": "clang-coverage", "configurePreset": "clang-coverage" },
+    { "name": "mac-release", "configurePreset": "mac-release" },
+    { "name": "mac-debug", "configurePreset": "mac-debug" },
+    { "name": "mac-asan", "configurePreset": "mac-asan" },
+    { "name": "windows", "configurePreset": "windows" },
+    { "name": "linux", "configurePreset": "linux" }
   ],
   "testPresets": [
     { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 4, "noTestsAction": "error" } },
@@ -68,6 +111,10 @@
     { "name": "clang", "inherits": "base", "configurePreset": "clang" },
     { "name": "clang-asan", "inherits": "base", "configurePreset": "clang-asan" },
     { "name": "clang-debug", "inherits": "base", "configurePreset": "clang-debug" },
-    { "name": "clang-coverage", "inherits": "base", "configurePreset": "clang-coverage" }
+    { "name": "clang-coverage", "inherits": "base", "configurePreset": "clang-coverage" },
+    { "name": "mac-release", "inherits": "base", "configurePreset": "mac-release" },
+    { "name": "mac-debug", "inherits": "base", "configurePreset": "mac-debug" },
+    { "name": "mac-asan", "inherits": "base", "configurePreset": "mac-asan" },
+    { "name": "linux", "inherits": "base", "configurePreset": "linux" }
   ]
 }

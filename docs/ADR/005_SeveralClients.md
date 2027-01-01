@@ -97,9 +97,9 @@ This comes from its source code.
 
 | Step | State |
 |---|---|
-| 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux and Windows, not built on a Mac yet |
-| 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | done on Linux, not built on Windows and on a Mac yet |
-| 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | done on Linux, not built on Windows yet |
+| 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux and Windows, also built and tested on a Mac |
+| 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | done on Linux, also built and tested on a Mac. Built for Windows with mingw-w64, not tried on a real Windows yet |
+| 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | done on Linux. Built for Windows with mingw-w64, not tried on a real Windows yet |
 | 4. README | done, but its picture still shows the old window |
 
 On a Linux host a row says "Connected, out of reach" when no connected client has a side: then nothing leads to the Manual ones.

@@ -214,7 +214,7 @@ void MacDesktop::PressKey(KeyUsage key, bool down)
 
     const uint64_t flags = HeldFlags() | MacOwnFlags(code);
     if (m_isoKeyboard && (code == kVK_ANSI_Grave || code == kVK_ISO_Section))
-        code = code == kVK_ANSI_Grave ? kVK_ISO_Section : kVK_ANSI_Grave;
+        code = code == kVK_ANSI_Grave ? int{kVK_ISO_Section} : int{kVK_ANSI_Grave};
     CGEventRef event = CGEventCreateKeyboardEvent(m_source, static_cast<CGKeyCode>(code), down);
     if (event) CGEventSetIntegerValueField(event, kCGKeyboardEventAutorepeat, repeat ? 1 : 0);
     Send(event, flags);

@@ -34,16 +34,17 @@ No edge leads to a **Manual** computer, and none leads back. `Ctrl+Alt+Page Down
 
 The mouse and keyboard stay on the Windows PC. There is no ready-made Mac app to download yet: you build it with one script.
 
-1. Windows PC: run `InputHop.exe`, leave **Host** selected, press **Start**.
-2. Mac: install the Xcode Command Line Tools with `xcode-select --install`. Then run this in Terminal:
+1. Windows PC: run `InputHop.exe`, leave **Host** selected, press **Start**. It must have the same version as the Mac app. The download above is still 1.0.0 and does not work with it, so [build the exe](#build) too. You can do that on the Mac.
+2. Mac: install the Xcode Command Line Tools with `xcode-select --install`, and [Homebrew](https://brew.sh). Then run this in Terminal:
 
 ```sh
-git clone https://github.com/Eamirus/input-hop.git
+brew install cmake ninja
+git clone https://github.com/FoxLightning/input-hop.git
 cd input-hop
-mac/build.sh
+./build.sh mac
 ```
 
-3. Move `mac/build/InputHop.app` to Applications and open it. Type the code and the ID or IP from the Windows PC, press **Connect**.
+3. Open `dist/InputHop-mac.zip`, move InputHop to Applications and open it. Type the code and the ID or IP from the Windows PC, press **Connect**.
 4. Allow InputHop in **System Settings > Privacy & Security > Accessibility**. If macOS asks about the local network, allow that too.
 
 | Windows keyboard | Mac |
@@ -176,7 +177,7 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
 - `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window. `main.cpp`: window and tray.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.
-- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md).
+- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md), [006: builds on a Mac](docs/ADR/006_BuildsOnAMac.md).
 
 </details>
 
@@ -230,13 +231,34 @@ To keep the reformatting commit out of `git blame`, run `git config blame.ignore
 
 </details>
 
-**Mac.** Run `mac/build.sh`. For the tests you also need CMake, for example `brew install cmake`:
+**Mac, and from a Mac for Windows and Linux.** Install the Xcode Command Line Tools with `xcode-select --install`, and [Homebrew](https://brew.sh). Then install the tools:
 
 ```sh
-cmake -S . -B build/mac -DINPUTHOP_TESTS=ON
-cmake --build build/mac -j
-ctest --test-dir build/mac --output-on-failure
+brew install cmake ninja mingw-w64 colima docker
 ```
+
+`mingw-w64` is only for Windows, `colima` and `docker` are only for Linux. On Apple silicon, Linux also needs Rosetta: `softwareupdate --install-rosetta`.
+
+| Command | What it does |
+|---|---|
+| `./build.sh run` | builds InputHop Dev and starts it, `Ctrl+C` stops it |
+| `./build.sh test` | runs the tests on the Mac and looks for memory errors |
+| `./build.sh mac` | makes `dist/InputHop-mac.zip`, for Apple silicon and Intel |
+| `./build.sh windows` | makes `dist/InputHop.exe` |
+| `./build.sh linux` | makes `dist/InputHop-linux.deb`, for Ubuntu 26.04 and newer |
+| `./build.sh all` | makes all three |
+
+<details>
+<summary><b>Good to know</b></summary>
+
+- InputHop Dev is another app for macOS: it has its own settings and does not touch the installed InputHop.
+- `./build.sh run` uses the Accessibility permission of your terminal, so you allow it once and not after every build. Everything you start in that terminal can then control the Mac too. If you do not want that, start `build/mac-debug/InputHop.app` from Finder and allow it again after each build.
+- The tests run on the Mac and on Linux. For Windows, copy `build/windows/tests/InputHopTests.exe` to a Windows PC and run it there.
+- Linux is built in a small virtual machine. The first time takes a few minutes. The script starts the machine and stops it at the end. To keep it running after the first build, run `colima start inputhop --activate=false`. To remove it, run `colima delete inputhop --data`.
+- The Linux build works only if the repository is inside your home folder: the machine does not see other folders.
+- To install the package: `sudo apt install ./InputHop-linux.deb`.
+
+</details>
 
 **Linux.** See [Linux](#linux) above. The tests play the desktop themselves and do not touch your mouse. They need one more package:
 

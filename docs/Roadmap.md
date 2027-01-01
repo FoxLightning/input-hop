@@ -17,11 +17,11 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
-| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Only step 1 was tried on Windows. **Next: build it on Windows and on a Mac, and try it with a real mouse** |
+| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Only step 1 was tried on Windows. Built for all three systems. **Next: try it on a real Windows and with a real mouse** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
-Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md), [005 several clients](ADR/005_SeveralClients.md). How the connection is protected: [Security.md](Security.md).
+Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md), [005 several clients](ADR/005_SeveralClients.md), [006 builds on a Mac](ADR/006_BuildsOnAMac.md). How the connection is protected: [Security.md](Security.md).
 
 ## How the code fits together
 
@@ -45,7 +45,7 @@ Rules that keep it working:
 - `Capture` reports events, `HostInput` decides. On Linux the system decides when the edge is crossed, and then the capture calls `HostInput::Enter` itself.
 - Threads: `Capture` calls `HostInput` always on one thread. Whoever else wants something from `HostInput` passes it over with `Capture::Run`.
 - Keys travel as USB HID usages (`Keys.h`). Every system translates its own codes in one table.
-- Raise `ProtocolVersion` in `Link.cpp` when an older InputHop cannot work with the new one, and the first number of the app version with it (`src/core/Version.h`, `res/app.manifest`, `mac/Info.plist`).
+- Raise `ProtocolVersion` in `Link.cpp` when an older InputHop cannot work with the new one, and the first number of the app version with it (`src/core/Version.h`, `res/app.manifest`).
 
 ## Step 4. The same settings and windows
 
@@ -111,18 +111,19 @@ The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). **Step 
 
 **Step 3:** the window of the host shows the clients, on Linux with `ClientTable`, on Windows with rows of controls in `main.cpp`. The side is no longer in the general settings. `side` in the store is only for the first new client, so that people keep it after the update from 3.0.0.
 
-Steps 2 and 3 were built and tested only on Linux, with invented mice. The real Linux window was driven by a program against an imitation of the portal. The Windows window was only checked against invented headers: it has never been on a screen.
+Steps 2 and 3 were tested on Linux, with invented mice. The real Linux window was driven by a program against an imitation of the portal. Since 2027-01-01 both steps are also built on a Mac, where the tests pass, and for Windows with mingw-w64. The Windows window was only opened in Wine, never on a real Windows.
 
-Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. The code for the Mac was never compiled. To be done by hand:
+Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. Since 2027-01-01 it is also built on a Mac, and the tests pass there. To be done by hand:
 
-1. Build it on a Mac and on Windows. On Windows look at the list with none, one and several clients, at the dialog of a client, and at another screen scale.
+1. Build it with Visual Studio, and try the app on a Mac. On Windows look at the list with none, one and several clients, at the dialog of a client, and at another screen scale.
 2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
 3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Stop** in a row, a swap of the sides, Manual, and the sides stay after a restart.
 4. Make a new `docs/window.png` for the README.
 
 ## Not checked, small things
 
-- The tests have never run on a Mac: they need CMake there. `tests/MacDesktopTest.mm` has never been compiled.
+- `dist/InputHop.exe` is made by another compiler (mingw-w64) than the one from Visual Studio. It was only tried in Wine: the window opens, and 157 of 162 tests pass. The other five need what Wine cannot do: some scan codes, and `CancelIoEx` for a waiting `recv`. Run `InputHopTests.exe` on a real Windows.
+- `dist/InputHop-linux.deb` was installed and started on Ubuntu 26.04 without a screen. It has not been tried in a real KDE.
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
 - Two Windows computers have not been tried with protocol 3.
 - On a Windows host, `Ctrl+Alt+Home` with the keypad (Num Lock off) goes to the client but does not come back.
@@ -130,7 +131,8 @@ Step 1 was built and tested on Linux and on Windows. On Windows the real hooks a
 - On Linux, if the screens change in the same moment as a client connects, KDE refuses the barriers and ends the session. Press **Start** again.
 - The cursor comes back up to two pixels higher or further left after a round trip: the place along the edge is rounded down on both computers.
 - There is no ready 3.0.0 to download. The link in the README leads to 1.0.0 in the original repository.
-- Nothing builds the code automatically. The owner was not convinced by GitHub Actions, so ask before adding it.
+- Nothing builds the code automatically. The owner chose builds on a Mac over GitHub Actions, see [ADR 006](ADR/006_BuildsOnAMac.md).
+- The Mac app has no permanent signature, so macOS forgets the Accessibility permission of an installed InputHop after an update. The owner wants to solve this together with updates from inside the app. Do not start it unless asked.
 
 ## How to work here
 
@@ -158,13 +160,21 @@ ctest --test-dir build/linux --output-on-failure -j 4
 clang-format --dry-run --Werror src/linux/*.cpp src/linux/*.h tests/*.cpp tests/*.h
 ```
 
-On a Mac: `mac/build.sh`. The code of one system cannot be compiled on another, so a change in `src/mac` is not finished until it was built on a Mac, and a change in `src/posix` until it was built on a Mac and on Linux.
+On a Mac, this builds the code of all three systems and runs the tests for the Mac and Linux:
+
+```sh
+./build.sh test
+./build.sh all
+```
+
+The Mac code can only be compiled on a Mac, so a change in `src/mac` or `src/posix` is not finished until it was built there.
 
 Traps that already cost time:
 
 - Apple's headers have their own `Point` and `Rect`, so the core says `ScreenPoint` and `ScreenRect`.
 - `template` is a keyword in Objective-C++: write `[image setTemplate:YES]`.
-- After every build macOS may ignore the old Accessibility permission. Remove InputHop from the list and allow it again.
+- After every build macOS may ignore the old Accessibility permission. Remove InputHop from the list and allow it again. `./build.sh run` does not have this problem: it uses the permission of the terminal.
+- `clang-format` must be 23 or newer. Older ones cannot read `.clang-format`, or want other spaces.
 - The expected values in `CryptoTest.cpp` come from OpenSSL and Python. If they stop matching, the code is wrong, not the test.
 - `kwin_wayland --virtual` with its own `dbus-run-session` and `XDG_RUNTIME_DIR` is a whole KDE desktop without a screen. InputHop can be tried there without losing your own mouse.
 - Tests listen only on 127.0.0.1. Otherwise the Windows firewall asks about them.

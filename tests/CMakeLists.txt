@@ -22,7 +22,7 @@ else()
 endif()
 target_link_libraries(InputHopTests PRIVATE InputHopCore GTest::gmock_main)
 
-if(INPUTHOP_ASAN)
+if(INPUTHOP_ASAN AND WIN32)
     add_custom_command(TARGET InputHopTests POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${INPUTHOP_ASAN_DLL}" "$<TARGET_FILE_DIR:InputHopTests>" VERBATIM)
 endif()
@@ -33,4 +33,8 @@ if(INPUTHOP_COVERAGE)
 endif()
 
 include(GoogleTest)
+if(CMAKE_CROSSCOMPILING)
+    # The program for Windows does not run here, so ask it for its tests only when they are run.
+    set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+endif()
 gtest_discover_tests(InputHopTests DISCOVERY_TIMEOUT 30 PROPERTIES ${testProperties})

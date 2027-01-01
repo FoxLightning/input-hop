@@ -72,7 +72,7 @@ TEST(WindowsKeys, AgreeWithWindows)
         const WindowsKey key = WindowsFromUsage(KeyboardPage | id);
         EXPECT_EQ(key.scan, code & 0xFF) << std::hex << id;
         // Without the mark: Windows answers for the keypad, where the same keys were on old keyboards.
-        if (code >> 8) EXPECT_TRUE(key.extended) << std::hex << id;
+        EXPECT_TRUE(key.extended || !(code >> 8)) << std::hex << id;
     }
 }
 }

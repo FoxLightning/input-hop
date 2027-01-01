@@ -4,6 +4,9 @@ if(IS_ABSOLUTE "${CMAKE_CXX_COMPILER}" AND NOT EXISTS "${CMAKE_CXX_COMPILER}")
     message(FATAL_ERROR "No compiler at ${CMAKE_CXX_COMPILER}. Set LLVM_ROOT to the folder with LLVM 23 or newer.")
 endif()
 
+# For the Mac, ignored elsewhere. mac/Info.plist.in gets the same number.
+set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "The oldest macOS that can run the app")
+
 project(InputHop LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
@@ -15,6 +18,10 @@ endif()
 if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 23)
     message(FATAL_ERROR "Clang 23 or newer is needed, this is ${CMAKE_CXX_COMPILER_VERSION}: ${CMAKE_CXX_COMPILER}")
 endif()
+
+file(STRINGS src/core/Version.h version REGEX "INPUTHOP_VERSION \"")
+string(REGEX MATCH "[0-9.]+" version "${version}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/core/Version.h)
 
 option(INPUTHOP_ASAN "Build with AddressSanitizer (clang only)" OFF)
 option(INPUTHOP_COVERAGE "Measure test coverage (clang only)" OFF)
@@ -34,6 +41,10 @@ endif()
 
 add_library(monocypher STATIC third_party/monocypher/monocypher.c)
 target_include_directories(monocypher SYSTEM PUBLIC third_party/monocypher)
+if(NOT MSVC)
+    # Making the key from the code is slow on purpose. Without this it takes seconds in a debug build.
+    target_compile_options(monocypher PRIVATE $<$<CONFIG:Debug>:-O2>)
+endif()
 
 # Everything except the window, so that the tests can link it. src/core must not include system headers.
 add_library(InputHopCore STATIC
@@ -62,18 +73,39 @@ if(WIN32)
         target_link_options(InputHop PRIVATE /MANIFEST:NO)
     else()
         target_link_options(InputHop PRIVATE -static -municode -s)
+        # CMake does not see what windres reads. Without this the exe keeps the old version and the old dialogs.
+        set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS
+            "${PROJECT_SOURCE_DIR}/src/core/Version.h;${PROJECT_SOURCE_DIR}/src/win/resource.h;${PROJECT_SOURCE_DIR}/res/app.manifest;${PROJECT_SOURCE_DIR}/res/app.ico")
     endif()
 else()
     find_package(Threads REQUIRED)
     target_sources(InputHopCore PRIVATE src/posix/Net.cpp src/posix/System.cpp)
     target_link_libraries(InputHopCore PUBLIC Threads::Threads)
     if(APPLE)
-        # Only for the tests. The app itself is made by mac/build.sh.
         target_sources(InputHopCore PRIVATE src/mac/MacDesktop.mm src/mac/MacKeys.cpp)
         target_include_directories(InputHopCore PUBLIC src/mac)
         target_compile_options(InputHopCore PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
         target_link_libraries(InputHopCore PUBLIC "-framework AppKit" "-framework ApplicationServices"
             "-framework Carbon" "-framework IOKit")
+
+        # A debug build is another app for macOS, with its own settings and its own Accessibility permission.
+        # Otherwise every build would take the permission away from the installed InputHop.
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            set(MACOSX_BUNDLE_BUNDLE_NAME "InputHop Dev")
+            set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.eamirus.inputhop.dev)
+        else()
+            set(MACOSX_BUNDLE_BUNDLE_NAME InputHop)
+            set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.eamirus.inputhop)
+        endif()
+        set(MACOSX_BUNDLE_BUNDLE_VERSION "${version}")
+        add_executable(InputHop MACOSX_BUNDLE src/mac/main.mm)
+        target_link_libraries(InputHop PRIVATE InputHopCore "-framework ServiceManagement")
+        set_target_properties(InputHop PROPERTIES
+            MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/mac/Info.plist.in"
+            # A new Info.plist needs a new signature.
+            LINK_DEPENDS "${PROJECT_BINARY_DIR}/InputHop.app/Contents/Info.plist")
+        add_custom_command(TARGET InputHop POST_BUILD
+            COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:InputHop>" VERBATIM)
     else()
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(LIBEI REQUIRED IMPORTED_TARGET libei-1.0)
@@ -97,6 +129,19 @@ else()
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
         install(FILES linux/io.github.eamirus.inputhop.png
             DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
+
+        # The package. CMAKE_INSTALL_PREFIX must be /usr, as in the preset: the .desktop file has the whole path.
+        set(CPACK_GENERATOR DEB)
+        set(CPACK_PACKAGE_NAME inputhop)
+        set(CPACK_PACKAGE_VERSION "${version}")
+        set(CPACK_PACKAGE_CONTACT "https://github.com/FoxLightning/input-hop")
+        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "One mouse and keyboard for several computers")
+        set(CPACK_PACKAGING_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
+        set(CPACK_PACKAGE_FILE_NAME InputHop-linux)
+        set(CPACK_STRIP_FILES ON)
+        set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+        set(CPACK_DEBIAN_PACKAGE_SECTION utils)
+        include(CPack)
     endif()
 endif()
 
