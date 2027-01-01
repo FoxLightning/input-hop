@@ -12,6 +12,8 @@ namespace
 {
 // A connection that was fine for so long has only broken. One that ends sooner would end again.
 constexpr std::chrono::seconds FineAfter{2};
+// So long after that the host may only be starting again, and nothing is wrong yet.
+constexpr std::chrono::seconds ComesBackWithin{5};
 
 // A name lookup cannot be interrupted, so it has its own thread, which may live longer than the Bridge.
 std::vector<Ip4> ResolveUntilStopped(const std::wstring& name, const std::atomic<bool>& stop)
@@ -81,14 +83,20 @@ void Bridge::GuestLoop()
 {
     m_onStatus(Status::Connecting);
     ClientInfo me{m_settings.id, OwnName()};
+    std::optional<std::chrono::steady_clock::time_point> lostAt; // When a connection broke that was fine.
+    const auto fail = [&](Status status, int pauseMs)
+    {
+        if (lostAt && std::chrono::steady_clock::now() - *lostAt < ComesBackWithin) return Pause(500);
+        m_onStatus(status);
+        Pause(pauseMs);
+    };
     while (!m_stop)
     {
         const std::vector<Ip4> addresses = ResolveUntilStopped(m_settings.address, m_stop);
         if (m_stop) break;
         if (addresses.empty())
         {
-            m_onStatus(Status::HostNotFound);
-            Pause(3000);
+            fail(Status::HostNotFound, 3000);
             continue;
         }
         Socket s = NoSocket;
@@ -96,8 +104,7 @@ void Bridge::GuestLoop()
             if (s == NoSocket && !m_stop) s = Connect(address, m_port, 3000, m_stop);
         if (s == NoSocket)
         {
-            m_onStatus(Status::Unreachable);
-            Pause(2000);
+            fail(Status::Unreachable, 2000);
             continue;
         }
 
@@ -132,7 +139,11 @@ void Bridge::GuestLoop()
                    : result == LinkResult::WrongCode    ? Status::WrongCode
                    : result == LinkResult::Disconnected ? Status::Connecting
                                                         : Status::Unreachable);
-        // At once if the connection was fine. Not always: two clients with the same number would throw each other out without end.
-        if (result != LinkResult::Disconnected || std::chrono::steady_clock::now() - connectedAt < FineAfter) Pause(1500);
+        // At once if the connection was fine. Not always: two clients with the same number throw each other out again and again,
+        // and without the pause they would do it many times a second.
+        const auto now = std::chrono::steady_clock::now();
+        lostAt.reset();
+        if (result == LinkResult::Disconnected && now - connectedAt >= FineAfter) lostAt = now;
+        else Pause(1500);
     }
 }

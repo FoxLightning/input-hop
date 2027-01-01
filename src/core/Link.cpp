@@ -53,8 +53,8 @@ public:
             const unsigned bit = 1u << msg.a;
             m_heldButtons = msg.b ? m_heldButtons | bit : m_heldButtons & ~bit;
         }
-        // The client releases everything then, and no message says so.
-        if (msg.type == MsgType::Leave) m_heldButtons = 0;
+        // The client has released everything then, and no message says so. After an Enter too: it may have left by itself before.
+        if (msg.type == MsgType::Leave || msg.type == MsgType::Enter) m_heldButtons = 0;
         m_onMessage(msg);
     }
 
@@ -179,9 +179,9 @@ LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, ClientInf
         }
         TakePing();
         std::thread sender([&] { SendLoop(tx); });
-        // Only now: whoever does not know the code gets no priority. And the system may take a moment for it, while the other side
-        // already hears from the sender.
-        Prioritize(socket);
+        // Only now: whoever does not know the code gets no priority. On its own thread, because Windows may have to start a service
+        // for it, and the input must not wait for that.
+        std::thread priority([socket] { Prioritize(socket); });
         onReady();
         ReceiveLoop(rx, onMessage);
 
@@ -192,6 +192,7 @@ LinkResult Link::Run(Socket socket, const Key256& master, bool isHost, ClientInf
         m_queueSignal.notify_all();
         Shutdown(socket);
         sender.join();
+        priority.join();
         result = LinkResult::Disconnected;
     }
 

@@ -2,8 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "Screen.h"
+
+namespace
+{
+// In pixels. Ordinary movements are shorter than two of these, so they stay whole.
+constexpr int64_t PartOfStep = 16;
+constexpr int64_t MaxParts = 256;
+}
 
 void GuestInput::Handle(const Msg& msg)
 {
@@ -57,24 +65,36 @@ void GuestInput::Move(int32_t dx, int32_t dy)
     m_restY -= stepY;
     if (!stepX && !stepY) return;
 
-    ScreenPoint to{m_pos.x + stepX, m_pos.y + stepY};
     const bool towardsHost = m_returnSide == Side::Left  ? stepX < 0
                            : m_returnSide == Side::Right ? stepX > 0
                            : m_returnSide == Side::Top   ? stepY < 0
                                                          : stepY > 0;
 
-    if (m_returnSide && towardsHost && !m_held && CrossesEdge(m_desktop, m_pos, to, *m_returnSide, INT32_MIN / 2))
+    // Late movements come as one big step. In a straight line it could miss a monitor that is on the way, and with it the edge.
+    const int64_t parts =
+        std::clamp(std::max(std::abs(int64_t{stepX}), std::abs(int64_t{stepY})) / PartOfStep, int64_t{1}, MaxParts);
+    // How much of the step is done after i parts.
+    const auto done = [parts](int64_t step, int64_t i) { return static_cast<int32_t>(step * i / parts); };
+    ScreenPoint at = m_pos;
+    for (int64_t i = 1; i <= parts; ++i)
     {
-        ReleaseAll();
-        m_inside = false;
-        Msg leave;
-        leave.type = MsgType::Leave;
-        leave.x = EdgeRatio(m_desktop, to, *m_returnSide);
-        m_post(leave);
-        return;
+        ScreenPoint to{at.x + done(stepX, i) - done(stepX, i - 1), at.y + done(stepY, i) - done(stepY, i - 1)};
+        if (m_returnSide && towardsHost && !m_held && CrossesEdge(m_desktop, at, to, *m_returnSide, INT32_MIN / 2))
+        {
+            // With the rest of the step: the cursor goes on along the edge.
+            const ScreenPoint end{at.x + stepX - done(stepX, i - 1), at.y + stepY - done(stepY, i - 1)};
+            Msg leave;
+            leave.type = MsgType::Leave;
+            leave.x = EdgeRatio(m_desktop, end, *m_returnSide);
+            ReleaseAll();
+            m_inside = false;
+            m_post(leave);
+            return;
+        }
+        if (!m_desktop.HasMonitor(to)) to = ClampTo(to, m_desktop.MonitorRect(to));
+        at = to;
     }
-    if (!m_desktop.HasMonitor(to)) to = ClampTo(to, m_desktop.MonitorRect(to));
-    PlaceCursor(to, stepX, stepY);
+    PlaceCursor(at, stepX, stepY);
 }
 
 void GuestInput::Button(uint8_t index, bool down)

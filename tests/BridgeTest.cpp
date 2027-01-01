@@ -224,6 +224,20 @@ TEST_F(BridgeTest, WaitsBeforeTheNextAttempt)
 
 TEST_F(BridgeTest, ComesBackAtOnceAfterALostConnection) { EXPECT_TRUE(ComesBackAfter(2500ms)); }
 
+// For example after an update. Nothing is wrong, so the window must not say so.
+TEST_F(BridgeTest, WaitsQuietlyWhileTheHostStartsAgain)
+{
+    StartHost();
+    StartGuest(master);
+    ASSERT_TRUE(WaitFor([&] { return guestStatus.Has(Status::Connected); }));
+    std::this_thread::sleep_for(2500ms);
+    host.Stop();
+    std::this_thread::sleep_for(300ms);
+    StartHost();
+    EXPECT_TRUE(WaitFor([&] { return guestStatus.Count(Status::Connected) == 2; }));
+    EXPECT_FALSE(guestStatus.Has(Status::Unreachable));
+}
+
 TEST_F(BridgeTest, DoesNotComeBackAtOnceIfItWasThrownOut) { EXPECT_FALSE(ComesBackAfter(0ms)); }
 
 // The host is InputHop 3.0.0, whose protocol version is '3'. Somebody may be updating it, so the client tries again.

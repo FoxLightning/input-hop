@@ -106,6 +106,10 @@ void PrepareForInput(Socket s, uint32_t timeoutMs)
 
 void Prioritize(Socket s)
 {
+    // Some Windows Servers do not have it. It is loaded late, see CMakeLists.txt, so InputHop works without it.
+    static const HMODULE qwave = LoadLibraryExW(L"qwave.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!qwave) return;
+
     QOS_VERSION version{1, 0};
     HANDLE handle = nullptr;
     if (!QOSCreateHandle(&version, &handle)) return;

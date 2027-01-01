@@ -66,7 +66,9 @@ if(WIN32)
     target_include_directories(InputHopCore PUBLIC src/win)
     target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
         _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-    target_link_libraries(InputHopCore PUBLIC ws2_32 qwave bcrypt winmm user32 advapi32 shell32 winhttp)
+    target_link_libraries(InputHopCore PUBLIC ws2_32 qwave delayimp bcrypt winmm user32 advapi32 shell32 winhttp)
+    # Otherwise InputHop would not start at all on a Windows without it. Prioritize looks whether it is there.
+    target_link_options(InputHopCore INTERFACE /DELAYLOAD:qwave.dll)
 
     add_executable(InputHop WIN32 src/win/main.cpp res/app.rc)
     target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 ole32 gdi32 uuid)

@@ -25,8 +25,9 @@ void KeepThreadFast()
     // The thread with the hooks goes even higher. It hands its events to these threads, so they must not wait for a busy program.
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     // InputHop mostly has no visible window. Then Windows 11 slows the whole program down, and a pause of 4 ms may take 16.
-    // One by one: an older Windows does not know both, and would refuse them together.
-    for (const ULONG what : {PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION})
+    // The second call takes the place of the first, so it names both. An older Windows refuses it and keeps the first.
+    for (const ULONG what : {PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                             PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION})
     {
         PROCESS_POWER_THROTTLING_STATE never{PROCESS_POWER_THROTTLING_CURRENT_VERSION, what, 0};
         SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &never, sizeof(never));

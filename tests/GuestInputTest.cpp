@@ -165,6 +165,27 @@ TEST_F(GuestInputTest, CrossesBetweenItsOwnMonitors)
     EXPECT_THAT(sent, IsEmpty());
 }
 
+// After a delay in the network many movements come as one. The smaller monitor is on the side of the host.
+TEST_F(GuestInputTest, ABigStepTakesTheWayOverItsOwnMonitors)
+{
+    desktop.monitors = {{0, 0, 1280, 800}, {1280, 0, 3200, 1080}};
+    Enter();
+    // Here the smaller one is not next to it, but on the way it is.
+    desktop.cursor = {1500, 900};
+    desktop.now += 200;
+    Move(-400, -300);
+    EXPECT_THAT(desktop.Take(), ElementsAre("move 1100,600"));
+    EXPECT_EQ(desktop.lastStep, (ScreenPoint{-400, -300}));
+    EXPECT_THAT(sent, IsEmpty());
+
+    // Over the whole smaller one and out.
+    desktop.cursor = {1500, 500};
+    desktop.now += 200;
+    Move(-3000);
+    ASSERT_EQ(sent.size(), 1U);
+    EXPECT_EQ(sent[0].type, MsgType::Leave);
+}
+
 TEST_F(GuestInputTest, SlowSpeedKeepsFractions)
 {
     speed = 50;
