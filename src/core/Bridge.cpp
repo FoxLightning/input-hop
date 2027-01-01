@@ -101,7 +101,7 @@ void Bridge::GuestLoop()
             continue;
         }
         // A host that is only starting again may not answer at all. Then ask again soon, otherwise give a slow network time.
-        const uint64_t timeoutMs = lostAt ? 500 : 3000;
+        const uint64_t timeoutMs = lostAt ? 1000 : 3000;
         Socket s = NoSocket;
         for (const Ip4 address : addresses)
             if (s == NoSocket && !m_stop) s = Connect(address, m_port, timeoutMs, m_stop);
