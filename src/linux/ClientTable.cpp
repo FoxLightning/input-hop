@@ -109,8 +109,8 @@ void ClientTable::Refresh()
     while (m_rows.size() > clients.size()) RemoveRow();
 
     // Wayland does not let InputHop take the mouse by itself, so the way to a Manual client begins at an edge.
-    const bool anyEdge = std::ranges::any_of(
-        clients, [](const ClientState& c) { return c.connected && !c.client.stopped && c.client.side.has_value(); });
+    const bool anyEdge = std::ranges::any_of(clients, [](const ClientState& c)
+                                             { return c.connected && !c.client.stopped && c.client.side.has_value(); });
     for (size_t i = 0; i < clients.size(); ++i)
     {
         const ClientState& c = clients[i];
@@ -121,7 +121,7 @@ void ClientTable::Refresh()
         row.name->setText(row.name->fontMetrics().elidedText(name, Qt::ElideRight, NameWidth) + u'\n' + Position(c.client.side));
         row.name->setToolTip(name.toHtmlEscaped());
         row.status->setText(QString::fromStdWString(ClientText(c, row.ping, anyEdge || c.client.side)));
-        row.stop->setText(QString::fromWCharArray(StartText(true, !c.client.stopped)));
+        row.stop->setText(QString::fromWCharArray(PauseText(c.client.stopped)));
         row.stop->setAccessibleName(row.stop->text() + u' ' + name);
         row.settings->setAccessibleName(QStringLiteral("Settings of ") + name);
     }

@@ -11,8 +11,8 @@ One mouse. One keyboard. Your Windows or Linux PC, plus other PCs and MacBooks.
 For two Windows PCs. Is one of them a Mac or a Linux PC? See [MacBook as the second computer](#macbook-as-the-second-computer) and [Linux](#linux).
 
 1. [Download `InputHop.exe`](https://github.com/Eamirus/input-hop/releases/latest/download/InputHop.exe) and run it on both PCs.
-2. PC with the mouse: leave **Host** selected, press **Start**.
-3. Second PC: choose **Client**, type the code and the ID or IP from the first PC, press **Connect**.
+2. PC with the mouse: it is the **Host** already, press **Start**.
+3. Second PC: press **Switch to client**, type the code and the ID or IP from the first PC, press **Connect**.
 
 Now move the cursor past the right edge. Is the second PC on another side? On the PC with the mouse, press **Settings** next to its name and choose the side.
 
@@ -20,12 +20,14 @@ Now move the cursor past the right edge. Is the second PC on another side? On th
 
 **Cursor stuck on the other computer?** Press `Ctrl+Alt+Home`.
 
+After **Start** or **Connect**, closing the window leaves InputHop running in the tray. To exit, right-click its icon.
+
 ## More than two computers
 
 Connect each one the same way, with the same code. The PC with the mouse shows them in a list:
 
 - **Active** is the one that has the cursor now.
-- **Stop** keeps the cursor away from a computer without disconnecting it.
+- **Pause** keeps the cursor away from a computer without disconnecting it.
 - **Settings** is where you choose its side: right, left, above, below or **Manual**. If the side is taken, the two computers swap. **Forget** removes a computer that is not connected.
 
 No edge leads to a **Manual** computer, and none leads back. `Ctrl+Alt+Page Down` and `Ctrl+Alt+Page Up` go from one to the next, `Ctrl+Alt+Home` brings the cursor back. This is good for games, and for more than four computers.
@@ -34,7 +36,7 @@ No edge leads to a **Manual** computer, and none leads back. `Ctrl+Alt+Page Down
 
 The mouse and keyboard stay on the Windows PC. There is no ready-made Mac app to download yet: you build it with one script.
 
-1. Windows PC: run `InputHop.exe`, leave **Host** selected, press **Start**. It must have the same version as the Mac app. The download above is still 1.0.0 and does not work with it, so [build the exe](#build) too. You can do that on the Mac.
+1. Windows PC: run `InputHop.exe`, press **Start**. It must have the same version as the Mac app. The download above is still 1.0.0 and does not work with it, so [build the exe](#build) too. You can do that on the Mac.
 2. Mac: install the Xcode Command Line Tools with `xcode-select --install`, and [Homebrew](https://brew.sh). Then run this in Terminal:
 
 ```sh

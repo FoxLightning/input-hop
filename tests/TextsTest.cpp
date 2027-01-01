@@ -54,7 +54,47 @@ TEST(TextsTest, SaysWhatIsWithAClient)
     EXPECT_EQ(ClientText(client, ping, false), L"Active, 2.1 ms") << "it was reached";
     client = {.client = {}, .connected = true, .active = false};
     client.client.stopped = true;
-    EXPECT_EQ(ClientText(client, ping, true), L"Stopped");
+    EXPECT_EQ(ClientText(client, ping, true), L"Paused");
+}
+
+TEST(TextsTest, AClientIsPausedNotStopped)
+{
+    EXPECT_STREQ(PauseText(false), L"Pause");
+    EXPECT_STREQ(PauseText(true), L"Resume");
+}
+
+TEST(TextsTest, SaysWhatIsWithTheHost)
+{
+    EXPECT_EQ(HostText(Status::Stopped, true), L"Stopped");
+    EXPECT_EQ(HostText(Status::Waiting, true), L"Active");
+    EXPECT_EQ(HostText(Status::Connected, false), L"Running") << "the cursor is on a client";
+    EXPECT_EQ(HostText(Status::WrongCode, true), L"Active") << "only that client has the problem";
+    EXPECT_EQ(HostText(Status::PortBusy, true), L"Not working");
+    EXPECT_EQ(HostText(Status::HookFailed, true), L"Not working");
+}
+
+TEST(TextsTest, SaysWhatIsWithTheConnection)
+{
+    const PingStats ping{10, 1249, 2149, 12'050};
+    EXPECT_EQ(ConnectionText(Status::Stopped, ping), L"Not connected");
+    EXPECT_EQ(ConnectionText(Status::Connecting, ping), L"Connecting...");
+    EXPECT_EQ(ConnectionText(Status::WrongCode, ping), L"Connecting...") << "it keeps trying";
+    EXPECT_EQ(ConnectionText(Status::Connected, {}), L"Connected");
+    EXPECT_EQ(ConnectionText(Status::Connected, ping), L"Connected, 2.1 ms");
+}
+
+TEST(TextsTest, OnlyProblemsNeedMoreWords)
+{
+    for (const Status s : {Status::Stopped, Status::Waiting, Status::Connecting, Status::Connected}) EXPECT_FALSE(IsProblem(s));
+    for (const Status s : {Status::WrongVersion, Status::WrongCode, Status::HostNotFound, Status::Unreachable, Status::PortBusy,
+                           Status::HookFailed})
+        EXPECT_TRUE(IsProblem(s));
+}
+
+TEST(TextsTest, WritesAnAddress)
+{
+    EXPECT_EQ(AddressText(ThisComputer), L"127.0.0.1");
+    EXPECT_EQ(AddressText(0xC0A80003), L"192.168.0.3");
 }
 
 TEST(TextsTest, RoundsThePing)

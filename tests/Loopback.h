@@ -42,9 +42,11 @@ protected:
         const Socket listener = ListenAnywhere(port);
         const std::atomic<bool> stop{false};
         a = Connect(ThisComputer, port, 2000, stop);
-        b = AcceptLocal(listener);
+        Ip4 peer = 0;
+        b = AcceptLocal(listener, peer);
         Close(listener);
         ASSERT_NE(a, NoSocket);
         ASSERT_NE(b, NoSocket);
+        EXPECT_EQ(peer, ThisComputer);
     }
 };

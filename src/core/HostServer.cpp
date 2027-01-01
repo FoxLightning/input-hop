@@ -18,9 +18,10 @@ struct HostServer::Connection
 {
     enum class State { Greeting, Ready, Ended };
 
-    explicit Connection(uint32_t n) : number(n) {}
+    Connection(uint32_t n, Ip4 a) : number(n), address(a) {}
 
     const uint32_t number; // Never repeats.
+    const Ip4 address;
     Link link;
     ClientInfo client;                       // Does not change since Ready.
     LinkResult result = LinkResult::HandshakeFailed; // Since Ended.
@@ -55,7 +56,8 @@ void HostServer::Run(const Key256& master, const std::atomic<bool>& stop)
         GiveClients();
         Report();
         if (!WaitReadable(listener, LookEveryMs)) continue;
-        if (const Socket s = AcceptLocal(listener); s != NoSocket) Accept(s, master);
+        Ip4 address = 0;
+        if (const Socket s = AcceptLocal(listener, address); s != NoSocket) Accept(s, address, master);
     }
     Close(listener);
 
@@ -72,12 +74,12 @@ void HostServer::Run(const Key256& master, const std::atomic<bool>& stop)
     GiveClients();
 }
 
-void HostServer::Accept(Socket socket, const Key256& master)
+void HostServer::Accept(Socket socket, Ip4 address, const Key256& master)
 {
     const auto greeting = [](const ConnectionPtr& c) { return c->state == Connection::State::Greeting; };
     if (std::ranges::count_if(m_connections, greeting) >= static_cast<std::ptrdiff_t>(MaxGreetings)) return Close(socket);
 
-    const auto connection = std::make_shared<Connection>(++m_lastNumber);
+    const auto connection = std::make_shared<Connection>(++m_lastNumber, address);
     m_connections.push_back(connection);
     // It ends before TakeNews lets the connection go.
     connection->thread = std::thread(
@@ -225,7 +227,8 @@ std::vector<ClientState> HostServer::Clients() const
     for (const KnownClient& known : m_list.All())
     {
         const ConnectionPtr connection = FindOnline(known.id);
-        out.push_back({known, connection != nullptr, connection && connection->number == m_active});
+        out.push_back(
+            {known, connection != nullptr, connection && connection->number == m_active, connection ? connection->address : 0});
     }
     return out;
 }

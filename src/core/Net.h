@@ -23,8 +23,8 @@ std::vector<Ip4> Resolve(const std::wstring& name);
 
 // NoSocket if the port is used by another program.
 Socket Listen(uint16_t port, Ip4 address = AnyAddress);
-// NoSocket if nobody is there or the other computer is not on the local network.
-Socket AcceptLocal(Socket listener);
+// NoSocket if nobody is there or the other computer is not on the local network. peer: the address of the other computer.
+Socket AcceptLocal(Socket listener, Ip4& peer);
 // NoSocket if it did not connect within timeoutMs or stop was set.
 Socket Connect(Ip4 address, uint16_t port, uint64_t timeoutMs, const std::atomic<bool>& stop);
 

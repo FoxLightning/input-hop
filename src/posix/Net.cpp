@@ -88,12 +88,13 @@ Socket Listen(uint16_t port, Ip4 address)
     return NoSocket;
 }
 
-Socket AcceptLocal(Socket listener)
+Socket AcceptLocal(Socket listener, Ip4& peer)
 {
-    sockaddr_in peer{};
-    socklen_t size = sizeof(peer);
-    const int fd = accept(Fd(listener), reinterpret_cast<sockaddr*>(&peer), &size);
-    if (fd < 0 || IsLocalNetwork(ntohl(peer.sin_addr.s_addr))) return FromFd(fd);
+    sockaddr_in addr{};
+    socklen_t size = sizeof(addr);
+    const int fd = accept(Fd(listener), reinterpret_cast<sockaddr*>(&addr), &size);
+    peer = ntohl(addr.sin_addr.s_addr);
+    if (fd < 0 || IsLocalNetwork(peer)) return FromFd(fd);
     close(fd);
     return NoSocket;
 }

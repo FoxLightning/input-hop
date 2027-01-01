@@ -29,23 +29,26 @@ constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr DWORD WindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-constexpr int ClientWidth = 440, ClientHeight = 376; // Without the rows of the clients.
+constexpr int ClientWidth = 600, ClientHeight = 292; // Without the rows of the list.
 constexpr UINT_PTR PingTimer = 1;
 
 // clang-format off
 enum ControlId
 {
-    IdRoleHost = 100, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdNameLabel, IdName,
-    IdAddressLabel, IdAddress, IdStart, IdSettings, IdStatus, IdHint,
-    IdTrayOpen, IdTrayExit, IdPing, // Another version may be running and gets IdTrayOpen: add new ones only after it.
-    IdIpLabel, IdIp, IdClients,
+    IdTrayOpen = 113, IdTrayExit, // Another version may be running and gets IdTrayOpen: it must stay 113.
+    IdRole = 200, IdRoleHint, IdSwitchRole, IdCodeLabel, IdCode, IdNewCode, IdHostLabel, IdAddress, IdStatus, IdStart,
+    IdProblem, IdName, IdIp, IdThisPc, IdSettings, IdListLabel, IdHint,
     IdRows = 1000 // The parts of the first row, then those of the second one, and so on.
 };
 // clang-format on
 
+// Where y counts from.
+enum class Anchor { Window, HostRow, OwnRow, BelowList };
+
 struct ControlDef
 {
     int id;
+    Anchor anchor;
     const wchar_t* cls;
     const wchar_t* text;
     DWORD style;
@@ -53,45 +56,46 @@ struct ControlDef
     int role; // 0 - always, 1 - only the host, 2 - only the client
 };
 
+// Looks like a label, but the mouse can select the text.
+constexpr DWORD Selectable = ES_READONLY | ES_AUTOHSCROLL;
+
 // clang-format off
 const ControlDef Controls[] = {
-    {IdRoleHost, L"BUTTON", L"Host: the mouse and keyboard are connected here", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 16, 14, 408, 22, 0},
-    {IdRoleGuest, L"BUTTON", L"Client: controlled from the host", BS_AUTORADIOBUTTON, 16, 38, 408, 22, 0},
+    {IdRole, Anchor::Window, L"STATIC", L"", 0, 16, 12, 430, 18, 0},
+    {IdRoleHint, Anchor::Window, L"STATIC", L"", 0, 16, 31, 430, 18, 0},
+    {IdSwitchRole, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 464, 16, 120, 28, 0},
 
-    {IdCodeLabel, L"STATIC", L"Pairing code (the same on both computers):", WS_GROUP, 16, 76, 408, 18, 0},
-    {IdCode, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 96, 262, 24, 0},
-    {IdNewCode, L"BUTTON", L"Generate new code", WS_TABSTOP, 286, 95, 138, 26, 1},
+    {IdCodeLabel, Anchor::Window, L"STATIC", L"Pairing code (the same on all computers):", 0, 16, 64, 568, 18, 0},
+    {IdCode, Anchor::Window, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 84, 262, 24, 0},
+    {IdNewCode, Anchor::Window, L"BUTTON", L"Generate new code", WS_TABSTOP, 286, 83, 138, 26, 1},
 
-    {IdIpLabel, L"STATIC", L"Current IP:", 0, 16, 137, 80, 18, 1},
-    {IdIp, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 100, 134, 324, 24, 1},
-    {IdNameLabel, L"STATIC", L"Current ID:", 0, 16, 169, 80, 18, 1},
-    {IdName, L"EDIT", L"", ES_READONLY | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 100, 166, 324, 24, 1},
+    {IdHostLabel, Anchor::Window, L"STATIC", L"", 0, 16, 126, 568, 18, 0},
+    {IdAddress, Anchor::HostRow, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 7, 262, 24, 2},
+    {IdStatus, Anchor::HostRow, L"STATIC", L"", 0, 290, 11, 126, 18, 0},
+    {IdStart, Anchor::HostRow, L"BUTTON", L"", BS_DEFPUSHBUTTON | WS_TABSTOP, 420, 5, 84, 28, 0},
+    {IdProblem, Anchor::HostRow, L"STATIC", L"", 0, 16, 42, 568, 18, 0},
 
-    {IdAddressLabel, L"STATIC", L"Input host ID or IP:", 0, 16, 134, 408, 18, 2},
-    {IdAddress, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 154, 262, 24, 2},
+    {IdName, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 2, 178, 17, 0},
+    {IdIp, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 19, 178, 17, 0},
+    {IdThisPc, Anchor::OwnRow, L"STATIC", L"This PC", 0, 200, 11, 84, 18, 1},
+    {IdSettings, Anchor::OwnRow, L"BUTTON", L"Settings...", WS_TABSTOP, 510, 5, 74, 28, 0},
 
-    {IdStart, L"BUTTON", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, 16, 206, 130, 32, 0},
-    {IdSettings, L"BUTTON", L"Settings...", WS_TABSTOP, 154, 206, 110, 32, 0},
-    {IdStatus, L"STATIC", L"", 0, 16, 250, 408, 18, 0},
-    {IdPing, L"STATIC", L"", 0, 16, 270, 408, 18, 2},
-    {IdClients, L"STATIC", L"", 0, 16, 274, 408, 18, 1},
-    {IdHint, L"STATIC",
-     L"Ctrl+Alt+Home on the host switches between the computers.\r\n"
-     L"Closing the window leaves the program running in the tray. To exit, right-click its icon.",
-     0, 16, 296, 408, 66, 0},
+    {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 212, 568, 18, 0},
+    {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 568, 36, 0},
 };
 
 // A client in the list. Here id is the part, and y counts from the top of the row.
-enum RowPart { RowName, RowPosition, RowStatus, RowStop, RowSettings, RowParts };
+enum RowPart { RowName, RowIp, RowPosition, RowStatus, RowPause, RowSettings, RowParts };
 const ControlDef RowControls[RowParts] = {
-    {RowName, L"STATIC", L"", SS_NOPREFIX | SS_ENDELLIPSIS, 16, 2, 146, 17, 1},
-    {RowPosition, L"STATIC", L"", 0, 16, 19, 146, 17, 1},
-    {RowStatus, L"STATIC", L"", 0, 168, 11, 118, 18, 1},
-    {RowStop, L"BUTTON", L"", WS_TABSTOP, 292, 5, 52, 28, 1},
-    {RowSettings, L"BUTTON", L"Settings...", WS_TABSTOP, 350, 5, 74, 28, 1},
+    {RowName, Anchor::Window, L"EDIT", L"", Selectable, 16, 2, 178, 17, 1},
+    {RowIp, Anchor::Window, L"EDIT", L"", Selectable, 16, 19, 178, 17, 1},
+    {RowPosition, Anchor::Window, L"STATIC", L"", 0, 200, 11, 84, 18, 1},
+    {RowStatus, Anchor::Window, L"STATIC", L"", 0, 290, 11, 126, 18, 1},
+    {RowPause, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 420, 5, 84, 28, 1},
+    {RowSettings, Anchor::Window, L"BUTTON", L"Settings...", WS_TABSTOP, 510, 5, 74, 28, 1},
 };
 // clang-format on
-constexpr int RowsTop = 296, RowHeight = 40;
+constexpr int HostRowTop = 146, ListTop = 232, RowHeight = 40;
 // The window must fit on the screen. The others appear when one of these is forgotten.
 constexpr size_t MaxRows = 8;
 
@@ -103,11 +107,15 @@ struct Row
 
 HINSTANCE g_instance;
 HWND g_window;
-HFONT g_font;
+HFONT g_font, g_boldFont;
 NOTIFYICONDATAW g_tray{};
 UINT g_taskbarCreated;
 Bridge* g_bridge;
 std::vector<Row> g_rows;
+bool g_isHost = true;
+Status g_status = Status::Stopped;
+PingStats g_ping; // To the host.
+std::wstring g_otherCode; // The code of the role that is not shown.
 
 HWND Ctl(int id) { return GetDlgItem(g_window, id); }
 int RowId(size_t row, int part) { return IdRows + static_cast<int>(row) * RowParts + part; }
@@ -224,21 +232,6 @@ std::wstring ComputerName()
     return GetComputerNameW(name, &len) ? name : L"";
 }
 
-bool HostSelected() { return Button_GetCheck(Ctl(IdRoleHost)) == BST_CHECKED; }
-
-void ShowStatus(Status s)
-{
-    KillTimer(g_window, PingTimer);
-    SetWindowTextW(Ctl(IdPing), L"");
-    if (s == Status::Connected) SetTimer(g_window, PingTimer, 1000, nullptr);
-
-    const wchar_t* text = StatusText(s);
-    SetWindowTextW(Ctl(IdStatus), text);
-    g_tray.uFlags = NIF_TIP;
-    lstrcpynW(g_tray.szTip, (std::wstring(AppName) + L": " + text).c_str(), ARRAYSIZE(g_tray.szTip));
-    Shell_NotifyIconW(NIM_MODIFY, &g_tray);
-}
-
 void AddTrayIcon()
 {
     g_tray.cbSize = sizeof(g_tray);
@@ -257,81 +250,129 @@ void CreateControl(const ControlDef& c, int id)
                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), g_instance, nullptr);
 }
 
-// The controls below the list move down, and the window grows.
+// The list makes the window longer.
 void Layout(UINT dpi)
 {
     const auto px = [dpi](int v) { return MulDiv(v, static_cast<int>(dpi), 96); };
-    HFONT old = g_font;
-    g_font = CreateFontW(-px(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    const auto place = [px](const ControlDef& c, int id, int y)
+    const auto font = [px](int weight)
+    { return CreateFontW(-px(12), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"); };
+    HFONT old = std::exchange(g_font, font(FW_NORMAL)), oldBold = std::exchange(g_boldFont, font(FW_SEMIBOLD));
+    const auto place = [px](const ControlDef& c, int id, int top)
     {
-        SetWindowPos(Ctl(id), nullptr, px(c.x), px(y + c.y), px(c.w), px(c.h), SWP_NOZORDER | SWP_NOACTIVATE);
-        SendMessageW(Ctl(id), WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+        SetWindowPos(Ctl(id), nullptr, px(c.x), px(top + c.y), px(c.w), px(c.h), SWP_NOZORDER | SWP_NOACTIVATE);
+        SendMessageW(Ctl(id), WM_SETFONT, reinterpret_cast<WPARAM>(id == IdRole ? g_boldFont : g_font), TRUE);
+        // The font brings its own margins, and the text would not stand under the labels.
+        if (c.style & ES_READONLY) SendMessageW(Ctl(id), EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
     };
-    const int listHeight = HostSelected() ? static_cast<int>(g_rows.size()) * RowHeight : 0;
-    for (const auto& c : Controls) place(c, c.id, c.id == IdHint ? listHeight : 0);
+    // The client has only itself in the list.
+    const int listHeight = (g_isHost ? static_cast<int>(g_rows.size()) : 1) * RowHeight;
+    const auto topOf = [listHeight](Anchor anchor)
+    {
+        switch (anchor)
+        {
+        case Anchor::HostRow: return HostRowTop;
+        case Anchor::OwnRow: return g_isHost ? HostRowTop : ListTop;
+        case Anchor::BelowList: return ListTop + listHeight;
+        default: return 0;
+        }
+    };
+    for (const auto& c : Controls) place(c, c.id, topOf(c.anchor));
     for (size_t row = 0; row < g_rows.size(); ++row)
-        for (const auto& c : RowControls) place(c, RowId(row, c.id), RowsTop + static_cast<int>(row) * RowHeight);
+        for (const auto& c : RowControls) place(c, RowId(row, c.id), ListTop + static_cast<int>(row) * RowHeight);
     if (old) DeleteObject(old);
+    if (oldBold) DeleteObject(oldBold);
 
     RECT r{0, 0, px(ClientWidth), px(ClientHeight + listHeight)};
     AdjustWindowRectExForDpi(&r, WindowStyle, FALSE, WS_EX_CONTROLPARENT, dpi);
     SetWindowPos(g_window, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+// The row of the host and what stands below the list.
+void ShowHost(const std::vector<ClientState>& clients)
+{
+    const bool away = std::ranges::any_of(clients, &ClientState::active);
+    SetText(IdStatus, g_isHost ? HostText(g_status, !away) : ConnectionText(g_status, g_ping));
+    SetText(IdProblem, IsProblem(g_status) ? StatusText(g_status) : L"");
+
+    std::wstring hint =
+        g_isHost ? L"Ctrl+Alt+Home: to the last client and back" : L"Ctrl+Alt+Home on the host brings the cursor back.";
+    if (g_isHost && std::ranges::any_of(clients, [](const ClientState& c) { return !c.client.side; }))
+        hint += L"\r\nCtrl+Alt+Page Up, Ctrl+Alt+Page Down: between the Manual clients";
+    SetText(IdHint, hint);
+}
+
 void ShowClients()
 {
     std::vector<ClientState> clients = g_bridge->Host().Clients();
+    ShowHost(clients);
     clients.resize(std::min(clients.size(), MaxRows));
     const size_t before = g_rows.size();
+    const bool focused = IsChild(g_window, GetFocus());
     for (; g_rows.size() < clients.size(); g_rows.emplace_back())
         for (const auto& c : RowControls) CreateControl(c, RowId(g_rows.size(), c.id));
     for (; g_rows.size() > clients.size(); g_rows.pop_back())
         for (const auto& c : RowControls) DestroyWindow(Ctl(RowId(g_rows.size() - 1, c.id)));
 
-    const bool host = HostSelected();
     for (size_t i = 0; i < clients.size(); ++i)
     {
         const ClientState& c = clients[i];
         if (g_rows[i].id != c.client.id) g_rows[i] = {c.client.id, {}};
         SetText(RowId(i, RowName), NameOf(c.client));
+        SetText(RowId(i, RowIp), c.connected ? AddressText(c.address) : L"");
         SetText(RowId(i, RowPosition), PositionText(c.client.side));
         SetText(RowId(i, RowStatus), ClientText(c, g_rows[i].ping, true));
-        SetText(RowId(i, RowStop), StartText(true, !c.client.stopped));
-        for (const auto& part : RowControls) ShowWindow(Ctl(RowId(i, part.id)), host ? SW_SHOW : SW_HIDE);
+        SetText(RowId(i, RowPause), PauseText(c.client.stopped));
+        for (const auto& part : RowControls) ShowWindow(Ctl(RowId(i, part.id)), g_isHost ? SW_SHOW : SW_HIDE);
     }
-    SetText(IdClients, ClientsTitle(clients.empty()));
+    SetText(IdListLabel, g_isHost ? ClientsTitle(clients.empty()) : L"This PC:");
     if (before == clients.size()) return;
-    // The focus may have been on a button that is gone.
-    if (GetForegroundWindow() == g_window && !IsChild(g_window, GetFocus())) SetFocus(Ctl(IdStart));
+    // The focus was on a button that is gone. In no other case: the next Space would stop the host.
+    if (focused && !IsChild(g_window, GetFocus())) SetFocus(Ctl(IdStart));
     Layout(GetDpiForWindow(g_window));
+}
+
+void ShowStatus(Status s)
+{
+    g_status = s;
+    g_ping = {};
+    KillTimer(g_window, PingTimer);
+    if (s == Status::Connected) SetTimer(g_window, PingTimer, 1000, nullptr);
+    ShowClients();
+
+    g_tray.uFlags = NIF_TIP;
+    lstrcpynW(g_tray.szTip, (std::wstring(AppName) + L": " + StatusText(s)).c_str(), ARRAYSIZE(g_tray.szTip));
+    Shell_NotifyIconW(NIM_MODIFY, &g_tray);
 }
 
 void MeasurePing()
 {
-    if (!HostSelected()) return SetText(IdPing, PingText(g_bridge->TakePing()));
-    for (Row& row : g_rows) row.ping = g_bridge->Host().TakePing(row.id);
+    if (g_isHost)
+        for (Row& row : g_rows) row.ping = g_bridge->Host().TakePing(row.id);
+    else g_ping = g_bridge->TakePing();
     ShowClients();
 }
 
 void UpdateControls()
 {
-    const bool host = HostSelected(), running = g_bridge->Running();
+    const bool running = g_bridge->Running();
     for (const auto& c : Controls)
-        if (c.role) ShowWindow(Ctl(c.id), (c.role == 1) == host ? SW_SHOW : SW_HIDE);
-    for (const int id : {IdRoleHost, IdRoleGuest, IdCodeLabel, IdCode, IdNewCode, IdAddressLabel, IdAddress})
-        EnableWindow(Ctl(id), !running);
-    SendMessageW(Ctl(IdCode), EM_SETREADONLY, host, 0);
-    if (host) EnableWindow(Ctl(IdCode), TRUE);
-    SetWindowTextW(Ctl(IdStart), StartText(host, running));
+        if (c.role) ShowWindow(Ctl(c.id), (c.role == 1) == g_isHost ? SW_SHOW : SW_HIDE);
+    SetText(IdRole, g_isHost ? L"Host" : L"Client");
+    SetText(IdRoleHint, g_isHost ? L"The mouse and keyboard are connected here" : L"Controlled from the host");
+    SetText(IdSwitchRole, g_isHost ? L"Switch to client" : L"Switch to host");
+    SetText(IdHostLabel, g_isHost ? L"Host:" : L"Host ID or IP:");
+    for (const int id : {IdCodeLabel, IdCode, IdNewCode, IdAddress}) EnableWindow(Ctl(id), !running);
+    SendMessageW(Ctl(IdCode), EM_SETREADONLY, g_isHost, 0);
+    if (g_isHost) EnableWindow(Ctl(IdCode), TRUE);
+    SetText(IdStart, StartText(g_isHost, running));
     ShowClients();
     Layout(GetDpiForWindow(g_window));
 }
 
 void ShowMainWindow()
 {
-    SetWindowTextW(Ctl(IdIp), LocalIps().c_str());
-    SetWindowTextW(Ctl(IdName), ComputerName().c_str());
+    SetText(IdIp, LocalIps());
+    SetText(IdName, ComputerName());
     ShowWindow(g_window, SW_SHOWNORMAL);
     // While a dialog is open, the main window is disabled: show the dialog.
     SetForegroundWindow(GetLastActivePopup(g_window));
@@ -340,7 +381,7 @@ void ShowMainWindow()
 void StartBridge()
 {
     Settings s = LoadSettings(g_store);
-    s.isHost = HostSelected();
+    s.isHost = g_isHost;
     s.code = GetText(IdCode);
     s.address = GetText(IdAddress);
 
@@ -364,7 +405,7 @@ void ShowTrayMenu()
 {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, IdTrayOpen, L"Open");
-    AppendMenuW(menu, MF_STRING, IdStart, StartText(HostSelected(), g_bridge->Running()));
+    AppendMenuW(menu, MF_STRING, IdStart, StartText(g_isHost, g_bridge->Running()));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IdTrayExit, L"Exit");
     SetMenuDefaultItem(menu, IdTrayOpen, FALSE);
@@ -384,8 +425,8 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         CheckDlgButton(dlg, IDC_SWAP, s.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dlg, IDC_AUTOSTART, AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
         // They matter only on the client.
-        EnableWindow(GetDlgItem(dlg, IDC_SPEED), !HostSelected());
-        EnableWindow(GetDlgItem(dlg, IDC_SWAP), !HostSelected());
+        EnableWindow(GetDlgItem(dlg, IDC_SPEED), !g_isHost);
+        EnableWindow(GetDlgItem(dlg, IDC_SWAP), !g_isHost);
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -460,7 +501,7 @@ void OnRow(size_t row, int part)
     const ClientId id = g_rows[row].id;
     if (part == RowSettings)
         DialogBoxParamW(g_instance, MAKEINTRESOURCEW(IDD_CLIENT), g_window, ClientProc, reinterpret_cast<LPARAM>(&id));
-    if (part != RowStop) return;
+    if (part != RowPause) return;
     for (const ClientState& c : g_bridge->Host().Clients())
         if (c.client.id == id) g_bridge->Host().SetStopped(id, !c.client.stopped);
 }
@@ -471,10 +512,22 @@ void CreateControls()
 
     Settings s = LoadSettings(g_store);
     if (s.isHost && NormalizePairingCode(s.code).empty()) s.code = GeneratePairingCode();
-    CheckRadioButton(g_window, IdRoleHost, IdRoleGuest, s.isHost ? IdRoleHost : IdRoleGuest);
+    g_isHost = s.isHost;
     SetWindowTextW(Ctl(IdCode), s.code.c_str());
     SetWindowTextW(Ctl(IdAddress), s.address.c_str());
     ShowStatus(Status::Stopped);
+}
+
+void SwitchRole()
+{
+    g_bridge->Stop();
+    g_isHost = !g_isHost;
+    // A code created here does not fit the client: it needs the code from the host. So each role keeps its own.
+    std::wstring code = std::exchange(g_otherCode, GetText(IdCode));
+    if (g_isHost && code.empty()) code = g_otherCode;
+    if (g_isHost && NormalizePairingCode(code).empty()) code = GeneratePairingCode();
+    SetText(IdCode, code);
+    UpdateControls();
 }
 
 void OnCommand(int id)
@@ -482,15 +535,7 @@ void OnCommand(int id)
     if (id >= IdRows) return OnRow(static_cast<size_t>(id - IdRows) / RowParts, (id - IdRows) % RowParts);
     switch (id)
     {
-    case IdRoleHost:
-        if (NormalizePairingCode(GetText(IdCode)).empty()) SetWindowTextW(Ctl(IdCode), GeneratePairingCode().c_str());
-        UpdateControls();
-        break;
-    case IdRoleGuest:
-        // A code created here does not fit the client: it needs the code from the host.
-        SetWindowTextW(Ctl(IdCode), LoadSettings(g_store).isHost ? L"" : LoadSettings(g_store).code.c_str());
-        UpdateControls();
-        break;
+    case IdSwitchRole: SwitchRole(); break;
     case IdNewCode: SetWindowTextW(Ctl(IdCode), GeneratePairingCode().c_str()); break;
     case IdSettings: DialogBoxParamW(g_instance, MAKEINTRESOURCEW(IDD_SETTINGS), g_window, SettingsProc, 0); break;
     case IdStart:
@@ -549,7 +594,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_CTLCOLORSTATIC:
-        SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
+        // Not transparent: a selection in a text would leave traces.
+        SetBkColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_WINDOW));
         return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
     case WM_CLOSE:
         if (g_bridge->Running()) ShowWindow(hwnd, SW_HIDE);

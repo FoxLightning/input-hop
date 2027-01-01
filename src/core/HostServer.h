@@ -20,6 +20,7 @@ struct ClientState
     KnownClient client;
     bool connected = false;
     bool active = false; // The cursor is there.
+    Ip4 address = 0;     // Only while it is connected.
 };
 
 // The host: every client has its own connection and thread, so a slow one does not stop the others. One thread, the one in Run,
@@ -52,7 +53,7 @@ private:
     struct Connection;
     using ConnectionPtr = std::shared_ptr<Connection>;
 
-    void Accept(Socket socket, const Key256& master);
+    void Accept(Socket socket, Ip4 address, const Key256& master);
     void TakeNews();
     void Meet(const ConnectionPtr& connection);
     void GiveClients();

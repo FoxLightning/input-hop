@@ -7,6 +7,11 @@ std::wstring Milliseconds(uint32_t us)
     const uint32_t tenths = (us + 50) / 100;
     return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
 }
+
+std::wstring WithPing(const wchar_t* text, const PingStats& ping)
+{
+    return ping.count ? text + (L", " + Milliseconds(ping.averageUs)) + L" ms" : text;
+}
 }
 
 const wchar_t* StatusText(Status status)
@@ -51,6 +56,43 @@ std::wstring PingText(const PingStats& ping)
          + Milliseconds(ping.maxUs);
 }
 
+std::wstring HostText(Status status, bool active)
+{
+    switch (status)
+    {
+    case Status::Stopped: return L"Stopped";
+    case Status::PortBusy:
+    case Status::HookFailed: return L"Not working";
+    default: return active ? L"Active" : L"Running";
+    }
+}
+
+std::wstring ConnectionText(Status status, const PingStats& ping)
+{
+    if (status == Status::Stopped) return L"Not connected";
+    // After a problem it keeps trying.
+    return status == Status::Connected ? WithPing(L"Connected", ping) : L"Connecting...";
+}
+
+bool IsProblem(Status status)
+{
+    switch (status)
+    {
+    case Status::Stopped:
+    case Status::Waiting:
+    case Status::Connecting:
+    case Status::Connected: return false;
+    default: return true;
+    }
+}
+
+std::wstring AddressText(Ip4 address)
+{
+    std::wstring text;
+    for (int shift = 24; shift >= 0; shift -= 8) text += std::to_wstring((address >> shift) & 0xFF) + (shift ? L"." : L"");
+    return text;
+}
+
 const wchar_t* ClientsTitle(bool empty)
 {
     return empty ? L"No clients yet. Enter the code and the ID or IP on another computer." : L"Clients:";
@@ -70,10 +112,10 @@ const wchar_t* PositionText(const std::optional<Side>& side)
 
 std::wstring ClientText(const ClientState& client, const PingStats& ping, bool reachable)
 {
-    if (client.client.stopped) return L"Stopped";
+    if (client.client.stopped) return L"Paused";
     if (!client.connected) return L"Offline";
     if (!client.active && !reachable) return L"Connected, out of reach";
-    std::wstring text = client.active ? L"Active" : L"Connected";
-    if (ping.count) text += L", " + Milliseconds(ping.averageUs) + L" ms";
-    return text;
+    return WithPing(client.active ? L"Active" : L"Connected", ping);
 }
+
+const wchar_t* PauseText(bool paused) { return paused ? L"Resume" : L"Pause"; }

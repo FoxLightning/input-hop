@@ -17,7 +17,7 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
-| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Only step 1 was tried on Windows. Built for all three systems. **Next: try it on a real Windows and with a real mouse** |
+| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Built for all three systems. On Windows the new window was only tried with invented clients. **Next: build the last change on a Mac, and try it with a real mouse** |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
@@ -111,14 +111,14 @@ The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). **Step 
 
 **Step 3:** the window of the host shows the clients, on Linux with `ClientTable`, on Windows with rows of controls in `main.cpp`. The side is no longer in the general settings. `side` in the store is only for the first new client, so that people keep it after the update from 3.0.0.
 
-Steps 2 and 3 were tested on Linux, with invented mice. The real Linux window was driven by a program against an imitation of the portal. Since 2027-01-01 both steps are also built on a Mac, where the tests pass, and for Windows with mingw-w64. The Windows window was only opened in Wine, never on a real Windows.
+Steps 2 and 3 were built and tested on Linux, with invented mice, and on Windows. The real Linux window was driven by a program against an imitation of the portal. The Windows window was driven by a program too, with invented clients, without the hooks and only at a screen scale of 125%. Since 2027-01-01 both steps are also built on a Mac, where the tests pass.
 
 Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. Since 2027-01-01 it is also built on a Mac, and the tests pass there. To be done by hand:
 
-1. Build it with Visual Studio, and try the app on a Mac. On Windows look at the list with none, one and several clients, at the dialog of a client, and at another screen scale.
+1. Run `./build.sh test` and `./build.sh all` on a Mac: the new window on Windows also changed `src/posix/Net.cpp` and `src/linux/ClientTable.cpp`, and they have not been built since. Try the app on the Mac. On Windows look at the dialog of a client and at another screen scale.
 2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
-3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Stop** in a row, a swap of the sides, Manual, and the sides stay after a restart.
-4. Make a new `docs/window.png` for the README.
+3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Pause**, a swap of the sides, Manual, and the sides stay after a restart.
+4. Give Linux and the Mac the rows that the window on Windows has, see [ADR 005](ADR/005_SeveralClients.md). The texts are in `src/core/Texts`.
 
 ## Not checked, small things
 

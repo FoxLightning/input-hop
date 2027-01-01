@@ -108,6 +108,16 @@ TEST_F(HostServerTest, EveryClientGetsItsOwnInput)
     EXPECT_THAT(Clients(), ElementsAre("1 right", "2 left")) << "they stay in the list";
 }
 
+TEST_F(HostServerTest, KnowsTheAddressWhileAClientIsConnected)
+{
+    first.StartAsClient(master, 1);
+    Expect("1 right connected");
+    EXPECT_EQ(Server().Clients().front().address, ThisComputer);
+    first.bridge.Stop();
+    Expect("1 right");
+    EXPECT_EQ(Server().Clients().front().address, 0U);
+}
+
 TEST_F(HostServerTest, TheOthersStayWhenOneGoes)
 {
     ConnectBoth();

@@ -22,16 +22,16 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
 
    From a client with a side, Page Down leads to the first Manual client and Page Up to the last one. While no Manual client is connected, they are ordinary keys. On Linux nothing works from the host, see below.
 
-4. **The window of the host shows the known clients**, connected or not. Every row has a name, a status, **Stop** and **Settings**:
+4. **The window of the host shows the known clients**, connected or not. Every row has a name, a status, **Pause** and **Settings**:
 
    | Status | Meaning |
    |---|---|
    | Active | the cursor is there, so the input goes there. One client at most |
    | Connected | the cursor can go there |
    | Offline | not connected now |
-   | Stopped | the host does not let the cursor go there |
+   | Paused | the host does not let the cursor go there |
 
-5. **Stop in a row closes the edge and keeps the connection.** A client connects again by itself, so without this it would be back in a moment. If the cursor is there, it comes back. **Stop** of the whole host still ends everything.
+5. **Pause closes the edge and keeps the connection.** A client connects again by itself, so without this it would be back in a moment. If the cursor is there, it comes back. **Stop** of the whole host still ends everything.
 6. **The settings of a client on the host** are its position (right, left, above, below, Manual) and **Forget**. The speed and the swapped Ctrl and Win stay on the client: they are used there.
 7. **One pairing code for all clients.**
 8. **A client introduces itself** with a random number that it keeps, and its computer name. This needs protocol 4.
@@ -49,7 +49,7 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
 
 **One thread decides where the cursor is:** the thread of the events. Whatever comes from elsewhere goes there through `Capture::Run`. So `HostInput` needs no locks.
 
-**`HostServer` compares instead of reacting.** A new or lost connection, another side, **Stop** in a row: they only change what is stored. Twenty times a second one thread looks whether `HostInput` still has the right clients, and if not, gives it the new list. So it does not matter in which order things happen.
+**`HostServer` compares instead of reacting.** A new or lost connection, another side, **Pause**: they only change what is stored. Twenty times a second one thread looks whether `HostInput` still has the right clients, and if not, gives it the new list. So it does not matter in which order things happen.
 
 **`HostInput` knows connections, not computers.** Every connection gets a number that never repeats. If the cursor has moved on, or the same computer has connected again, a late message of the old connection changes nothing.
 
@@ -79,7 +79,7 @@ This comes from its source code.
 - **Page Up and Page Down go only to Manual clients.** The others have an edge for this.
 - **A number, not an address or a name.** The router changes addresses, and two computers can both be called `fedora`.
 - **One code.** A code for each client is safer, but then every new client needs its own code from the host.
-- **Stop does not disconnect.** It works at once in both directions and needs nothing new in the protocol.
+- **Pause does not disconnect.** So it is not called Stop, as the button that ends the whole host. It works at once in both directions and needs nothing new in the protocol.
 
 ## Consequences
 
@@ -98,10 +98,12 @@ This comes from its source code.
 | Step | State |
 |---|---|
 | 1. `HostInput` and `Capture` for several sides, Manual and the shortcuts. Still one client with a side, the protocol and the windows stay the same | done on Linux and Windows, also built and tested on a Mac |
-| 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | done on Linux, also built and tested on a Mac. Built for Windows with mingw-w64, not tried on a real Windows yet |
-| 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | done on Linux. Built for Windows with mingw-w64, not tried on a real Windows yet |
-| 4. README | done, but its picture still shows the old window |
+| 2. Protocol 4, `ClientList`, `HostServer`, `Enter` without a side in `GuestInput` | done on Linux and Windows, also built and tested on a Mac |
+| 3. The list and the settings of a client in the windows of Windows and Linux. The Mac only introduces itself | done on Linux and Windows |
+| 4. README | done |
 
 On a Linux host a row says "Connected, out of reach" when no connected client has a side: then nothing leads to the Manual ones.
+
+**The window on Windows was changed on 2027-01-01:** one row for every computer, the host too, with its name, IP, place and status. The host tells the window the IP of a client, the protocol stays the same. A client does not see the other clients and cannot pause them: it would need a new protocol, and every client could control the others. The windows on Linux and the Mac still look as before.
 
 On Windows the list shows eight clients, because the window has to fit on the screen. The others appear when one of these is forgotten. On Linux the list scrolls.

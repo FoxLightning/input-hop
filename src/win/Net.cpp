@@ -42,12 +42,13 @@ Socket Listen(uint16_t port, Ip4 address)
     return NoSocket;
 }
 
-Socket AcceptLocal(Socket listener)
+Socket AcceptLocal(Socket listener, Ip4& peer)
 {
-    sockaddr_in peer{};
-    int size = sizeof(peer);
-    const SOCKET s = accept(listener, reinterpret_cast<sockaddr*>(&peer), &size);
-    if (s == INVALID_SOCKET || IsLocalNetwork(ntohl(peer.sin_addr.s_addr))) return s;
+    sockaddr_in addr{};
+    int size = sizeof(addr);
+    const SOCKET s = accept(listener, reinterpret_cast<sockaddr*>(&addr), &size);
+    peer = ntohl(addr.sin_addr.s_addr);
+    if (s == INVALID_SOCKET || IsLocalNetwork(peer)) return s;
     closesocket(s);
     return NoSocket;
 }
