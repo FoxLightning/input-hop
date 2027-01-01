@@ -10,6 +10,9 @@
 
 namespace
 {
+// A connection that was fine for so long has only broken. One that ends sooner would end again.
+constexpr std::chrono::seconds FineAfter{2};
+
 // A name lookup cannot be interrupted, so it has its own thread, which may live longer than the Bridge.
 std::vector<Ip4> ResolveUntilStopped(const std::wstring& name, const std::atomic<bool>& stop)
 {
@@ -98,11 +101,13 @@ void Bridge::GuestLoop()
             continue;
         }
 
+        std::chrono::steady_clock::time_point connectedAt;
         GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent);
         const LinkResult result = m_link.Run(
             s, m_master, false, me,
             [&]
             {
+                connectedAt = std::chrono::steady_clock::now();
                 m_onStatus(Status::Connected);
                 {
                     const std::scoped_lock lock(m_newsMutex);
@@ -127,6 +132,7 @@ void Bridge::GuestLoop()
                    : result == LinkResult::WrongCode    ? Status::WrongCode
                    : result == LinkResult::Disconnected ? Status::Connecting
                                                         : Status::Unreachable);
-        Pause(1500);
+        // At once if the connection was fine. Not always: two clients with the same number would throw each other out without end.
+        if (result != LinkResult::Disconnected || std::chrono::steady_clock::now() - connectedAt < FineAfter) Pause(1500);
     }
 }

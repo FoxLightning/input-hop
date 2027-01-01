@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/ip.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -142,6 +143,15 @@ void PrepareForInput(Socket s, uint32_t timeoutMs)
 #endif
 }
 
+void Prioritize(Socket s)
+{
+#ifdef SO_NET_SERVICE_TYPE
+    SetOption(Fd(s), SOL_SOCKET, SO_NET_SERVICE_TYPE, int{NET_SERVICE_TYPE_VO});
+#else
+    SetOption(Fd(s), IPPROTO_IP, IP_TOS, int{IPTOS_DSCP_EF});
+#endif
+}
+
 bool SendAll(Socket s, const void* data, size_t size)
 {
     const auto* p = static_cast<const char*>(data);
@@ -161,13 +171,20 @@ bool ReceiveAll(Socket s, void* data, size_t size)
     auto* p = static_cast<char*>(data);
     while (size)
     {
-        const ssize_t n = recv(Fd(s), p, size, 0);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return false;
+        const size_t n = ReceiveSome(s, p, size);
+        if (!n) return false;
         p += n;
-        size -= static_cast<size_t>(n);
+        size -= n;
     }
     return true;
+}
+
+size_t ReceiveSome(Socket s, void* data, size_t size)
+{
+    ssize_t n = 0;
+    do n = recv(Fd(s), data, size, 0);
+    while (n < 0 && errno == EINTR);
+    return n > 0 ? static_cast<size_t>(n) : 0;
 }
 
 bool WaitReadable(Socket s, long ms) { return Poll(Fd(s), POLLIN, static_cast<int>(ms)); }

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -9,6 +10,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "Loopback.h"
 
@@ -102,6 +104,34 @@ TEST_F(LinkTest, MergesMovementsWithoutLosingAnything)
     EXPECT_EQ(x, 250);
     EXPECT_EQ(y, -200);
     EXPECT_LT(moves, 150);
+}
+
+// Every movement is followed by a pause in which the next ones are collected. A click must not wait for its end.
+TEST_F(LinkTest, AClickDoesNotWaitWithTheMovements)
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr size_t Clicks = 31;
+    auto result = RunHost([&] { host.Post(Message(MsgType::Move, 1)); });
+    std::vector<Clock::duration> waits;
+    Clock::time_point clicked;
+    guest.Run(
+        guestSocket, master, false, me, [] {},
+        [&](const Msg& msg)
+        {
+            if (msg.type == MsgType::Move)
+            {
+                clicked = Clock::now();
+                return host.Post(Message(MsgType::Button));
+            }
+            waits.push_back(Clock::now() - clicked);
+            if (waits.size() == Clicks) guest.Interrupt();
+            else host.Post(Message(MsgType::Move, 1));
+        });
+    result.get();
+    ASSERT_EQ(waits.size(), Clicks);
+    // The middle one, because the computer may be busy for a moment.
+    std::ranges::nth_element(waits, waits.begin() + Clicks / 2);
+    EXPECT_LT(waits[Clicks / 2], 2ms);
 }
 
 TEST_F(LinkTest, TheClientIntroducesItself)
@@ -214,6 +244,11 @@ protected:
             {
                 ready = true;
                 host.Post(Message(MsgType::Enter, 0x01020304, -2));
+            },
+            [this](const Msg& msg)
+            {
+                got.emplace_back(msg.type, msg.x);
+                if (msg.type == MsgType::Leave) end.set_value();
             });
 
         uint8_t mine[20] = {'M', 'B', 'R', '4', 1, 2, 3}, theirs[20];
@@ -268,7 +303,10 @@ protected:
     std::array<uint8_t, 80> introduction{0xA1, 0xA2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAF, 'P', 'C'};
     CipherStream tx, rx;
     std::future<LinkResult> result;
-    bool ready = false; // Belongs to the host until there is a result.
+    // These belong to the host until there is a result.
+    bool ready = false;
+    std::vector<std::pair<MsgType, int32_t>> got; // What it is and x.
+    std::promise<void> end; // A Leave has come.
 };
 
 TEST_F(HelloTest, RefusesAForgedIntroduction)
@@ -297,7 +335,66 @@ protected:
         ASSERT_NO_FATAL_FAILURE(HelloTest::SetUp());
         ASSERT_TRUE(Send(introduction));
     }
+
+    using Plain = std::array<uint8_t, 12>;
+    static Plain Move(uint8_t dx) { return {5, 0, 0, 0, dx}; }
+    static Plain Button(uint8_t down) { return {6, 0, down}; }
+    static constexpr Plain Leave{4};
+
+    // As they come after a delay in the network: all at once.
+    std::vector<uint8_t> Seal(const std::vector<Plain>& messages)
+    {
+        std::vector<uint8_t> frames(messages.size() * FrameSize);
+        for (size_t i = 0; i < messages.size(); ++i) tx.Seal(messages[i].data(), sizeof(Plain), &frames[i * FrameSize]);
+        return frames;
+    }
+
+    void WaitForTheEnd()
+    {
+        ASSERT_EQ(end.get_future().wait_for(5s), std::future_status::ready);
+        Shutdown(guestSocket);
+        EXPECT_EQ(result.get(), LinkResult::Disconnected);
+    }
 };
+
+using Got = std::vector<std::pair<MsgType, int32_t>>;
+
+TEST_F(WireTest, MergesLateMovements)
+{
+    const std::vector<uint8_t> late = Seal({Move(1), Move(2), {2}, Move(3), Button(1), Button(0), Move(4), Move(5), Leave});
+    ASSERT_TRUE(SendAll(guestSocket, late.data(), late.size()));
+    WaitForTheEnd();
+    EXPECT_EQ(got,
+              (Got{{MsgType::Move, 6}, {MsgType::Button, 0}, {MsgType::Button, 0}, {MsgType::Move, 9}, {MsgType::Leave, 0}}));
+}
+
+// Somebody is drawing: a straight line to the end would be wrong.
+TEST_F(WireTest, KeepsEveryMovementWhileAButtonIsHeld)
+{
+    const std::vector<uint8_t> late = Seal({Button(1), Move(1), Move(2), Button(0), Move(3), Move(4), Leave});
+    ASSERT_TRUE(SendAll(guestSocket, late.data(), late.size()));
+    WaitForTheEnd();
+    EXPECT_EQ(got, (Got{{MsgType::Button, 0},
+                        {MsgType::Move, 1},
+                        {MsgType::Move, 2},
+                        {MsgType::Button, 0},
+                        {MsgType::Move, 7},
+                        {MsgType::Leave, 0}}));
+}
+
+// More than the host takes at once, and cut in the middle of a message.
+TEST_F(WireTest, PutsMessagesTogetherFromPieces)
+{
+    std::vector<Plain> messages(200, Button(0));
+    messages.push_back(Leave);
+    const std::vector<uint8_t> frames = Seal(messages);
+    constexpr size_t First = 3 * FrameSize + 5;
+    ASSERT_TRUE(SendAll(guestSocket, frames.data(), First));
+    std::this_thread::sleep_for(50ms);
+    ASSERT_TRUE(SendAll(guestSocket, frames.data() + First, frames.size() - First));
+    WaitForTheEnd();
+    EXPECT_EQ(got.size(), messages.size());
+}
 
 TEST_F(WireTest, MessageLayout)
 {

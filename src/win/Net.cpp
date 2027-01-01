@@ -3,6 +3,10 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <qos2.h>
+#include <algorithm>
+#include <mutex>
+#include <utility>
 
 static_assert(sizeof(Socket) == sizeof(SOCKET) && NoSocket == INVALID_SOCKET);
 
@@ -16,6 +20,11 @@ sockaddr_in SocketAddress(Ip4 address, uint16_t port)
     out.sin_addr.s_addr = htonl(address);
     return out;
 }
+
+// The priority of every socket that has one. Windows keeps it until its handle is closed.
+// One handle for each: they all become useless when the computer sleeps, and then the connection ends too.
+std::mutex g_prioritiesMutex;
+std::vector<std::pair<Socket, HANDLE>> g_priorities;
 }
 
 std::vector<Ip4> Resolve(const std::wstring& name)
@@ -95,6 +104,21 @@ void PrepareForInput(Socket s, uint32_t timeoutMs)
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
 }
 
+void Prioritize(Socket s)
+{
+    QOS_VERSION version{1, 0};
+    HANDLE handle = nullptr;
+    if (!QOSCreateHandle(&version, &handle)) return;
+    QOS_FLOWID flow = 0;
+    if (!QOSAddSocketToFlow(handle, s, nullptr, QOSTrafficTypeVoice, QOS_NON_ADAPTIVE_FLOW, &flow))
+    {
+        QOSCloseHandle(handle);
+        return;
+    }
+    const std::scoped_lock lock(g_prioritiesMutex);
+    g_priorities.emplace_back(s, handle);
+}
+
 bool SendAll(Socket s, const void* data, size_t size)
 {
     const auto* p = static_cast<const char*>(data);
@@ -113,12 +137,18 @@ bool ReceiveAll(Socket s, void* data, size_t size)
     auto* p = static_cast<char*>(data);
     while (size)
     {
-        const int n = recv(s, p, static_cast<int>(size), 0);
-        if (n <= 0) return false;
+        const size_t n = ReceiveSome(s, p, size);
+        if (!n) return false;
         p += n;
-        size -= static_cast<size_t>(n);
+        size -= n;
     }
     return true;
+}
+
+size_t ReceiveSome(Socket s, void* data, size_t size)
+{
+    const int n = recv(s, static_cast<char*>(data), static_cast<int>(size), 0);
+    return n > 0 ? static_cast<size_t>(n) : 0;
 }
 
 bool WaitReadable(Socket s, long ms)
@@ -137,4 +167,18 @@ void Shutdown(Socket s)
     CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
 }
 
-void Close(Socket s) { closesocket(s); }
+void Close(Socket s)
+{
+    HANDLE priority = nullptr;
+    {
+        const std::scoped_lock lock(g_prioritiesMutex);
+        const auto it = std::ranges::find(g_priorities, s, &std::pair<Socket, HANDLE>::first);
+        if (it != g_priorities.end())
+        {
+            priority = it->second;
+            g_priorities.erase(it);
+        }
+    }
+    if (priority) QOSCloseHandle(priority);
+    closesocket(s);
+}

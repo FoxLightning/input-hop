@@ -30,6 +30,32 @@ protected:
         ADD_FAILURE() << "the client does not come";
         return NoSocket;
     }
+    // The test is a host that ends the connection after this time. True if the client comes again within a second.
+    bool ComesBackAfter(std::chrono::milliseconds time)
+    {
+        const Socket listener = Listen(port, ThisComputer);
+        StartGuest(master);
+        Link link;
+        ClientInfo client;
+        std::thread end;
+        link.Run(
+            TakeGuest(listener), master, true, client,
+            [&]
+            {
+                end = std::thread(
+                    [&]
+                    {
+                        std::this_thread::sleep_for(time);
+                        link.Interrupt();
+                    });
+            },
+            [](const Msg&) {});
+        EXPECT_TRUE(end.joinable()) << "the client did not connect";
+        if (end.joinable()) end.join();
+        const bool back = WaitReadable(listener, 1000);
+        Close(listener);
+        return back;
+    }
     void ExpectToStopAtOnce()
     {
         const auto start = std::chrono::steady_clock::now();
@@ -195,6 +221,10 @@ TEST_F(BridgeTest, WaitsBeforeTheNextAttempt)
     std::this_thread::sleep_for(500ms);
     EXPECT_EQ(guestStatus.Count(Status::Unreachable), 1);
 }
+
+TEST_F(BridgeTest, ComesBackAtOnceAfterALostConnection) { EXPECT_TRUE(ComesBackAfter(2500ms)); }
+
+TEST_F(BridgeTest, DoesNotComeBackAtOnceIfItWasThrownOut) { EXPECT_FALSE(ComesBackAfter(0ms)); }
 
 // The host is InputHop 3.0.0, whose protocol version is '3'. Somebody may be updating it, so the client tries again.
 TEST_F(BridgeTest, SaysThatTheHostHasAnotherVersion)

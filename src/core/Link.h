@@ -35,6 +35,7 @@ private:
     bool Handshake(const Key256& master, bool isHost, ClientInfo& client, CipherStream& tx, CipherStream& rx,
                    LinkResult& failure);
     void SendLoop(CipherStream& tx);
+    void ReceiveLoop(CipherStream& rx, const std::function<void(const Msg&)>& onMessage);
     void RecordPing(uint32_t rttUs);
     bool SendMessages(CipherStream& tx, const std::vector<Msg>& messages) const;
 
@@ -44,6 +45,7 @@ private:
     std::mutex m_queueMutex;
     std::condition_variable m_queueSignal;
     std::vector<Msg> m_queue;
+    bool m_urgent = false; // Something in the queue must not wait.
     bool m_open = false;
 
     std::mutex m_pingMutex;

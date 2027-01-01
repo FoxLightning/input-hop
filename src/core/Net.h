@@ -30,8 +30,13 @@ Socket Connect(Ip4 address, uint16_t port, uint64_t timeoutMs, const std::atomic
 
 // Sends small messages at once and gives up on a silent computer after timeoutMs.
 void PrepareForInput(Socket s, uint32_t timeoutMs);
+// Asks the system and the network to send this before downloads and the like. On Wi-Fi it then goes the way of voice calls.
+// Only a wish: nobody says whether it is granted. For a connected socket.
+void Prioritize(Socket s);
 bool SendAll(Socket s, const void* data, size_t size);
 bool ReceiveAll(Socket s, void* data, size_t size);
+// Waits until something has come and takes what is there, up to size bytes. 0 if the connection has ended.
+size_t ReceiveSome(Socket s, void* data, size_t size);
 // Waits for an incoming connection, data or a close.
 bool WaitReadable(Socket s, long ms);
 // Ends the connection, so that a thread waiting for data wakes up. The socket still has to be closed.
