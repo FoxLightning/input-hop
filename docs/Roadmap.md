@@ -17,7 +17,8 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 4. The same settings and windows | done, in `main`. One open question |
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
-| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Built for all three systems. On Windows the new window was only tried with invented clients. **Next: build the last change on a Mac, and try it with a real mouse** |
+| 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Built for all three systems, and works on a Mac as a client. On Windows the new window was only tried with invented clients. **Next: build the last change on a Mac, and try it with a real mouse, see below** |
+| 8. Auto-update | planned, not started. **Do not start it unless asked.** Whether a Mac keeps its permissions is answered: yes, with a certificate of our own |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
@@ -113,12 +114,114 @@ The plan and the four steps are in [ADR 005](ADR/005_SeveralClients.md). **Step 
 
 Steps 2 and 3 were built and tested on Linux, with invented mice, and on Windows. The real Linux window was driven by a program against an imitation of the portal. The Windows window was driven by a program too, with invented clients, without the hooks and only at a screen scale of 125%. Since 2027-01-01 both steps are also built on a Mac, where the tests pass.
 
-Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. Since 2027-01-01 it is also built on a Mac, and the tests pass there. To be done by hand:
+Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. Since 2027-01-01 it is also built on a Mac, and the tests pass there. The Mac app, built from `0a8eff2`, works as a client of a host with protocol 4. To be done by hand:
 
-1. Run `./build.sh test` and `./build.sh all` on a Mac: the new window on Windows also changed `src/posix/Net.cpp` and `src/linux/ClientTable.cpp`, and they have not been built since. Try the app on the Mac. On Windows look at the dialog of a client and at another screen scale.
+1. Run `./build.sh test` and `./build.sh all` on a Mac: the new window on Windows also changed `src/posix/Net.cpp` and `src/linux/ClientTable.cpp`, and they have not been built since. On Windows look at the dialog of a client and at another screen scale.
 2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
 3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Pause**, a swap of the sides, Manual, and the sides stay after a restart.
 4. Give Linux and the Mac the rows that the window on Windows has, see [ADR 005](ADR/005_SeveralClients.md). The texts are in `src/core/Texts`.
+
+## Step 8. Auto-update
+
+Planned, not started. On 2026-12-31 the owner chose the way of Telegram Desktop: InputHop downloads the new version from GitHub Releases, replaces itself and starts again. No store, no installer, no second program.
+
+### How it will work
+
+1. At the start and once a day InputHop reads `update.bin` of the latest release in `FoxLightning/input-hop`: `releases/latest/download/update.bin`.
+2. If the signature is right and the version is newer, it downloads the file for its system from `releases/download/vX.Y.Z/` into memory and compares size and hash. Only then it writes anything.
+3. The old file stays next to the new one as `.old` until the next update. The path does not change, so autostart, settings and the firewall rule stay.
+4. If the new version does not start or ends in the first 10 seconds, the old one comes back.
+
+`update.bin` always has 376 bytes: a label, the version, size and BLAKE2b hash for each system, and one signature. There is no text in it, so there is nothing to parse. The signature matters because InputHop sees everything that is typed: a stolen GitHub account must not be enough to hand out another program.
+
+### When it updates
+
+Often nobody sits at the client: its mouse is on the host. And two versions with different protocols do not connect. So:
+
+| | The same protocol (4.0 to 4.1) | A new protocol (4.x to 5.0) |
+|---|---|---|
+| Client | by itself, after 5 minutes without input | by itself if the host is already newer, otherwise with the button |
+| Host on Windows | by itself, after 5 minutes without input | with the button. It advises to update the clients first |
+| Host on Linux | with the button: KDE asks after every **Start** | with the button |
+
+The first number of the version tells whether the protocol is new, see [ADR 001](ADR/001_ProtocolVersion.md).
+
+### The steps
+
+Each one is useful alone and can be merged alone.
+
+| Step | What | Finished when |
+|---|---|---|
+| 1 | The window says which computer is older: `Link.cpp` sees it, but returns only `WrongVersion`. The version is only in `Version.h` | both roles name the right computer, one file to change for a new version |
+| 2 | Releases: a small program that signs, a release script, the check of `update.bin` in `src/core` with tests | every changed byte is refused |
+| 3 | The button "Update to 4.1.0" on all systems. It opens the page of the release | an older build shows it, without network nothing happens |
+| 4 | Windows: the button installs | a build that crashes at its start leaves the old one running |
+| 5 | Windows: by itself, with the checkbox "Update automatically" in the settings | two computers update and connect again without a touch |
+| 6 | Mac: the permanent certificate, then the button, then by itself | two updates in a row without a question from macOS |
+| 7 | Linux: first only the notice. Replacing the file after the ready program was tried on several distributions | the program starts on Arch too |
+
+A program that somebody has built from the source only shows the notice. It never replaces itself.
+
+### What the owner does by hand
+
+- Two signing codes: one in the password manager, the spare one on paper. Both public keys have to be in the first release.
+- In the fork: turn on immutable releases, and two-factor login for the account.
+- The permanent certificate for the Mac, with a copy in a second place. With another one everybody has to give the permissions again.
+- The first version with the updater has to be installed by hand on every computer.
+
+Assumed, the owner has not objected: updating is on by default, and the releases are in `FoxLightning/input-hop`. Decided on 2027-01-01: the identifier of the app is `io.github.foxlightning.inputhop`. After the first release the repository and the identifier cannot be renamed without losing the updates or the permissions.
+
+### Tried on a Mac
+
+The owner ran the script `mac/update-check.sh` (not in the repository yet) on 2027-01-01, on Apple silicon with macOS 26.0 (25A5338b). It replaces 4.0.1 by 4.0.2 in an app of its own:
+
+| Signature | Accessibility | Local Network |
+|---|---|---|
+| one self-signed certificate for both | stays | stays |
+| ad hoc, as `./build.sh mac` does now | lost: "Failed to match existing code requirement" | not known: without Accessibility the app does not connect |
+
+So the updates need no paid certificate from Apple, but they need one that stays the same. Without it a Mac would stop connecting after every update, and macOS would not say anything.
+
+Not tried: an app that replaces itself, a download from a browser, a restart of the Mac, and macOS 27, where these permissions have changed. Run the script there before the first release. If Local Network is lost there, `sh mac/update-check.sh uuid` tries a way around it.
+
+### What to know before writing it
+
+On Windows this was tried with small test programs on 2027-01-01. For the Mac and Linux it comes from documentation, source code and reports of others.
+
+**Signing**
+- `crypto_eddsa_sign` of Monocypher is not Ed25519: OpenSSL and minisign cannot make this signature. So the program that signs has to use Monocypher too.
+- A public key of zeros accepts forged signatures. No placeholder for the spare key, and a test for it.
+- Order of a release: build on all systems, sign last, upload as a draft, publish as a pre-release, try it, then make it the latest. To stop a bad one, make the previous release the latest again.
+- An update that was interrupted must be tried again later, but not without end.
+
+**Windows**
+- A running exe cannot be overwritten. What works: `CreateHardLinkW` to `.old`, or a rename where links are not possible, then `MoveFileExW` over the exe.
+- Create the new process suspended while the old one is still connected. If that fails, nothing is lost.
+- `SetErrorMode(SEM_FAILCRITICALERRORS)` before it. Otherwise Windows shows a message about a broken file, and on a client nobody can close it.
+- `bInheritHandles` must be `FALSE`, otherwise the port stays busy. Give up the mutex before the new process goes on.
+- `--tray` starts the connection but hides the window. An open window needs one more argument.
+- Use WinHTTP, not ShellExecute or a browser: then the new file has no mark that SmartScreen asks about.
+- DLLs next to the exe must not be loaded: `/DEPENDENTLOADFLAG:0x800` and `SetDefaultDllDirectories`.
+- The exe grows by 25 to 50 KB.
+
+**Mac**
+- Sign with `--options runtime`. Without it another program can run its code inside InputHop and use its permission.
+- Stop the connection first, then swap the whole app with `renamex_np` and `RENAME_SWAP`, then quit. Keep the old one until the new one runs.
+- Check `LSMinimumSystemVersion` of the new app, and raise `CFBundleVersion` with every release.
+- The permission has another name since macOS 27: "Device Control and Data Access", and from 27.3 on "System & App Protection Override". There macOS does not ask by itself, and `AXIsProcessTrusted` may say yes although the input is dropped. The text in `main.mm` has to change.
+
+**Linux**
+- One program for all distributions: build it on Debian 13 with `-mno-direct-extern-access`. Without this it may not start on Arch.
+- The new file needs the rights of the old one: `main.cpp` sets a strict `umask`.
+- Replace with `rename`, start with `execv` as the last thing in `main`. The sockets in `src/posix/Net.cpp` have to be closed on exec, on the Mac too.
+- KDE recognizes the program by the name of its `.desktop` file, so a client keeps its permission.
+
+### What stays a risk
+
+- The exe has no certificate. An antivirus or Smart App Control may block a new version. Then the old one goes on.
+- Whoever has both the signing code and the GitHub account can hand out any program.
+- Whoever controls the connection to GitHub can hide new versions. InputHop does not notice it.
+- GitHub sees the IP address once a day. [Security.md](Security.md) says that there is no server: change it in step 3.
 
 ## Not checked, small things
 
