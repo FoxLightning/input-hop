@@ -80,9 +80,9 @@
     },
     {
       "name": "windows",
-      "displayName": "Windows with mingw-w64, built on a Mac or on Linux",
+      "displayName": "Windows with clang-cl, built on a Mac",
       "inherits": "common",
-      "toolchainFile": "${sourceDir}/cmake/Mingw.cmake",
+      "toolchainFile": "${sourceDir}/cmake/ClangCl.cmake",
       "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {

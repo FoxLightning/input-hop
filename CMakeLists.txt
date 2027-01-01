@@ -73,12 +73,10 @@ if(WIN32)
     if(MSVC)
         set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT InputHop)
         target_link_options(InputHop PRIVATE /MANIFEST:NO)
-    else()
-        target_link_options(InputHop PRIVATE -static -municode -s)
-        # CMake does not see what windres reads. Without this the exe keeps the old version and the old dialogs.
-        set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS
-            "${PROJECT_SOURCE_DIR}/src/core/Version.h;${PROJECT_SOURCE_DIR}/src/win/resource.h;${PROJECT_SOURCE_DIR}/res/app.manifest;${PROJECT_SOURCE_DIR}/res/app.ico")
     endif()
+    # CMake sees only the headers that app.rc includes. Without this the exe keeps the old manifest and the old icon.
+    set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS
+        "${PROJECT_SOURCE_DIR}/res/app.manifest;${PROJECT_SOURCE_DIR}/res/app.ico")
 else()
     find_package(Threads REQUIRED)
     target_sources(InputHopCore PRIVATE src/posix/Net.cpp src/posix/System.cpp)

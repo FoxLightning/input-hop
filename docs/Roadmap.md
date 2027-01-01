@@ -132,7 +132,7 @@ Checked on 2027-01-01: the tests on the Mac and on Linux, and in Wine the MSI (i
 
 1. Keep a copy of [both keys](ADR/007_Updates.md#the-two-keys) outside the Mac. They were made on 2027-01-01, and the public key is in `src/core/Release.cpp`.
 2. Windows: run `InputHopTests.exe`. Open the MSI while an older exe runs, 1.0.0 too: InputHop takes its place and connects again, and the shortcut is in the Start menu.
-3. Publish 4.1.0, install it everywhere, publish 4.1.1 into the test channel. Then **Update clients** and **Update** on the host, with a Windows and with a Mac client. On the Mac the Accessibility permission has to stay.
+3. Publish 4.1.1 and install it everywhere by hand: on Windows, Defender blocks 4.1.0. Then publish 4.1.2 into the test channel. Then **Update clients** and **Update** on the host, with a Windows and with a Mac client. On the Mac the Accessibility permission has to stay.
 4. Back to the released version: take the tick away on the host.
 5. An update that fails. On Windows: pull the network cable, and break the installation, for example with a file in the folder that is in use. The old version has to come back. In Wine it did not. On a Mac: stop the host while the new app starts.
 
@@ -148,7 +148,7 @@ From the earlier plan. The part about the certificate was tried, the rest comes 
 
 ## Not checked, small things
 
-- `InputHop.exe` in the MSI is made by another compiler (mingw-w64) than the one from Visual Studio. It was only tried in Wine: the window opens, and 215 of 216 tests pass. The other one needs scan codes that Wine does not know. Run `InputHopTests.exe` on a real Windows.
+- `InputHop.exe` in the MSI is made with clang-cl on a Mac since 4.1.1. Before, it was made with mingw-w64, and Microsoft Defender blocked it, see [ADR 006](ADR/006_BuildsOnAMac.md#why-not-mingw-w64-any-more). The new one was only tried in Wine: the MSI installs, the window opens, and 215 of 216 tests pass. The other one needs scan codes that Wine does not know. On a real Windows, open the MSI with Defender on and run `InputHopTests.exe`.
 - `dist/InputHop-linux.deb` was installed and started on Ubuntu 26.04 without a screen. It has not been tried in a real KDE.
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
 - Two Windows computers have not been tried with protocol 3.
@@ -201,6 +201,7 @@ Traps that already cost time:
 - After every build without the certificate `InputHop` macOS ignores the old Accessibility permission. Remove InputHop from the list and allow it again. `./build.sh run` does not have this problem: it uses the permission of the terminal.
 - `wixl` ignores what it does not know, without a word. Look at the result with `msiinfo export dist/InputHop.msi CustomAction`.
 - In Wine on Apple silicon the app crashes when it looks for updates, because of Rosetta. Put `updates=0` into `settings.ini` there.
+- In Wine, set `LC_ALL=C.UTF-8`. Otherwise `WindowsUpdatesTest` fails: Wine cannot make its folder.
 - `clang-format` must be 23 or newer. Older ones cannot read `.clang-format`, or want other spaces.
 - The expected values in `CryptoTest.cpp` come from OpenSSL and Python. If they stop matching, the code is wrong, not the test.
 - `kwin_wayland --virtual` with its own `dbus-run-session` and `XDG_RUNTIME_DIR` is a whole KDE desktop without a screen. InputHop can be tried there without losing your own mouse.

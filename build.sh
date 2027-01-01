@@ -86,7 +86,9 @@ mac()
 windows()
 {
     rm -f dist/InputHop.msi
-    need x86_64-w64-mingw32-g++ mingw-w64
+    # clang-cl is not in the PATH: cmake/ClangCl.cmake looks for it.
+    need lld-link lld
+    need xwin xwin
     need wixl msitools
     build windows
     wixl -a x64 -D Version="$(version)" -D Exe=build/windows/InputHop.exe -o dist/InputHop.msi win/InputHop.wxs

@@ -230,8 +230,8 @@ For clang, unpack [LLVM](https://github.com/llvm/llvm-project/releases) 23 or ne
 
 | Preset | What it does |
 |---|---|
-| `msvc` | the same compiler as the released exe |
-| `clang` | a second compiler finds other mistakes |
+| `msvc` | a second compiler finds other mistakes |
+| `clang` | the same compiler as the released exe |
 | `clang-asan` | the tests also catch memory errors |
 | `clang-debug` | for a debugger |
 | `clang-coverage` | shows which lines the tests run |
@@ -257,10 +257,18 @@ To keep the reformatting commit out of `git blame`, run `git config blame.ignore
 **Mac, and from a Mac for Windows and Linux.** Install the Xcode Command Line Tools with `xcode-select --install`, and [Homebrew](https://brew.sh). Then install the tools:
 
 ```sh
-brew install cmake ninja mingw-w64 msitools colima docker
+brew install cmake ninja llvm lld xwin msitools colima docker
 ```
 
-`mingw-w64` and `msitools` are only for Windows, `colima` and `docker` are only for Linux. On Apple silicon, Linux also needs Rosetta: `softwareupdate --install-rosetta`.
+`llvm`, `lld`, `xwin` and `msitools` are only for Windows, `colima` and `docker` are only for Linux. On Apple silicon, Linux also needs Rosetta: `softwareupdate --install-rosetta`.
+
+Windows also needs the C++ library and the Windows SDK of Microsoft. Download them once. `xwin` asks you to accept the licence of Microsoft:
+
+```sh
+xwin --cache-dir "$HOME/.xwin-cache" splat --output "$HOME/.xwin"
+```
+
+Afterwards you can delete `~/.xwin-cache`. If the libraries are in another folder, set `XWIN_ROOT` to it. LLVM must be 23 or newer. If it is not the one from Homebrew, set `LLVM_ROOT` to its folder.
 
 | Command | What it does |
 |---|---|
