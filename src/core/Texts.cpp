@@ -18,7 +18,11 @@ std::wstring VersionText(Version version)
     const std::string text = ToText(version);
     return {text.begin(), text.end()};
 }
+
+const wchar_t* TestMark(bool test) { return test ? L" Test" : L""; }
 }
+
+std::wstring TitleText(bool test) { return std::wstring(L"InputHop " INPUTHOP_VERSION) + TestMark(test); }
 
 const wchar_t* StatusText(Status status)
 {
@@ -102,7 +106,7 @@ std::wstring AddressText(Ip4 address)
 std::wstring AddressText(const ClientState& client)
 {
     if (!client.connected) return {};
-    return AddressText(client.address) + (client.version ? L", v" + VersionText(client.version) : L"");
+    return AddressText(client.address) + (client.version ? L", v" + VersionText(client.version) + TestMark(client.test) : L"");
 }
 
 const wchar_t* ClientsTitle(bool empty)
@@ -125,7 +129,7 @@ const wchar_t* PositionText(const std::optional<Side>& side)
 std::wstring PlaceText(const ClientState& client)
 {
     std::wstring text = PositionText(client.client.side);
-    if (client.version) text += L", " + VersionText(client.version);
+    if (client.version) text += L", " + VersionText(client.version) + TestMark(client.test);
     return text;
 }
 

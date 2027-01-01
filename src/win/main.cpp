@@ -359,6 +359,7 @@ void ShowUpdate()
     if (!g_updater) return;
     const UpdateView view = g_updater->View();
     const bool same = GetText(IdUpdateText).empty() == view.text.empty();
+    SetWindowTextW(g_window, TitleText(view.test).c_str());
     SetText(IdUpdateText, view.text);
     SetText(IdUpdate, view.button);
     EnableWindow(Ctl(IdUpdate), view.enabled);
@@ -471,10 +472,10 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         EnableWindow(GetDlgItem(dlg, IDC_SPEED), !g_isHost);
         EnableWindow(GetDlgItem(dlg, IDC_SWAP), !g_isHost);
         SetDlgItemTextW(dlg, IDC_UPDATES, CheckUpdatesText);
-        SetDlgItemTextW(dlg, IDC_TEST, g_isHost ? TestChannelText : TestChannelClientText);
         CheckDlgButton(dlg, IDC_UPDATES, s.checkUpdates ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(dlg, IDC_TEST, s.testChannel ? BST_CHECKED : BST_UNCHECKED);
-        EnableWindow(GetDlgItem(dlg, IDC_TEST), g_isHost);
+        SetDlgItemTextW(dlg, IDC_CHANNEL_LABEL, ChannelText);
+        for (const wchar_t* name : ChannelNames) ComboBox_AddString(GetDlgItem(dlg, IDC_CHANNEL), name);
+        ComboBox_SetCurSel(GetDlgItem(dlg, IDC_CHANNEL), s.testChannel);
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -490,7 +491,7 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
         SaveSettings(g_store, s);
         g_bridge->Update(s);
-        if (g_isHost) g_updater->SetChannel(IsDlgButtonChecked(dlg, IDC_TEST) == BST_CHECKED);
+        g_updater->SetChannel(ComboBox_GetCurSel(GetDlgItem(dlg, IDC_CHANNEL)) == 1);
         g_updater->Look();
         const bool autostart = IsDlgButtonChecked(dlg, IDC_AUTOSTART) == BST_CHECKED;
         if (autostart != AutostartEnabled()) SetAutostart(autostart);
@@ -743,8 +744,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     wc.lpszClassName = WindowClass;
     RegisterClassExW(&wc);
 
-    g_window = CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, WindowTitle, WindowStyle, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100,
-                               nullptr, nullptr, instance, nullptr);
+    g_window = CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, TitleText(false).c_str(), WindowStyle, CW_USEDEFAULT,
+                               CW_USEDEFAULT, 100, 100, nullptr, nullptr, instance, nullptr);
     if (!g_window) return 1;
 
     AddTrayIcon();

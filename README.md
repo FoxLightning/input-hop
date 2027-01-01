@@ -95,7 +95,9 @@ InputHop looks for a new version at the start and every hour. Nothing is install
 - **Linux** only tells you that there is a new version. Download the package and install it by hand.
 - **Is the first number of the version another one?** Then the old and the new InputHop do not connect to each other. Press **Update clients** first, then **Update** on the PC with the mouse.
 
-In **Settings** you can turn the check off. On the PC with the mouse you can also choose **Get test versions, on all clients too**. Without the tick all computers go back to the released version, also if it is older: you press **Update** there as well.
+In **Settings** you can turn the check off and choose the **Update channel**: **Release** or **Test**. Every computer has its own. After a change back to **Release**, InputHop offers the released version, also if it is older: you press **Update** there as well. While a version is not released yet, the title of the window says **Test**, and so does the list of the clients.
+
+**Update clients** installs the version from the channel of the PC with the mouse. The clients keep their own channel.
 
 Do you have InputHop from before 4.1.0? Install 4.1.0 by hand once on every computer. On Windows, delete the old `InputHop.exe` afterwards: only the installed InputHop can update itself. On a Mac, 4.1.0 is a new app for macOS: type the code and allow Accessibility once more.
 

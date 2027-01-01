@@ -64,7 +64,7 @@ What both windows share:
 | Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
 | The texts for the list of the clients | `src/core/Texts` |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
 
 The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
 
@@ -133,7 +133,7 @@ Checked on 2027-01-01: the tests on the Mac and on Linux, and in Wine the MSI (i
 1. Keep a copy of [both keys](ADR/007_Updates.md#the-two-keys) outside the Mac. They were made on 2027-01-01, and the public key is in `src/core/Release.cpp`.
 2. Windows: run `InputHopTests.exe`. Open the MSI while an older exe runs, 1.0.0 too: InputHop takes its place and connects again, and the shortcut is in the Start menu.
 3. Publish 4.1.1 and install it everywhere by hand: on Windows, Defender blocks 4.1.0. Then publish 4.1.2 into the test channel. Then **Update clients** and **Update** on the host, with a Windows and with a Mac client. On the Mac the Accessibility permission has to stay.
-4. Back to the released version: take the tick away on the host.
+4. Back to the released version: choose the channel **Release** in the settings, on every computer.
 5. An update that fails. On Windows: pull the network cable, and break the installation, for example with a file in the folder that is in use. The old version has to come back. In Wine it did not. On a Mac: stop the host while the new app starts.
 
 ### What is known for later

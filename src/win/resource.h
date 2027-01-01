@@ -8,4 +8,5 @@
 #define IDC_MANUAL 14
 #define IDC_FORGET 15
 #define IDC_UPDATES 16
-#define IDC_TEST 17
+#define IDC_CHANNEL 17
+#define IDC_CHANNEL_LABEL 18

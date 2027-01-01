@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "Bridge.h"
@@ -33,6 +34,7 @@ struct UpdateView
     bool clients = false; // The button Update clients is shown.
     bool clientsEnabled = false;
     bool newProtocol = false; // On a host the window has to ask before Press: see ProtocolText.
+    bool test = false;        // This version is not released yet: see TitleText.
 };
 
 // Looks which version the channel has, and brings this computer and the clients of this host there. Only for the thread of the
@@ -42,6 +44,8 @@ class Updater
 public:
     // The version that is being installed, in the store. The next start finds it there: with another version it has not worked.
     static constexpr const wchar_t* Updating = L"updating";
+    // The last known released version, in the store: the title needs it before the first answer.
+    static constexpr const wchar_t* Released = L"released";
 
     // onChange: View may be another one now.
     Updater(Bridge& bridge, SettingsStore& store, UpdateSystem& system, std::function<void()> onChange,
@@ -49,7 +53,7 @@ public:
 
     // At the start, every hour and after a change of the settings.
     void Look();
-    // Only on the host: a client gets it from there.
+    // Only for this computer. Its clients have their own.
     void SetChannel(bool test);
     // Something has come from the host or from a client. The same function of the window as for the clients calls it.
     void TakeNews();
@@ -66,12 +70,16 @@ public:
 
 private:
     void Check();
+    void LookAtRelease();
+    std::optional<Release> Take(const std::string& file, bool test);
     void OrderClients();
-    void Order(Version version);
+    void Order(Version version, bool test);
     void Install();
     void Fail();
     void Changed();
     [[nodiscard]] bool Offers() const { return m_release.version && m_release.version != m_own; }
+    // What is read next.
+    [[nodiscard]] bool TestIsNext() const { return m_ordered ? m_orderedTest : m_test; }
     [[nodiscard]] UpdateState State() const;
 
     Bridge& m_bridge;
@@ -83,8 +91,10 @@ private:
     const std::string m_package;
     bool m_test;
     Release m_release;     // What the channel has. Without a version: not known.
+    Version m_released;    // What the release channel has, or 0 if it is not known.
     bool m_busy = false;   // Something is being downloaded.
     Version m_ordered = 0; // Somebody has pressed Update for this one.
+    bool m_orderedTest;    // The channel that has it. The one of the host if it was pressed there. Stays after a failure.
     Version m_orderedForClients = 0; // The same for Update clients.
     Version m_failed = 0;  // The last one that did not work.
 };

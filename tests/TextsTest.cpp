@@ -16,6 +16,12 @@ TEST(TextsTest, EveryStatusHasItsOwnText)
     EXPECT_STREQ(StatusText(Status::Stopped), L"Stopped.");
 }
 
+TEST(TextsTest, TheTitleNamesATestVersion)
+{
+    EXPECT_EQ(TitleText(false), L"InputHop " INPUTHOP_VERSION);
+    EXPECT_EQ(TitleText(true), L"InputHop " INPUTHOP_VERSION L" Test");
+}
+
 TEST(TextsTest, SaysWhatIsMissing)
 {
     EXPECT_STREQ(MissingText(Missing::Nothing), L"");
@@ -97,6 +103,8 @@ TEST(TextsTest, WritesAnAddress)
     EXPECT_EQ(AddressText(0xC0A80003), L"192.168.0.3");
     ClientState client{.client = {}, .connected = true, .address = 0xC0A80003, .version = 0x04010000};
     EXPECT_EQ(AddressText(client), L"192.168.0.3, v4.1.0");
+    client.test = true;
+    EXPECT_EQ(AddressText(client), L"192.168.0.3, v4.1.0 Test");
     client.version = 0;
     EXPECT_EQ(AddressText(client), L"192.168.0.3") << "4.0.0 does not tell it";
     EXPECT_EQ(AddressText(ClientState{}), L"");
@@ -116,6 +124,8 @@ TEST(TextsTest, SaysWhatIsWithAnUpdate)
     client.connected = true;
     client.version = Own;
     EXPECT_EQ(PlaceText(client), L"On the right, 4.1.0");
+    client.test = true;
+    EXPECT_EQ(PlaceText(client), L"On the right, 4.1.0 Test");
     client.update = UpdateState::Ready;
     EXPECT_EQ(ClientText(client, {}, true), L"Connected");
     client.update = UpdateState::Working;

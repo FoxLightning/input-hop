@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <optional>
 #include <string>
 
@@ -6,7 +7,9 @@
 #include "Version.h"
 
 // What the window says on every system. A system may add its own words.
-constexpr const wchar_t* WindowTitle = L"InputHop " INPUTHOP_VERSION;
+
+// The title of the window. test: this version is not released yet.
+std::wstring TitleText(bool test);
 const wchar_t* StatusText(Status status);
 const wchar_t* MissingText(Missing missing);
 const wchar_t* StartText(bool isHost, bool running); // For the button that starts and stops.
@@ -40,8 +43,9 @@ constexpr const wchar_t* UpdateButtonText = L"Update";
 constexpr const wchar_t* DownloadText = L"Download...";
 constexpr const wchar_t* UpdateClientsText = L"Update clients";
 constexpr const wchar_t* CheckUpdatesText = L"Check for updates";
-constexpr const wchar_t* TestChannelText = L"Get test versions, on all clients too";
-constexpr const wchar_t* TestChannelClientText = L"Get test versions (set by the host)";
+constexpr const wchar_t* ChannelText = L"Update channel:";
+// The list next to it. The index is Settings::testChannel.
+constexpr std::array<const wchar_t*, 2> ChannelNames{L"Release", L"Test"};
 
 constexpr const wchar_t* UnnamedText = L"Unnamed";
 constexpr const wchar_t* ManualText = L"Manual: no edge leads there, only Ctrl+Alt+Page Up and Page Down.";

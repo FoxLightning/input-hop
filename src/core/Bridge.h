@@ -42,8 +42,8 @@ public:
     // What the host has said since the previous call.
     struct Order
     {
-        bool test = false;  // The channel.
-        Version update = 0; // What has to be installed now, or 0.
+        Version update = 0; // What has to be installed now.
+        bool test = false;  // The channel that has it. It may be another one than here.
     };
     std::optional<Order> TakeOrder();
 

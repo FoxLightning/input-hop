@@ -86,7 +86,7 @@ NSString* StatusLine(Status status)
     NSButton* _swapBox;
     NSButton* _loginBox;
     NSButton* _updatesBox;
-    NSButton* _testBox;
+    NSPopUpButton* _channelList;
 
     PreferencesStore _store;
     std::unique_ptr<MacDesktop> _desktop;
@@ -252,7 +252,7 @@ NSString* StatusLine(Status status)
         [_codeField.widthAnchor constraintEqualToConstant:FieldWidth],
         [_addressField.widthAnchor constraintEqualToConstant:FieldWidth],
     ]];
-    _window = [self windowWithTitle:FromWide(WindowTitle)
+    _window = [self windowWithTitle:FromWide(TitleText(false))
                               views:@[
                                   [NSTextField labelWithString:@"Pairing code from the host:"],
                                   _codeField,
@@ -283,25 +283,33 @@ NSString* StatusLine(Status status)
 
     _updatesBox = [NSButton checkboxWithTitle:FromWide(CheckUpdatesText) target:self action:@selector(applySettings)];
     _updatesBox.state = settings.checkUpdates ? NSControlStateValueOn : NSControlStateValueOff;
-    _testBox = [NSButton checkboxWithTitle:FromWide(TestChannelClientText) target:nil action:nil];
-    _testBox.enabled = NO;
+    _channelList = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    for (const wchar_t* name : ChannelNames) [_channelList addItemWithTitle:FromWide(name)];
+    [_channelList selectItemAtIndex:settings.testChannel];
+    _channelList.target = self;
+    _channelList.action = @selector(chooseChannel);
 
     NSTextField* speedLabel = [NSTextField labelWithString:@"Cursor speed, %:"];
+    NSTextField* channelLabel = [NSTextField labelWithString:FromWide(ChannelText)];
     _settingsWindow = [self windowWithTitle:@"InputHop settings"
                                       views:@[
                                           [NSStackView stackViewWithViews:@[ speedLabel, _speedField ]],
                                           _swapBox,
                                           _loginBox,
                                           _updatesBox,
-                                          _testBox,
+                                          [NSStackView stackViewWithViews:@[ channelLabel, _channelList ]],
                                       ]];
     _settingsWindow.delegate = self;
+}
+
+- (void)chooseChannel
+{
+    _updater->SetChannel(_channelList.indexOfSelectedItem == 1);
 }
 
 - (void)showSettings
 {
     [self updateLoginBox];
-    _testBox.state = [self settings].testChannel ? NSControlStateValueOn : NSControlStateValueOff;
     [_settingsWindow makeKeyAndOrderFront:nil];
 }
 
@@ -407,6 +415,7 @@ NSString* StatusLine(Status status)
     // Also called while the updater is being made.
     if (!_updater) return;
     const UpdateView view = _updater->View();
+    _window.title = FromWide(TitleText(view.test));
     _updateLabel.hidden = _updateButton.hidden = view.button.empty();
     _updateLabel.stringValue = FromWide(view.text);
     _updateButton.title = FromWide(view.button);

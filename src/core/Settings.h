@@ -13,7 +13,7 @@ struct Settings
     bool swapCtrlAndWin = false; // Win is Command on a Mac.
     ClientId id{};               // Of this computer when it is a client.
     bool checkUpdates = true;
-    bool testChannel = false; // On a client: what the host has said last.
+    bool testChannel = false; // Every computer has its own.
 };
 
 // Keeps texts by their names. Every system has its own place for them.

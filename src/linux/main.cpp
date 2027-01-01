@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDesktopServices>
@@ -236,7 +237,7 @@ private:
 
 Window::Window()
 {
-    setWindowTitle(QString::fromWCharArray(WindowTitle));
+    setWindowTitle(FromWide(TitleText(false)));
     m_bridge.Host().SetList(LoadClients(m_store));
     m_clients = new ClientTable(m_bridge.Host());
     m_code->setMinimumWidth(FieldWidth * 2 / 3);
@@ -406,6 +407,7 @@ void Window::ClientsChanged()
 void Window::ShowUpdate()
 {
     const UpdateView view = m_updater.View();
+    setWindowTitle(FromWide(TitleText(view.test)));
     m_updateText->setVisible(!view.text.empty());
     m_updateText->setText(FromWide(view.text));
     m_updateButton->setVisible(!view.button.empty());
@@ -540,9 +542,9 @@ void Window::EditSettings()
     swap->setEnabled(!HostSelected());
     auto* updates = new QCheckBox(QString::fromWCharArray(CheckUpdatesText));
     updates->setChecked(s.checkUpdates);
-    auto* test = new QCheckBox(QString::fromWCharArray(HostSelected() ? TestChannelText : TestChannelClientText));
-    test->setChecked(s.testChannel);
-    test->setEnabled(HostSelected());
+    auto* channel = new QComboBox;
+    for (const wchar_t* name : ChannelNames) channel->addItem(QString::fromWCharArray(name));
+    channel->setCurrentIndex(s.testChannel);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -552,7 +554,7 @@ void Window::EditSettings()
     form->addRow(swap);
     form->addRow(autostart);
     form->addRow(updates);
-    form->addRow(test);
+    form->addRow(QString::fromWCharArray(ChannelText), channel);
     form->addRow(buttons);
     if (dialog.exec() != QDialog::Accepted) return;
 
@@ -563,7 +565,7 @@ void Window::EditSettings()
     s.checkUpdates = updates->isChecked();
     SaveSettings(m_store, s);
     m_bridge.Update(s);
-    if (HostSelected()) m_updater.SetChannel(test->isChecked());
+    m_updater.SetChannel(channel->currentIndex() == 1);
     m_updater.Look();
     if (autostart->isChecked() != AutostartEnabled()) SetAutostart(autostart->isChecked());
 }

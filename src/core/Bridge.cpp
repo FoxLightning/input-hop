@@ -117,9 +117,11 @@ void Bridge::GuestLoop()
             [&](const Msg& msg)
             {
                 if (msg.type != MsgType::Channel) return input.Handle(msg);
+                // A host with 4.1.0 or 4.1.1 wants to choose the channel for this computer.
+                if (!msg.x) return;
                 {
                     const std::scoped_lock lock(m_newsMutex);
-                    m_order = {.test = msg.a == 1, .update = static_cast<Version>(msg.x)};
+                    m_order = {.update = static_cast<Version>(msg.x), .test = msg.a == 1};
                 }
                 m_onNews();
             });
