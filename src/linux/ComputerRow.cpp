@@ -2,6 +2,7 @@
 
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -48,6 +49,32 @@ QLabel* PlainLabel(int width)
     return label;
 }
 
+// Looks like a label.
+QLineEdit* Selectable(int width)
+{
+    auto* field = new QLineEdit;
+    field->setReadOnly(true);
+    field->setFrame(false);
+    // Against the two pixels that Qt leaves there.
+    field->setTextMargins(-2, 0, -2, 0);
+    QPalette colors = field->palette();
+    colors.setColor(QPalette::Base, Qt::transparent);
+    field->setPalette(colors);
+    // Only the mouse goes there. Tab goes from button to button.
+    field->setFocusPolicy(Qt::ClickFocus);
+    field->setFixedWidth(width);
+    return field;
+}
+
+// The same text again would take the selection away, and the rows are written every second.
+void Show(QLineEdit* field, const QString& text)
+{
+    if (field->text() == text) return;
+    field->setText(text);
+    field->setCursorPosition(0);
+    field->setToolTip(text.toHtmlEscaped());
+}
+
 QPushButton* Button(int width)
 {
     auto* button = new QPushButton;
@@ -63,16 +90,16 @@ QPushButton* Button(int width)
 }
 
 ComputerRow::ComputerRow(QWidget* address)
-    : ip(PlainLabel(Columns().name)), place(PlainLabel(Columns().place)), status(PlainLabel(Columns().status)),
-      action(Button(Columns().action)), settings(Button(Columns().settings)), m_name(PlainLabel(Columns().name))
+    : place(PlainLabel(Columns().place)), status(PlainLabel(Columns().status)), action(Button(Columns().action)),
+      settings(Button(Columns().settings)), m_name(Selectable(Columns().name)), m_ip(Selectable(Columns().name))
 {
-    for (QLabel* text : {m_name, ip}) text->setTextInteractionFlags(Qt::TextSelectableByMouse);
     settings->setText(QString::fromWCharArray(SettingsText));
+    setFocusProxy(m_name);
 
     auto* who = new QVBoxLayout;
     who->setSpacing(0);
     who->addWidget(m_name);
-    who->addWidget(ip);
+    who->addWidget(m_ip);
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 2, 0, 2);
     layout->setSpacing(Gap);
@@ -81,7 +108,7 @@ ComputerRow::ComputerRow(QWidget* address)
         // The row is as high as the others.
         setMinimumHeight(ComputerRow().sizeHint().height());
         address->setFixedWidth(Columns().name + Gap + Columns().place);
-        for (QWidget* w : std::initializer_list<QWidget*>{m_name, ip, place}) w->hide();
+        for (QWidget* w : std::initializer_list<QWidget*>{m_name, m_ip, place}) w->hide();
         layout->addWidget(address);
     }
     layout->addLayout(who);
@@ -93,7 +120,8 @@ ComputerRow::ComputerRow(QWidget* address)
 
 void ComputerRow::SetName(const QString& name)
 {
-    m_name->setText(m_name->fontMetrics().elidedText(name, Qt::ElideRight, m_name->width()));
-    m_name->setToolTip(name.toHtmlEscaped());
+    Show(m_name, name);
     settings->setAccessibleName(QStringLiteral("Settings of ") + name);
 }
+
+void ComputerRow::SetIp(const QString& ip) { Show(m_ip, ip); }

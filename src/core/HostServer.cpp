@@ -252,6 +252,12 @@ std::vector<ClientState> HostServer::Clients() const
             state.address = connection->address;
             state.version = connection->version;
             if (m_wanted && state.version != m_wanted) state.update = connection->update;
+            // The client does not say which version has failed. If it was another one, this one has not been tried yet.
+            // An order that the client has carried out says nothing.
+            const auto ordered = m_ordered.find(known.id);
+            if (state.update == UpdateState::Failed && ordered != m_ordered.end() && ordered->second != m_wanted
+                && ordered->second != state.version)
+                state.update = UpdateState::Ready;
             state.test = IsTest(state.version, m_released);
         }
         out.push_back(std::move(state));
@@ -327,6 +333,7 @@ void HostServer::UpdateClients()
         if (state == UpdateState::ByHand || state == UpdateState::Working) continue;
         // It will say so itself, but the button must not work twice until then.
         connection->update = UpdateState::Working;
+        m_ordered[connection->client.id] = m_wanted;
         connection->link.Post(order);
     }
 }

@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -84,12 +85,13 @@ private:
     HostInput m_input;
     std::atomic<uint32_t> m_active{0}; // The connection that has the cursor, or 0.
 
-    mutable std::mutex m_mutex; // For the next six. Nothing slow happens while it is locked.
+    mutable std::mutex m_mutex; // For the next seven. Nothing slow happens while it is locked.
     ClientList m_list;
     std::vector<ConnectionPtr> m_online; // They have introduced themselves. One for each client.
     Side m_side = Side::Right;
     Version m_wanted = 0;
     bool m_wantedTest = false; // The channel that has it.
+    std::map<ClientId, Version> m_ordered; // What UpdateClients has asked each client for last. Stays after a disconnect.
     Version m_released = 0;
 
     // Only for the thread in Run.

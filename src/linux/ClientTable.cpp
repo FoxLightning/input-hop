@@ -95,7 +95,7 @@ void ClientTable::Refresh()
         const QString name = NameOf(c.client);
         ComputerRow& view = *row.view;
         view.SetName(name);
-        view.ip->setText(QString::fromStdWString(AddressText(c)));
+        view.SetIp(QString::fromStdWString(AddressText(c)));
         view.place->setText(Position(c.client.side));
         view.status->setText(QString::fromStdWString(ClientText(c, row.ping, anyEdge || c.client.side)));
         view.action->setText(QString::fromWCharArray(PauseText(c.client.stopped)));

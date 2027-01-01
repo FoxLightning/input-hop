@@ -63,7 +63,7 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
 
 **`Enter` after a shortcut has `b` = 1:** the client puts the cursor in the middle. Clients with 4.1.1 and older do not know that. There it comes to the middle of the edge, and on a Manual client it stays where it was.
 
-**Windows on the host does not know about Ctrl and Alt that were pressed on a client,** because the hook has swallowed them. So after the way back `RegisterHotKey` does not work until they are released. `HookedInput` remembers them and finds the next shortcut itself, so the round does not stop at the host.
+**Windows on the host does not know about Ctrl and Alt that were pressed on a client,** because the hook has swallowed them. So after the way back `RegisterHotKey` does not work until they are released. `HookedInput` remembers them and finds the next shortcut itself, so the round does not stop at the host. It forgets them when the cursor comes back through an edge: after `Ctrl+Alt+Del` on a client it has not seen the release, and a plain Page Down would count as a shortcut.
 
 **Protocol 4** adds one encrypted message: after its Hello the client sends its number, 16 bytes, and its name, 64 bytes of UTF-8. The host removes control characters from the name.
 

@@ -32,6 +32,7 @@
 #include <unistd.h>
 #include <algorithm>
 #include <fstream>
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
@@ -188,6 +189,8 @@ private:
     void SwitchRole();
     void EditSettings();
     void UpdateControls();
+    void TakeFocus();
+    void KeepFocus(const std::function<void()>& change);
     // notice: what the system wants from the user. It needs more words than fit in the row.
     void ShowStatus(Status status, const QString& notice = {});
     void ShowComputers();
@@ -346,8 +349,10 @@ void Window::Open()
     for (ComputerRow* row : {m_hostRow, m_ownRow})
     {
         row->SetName(ComputerName());
-        row->ip->setText(LocalIps());
+        row->SetIp(LocalIps());
     }
+    // Otherwise Qt takes the first button, and the next Space changes the role.
+    if (!focusWidget()) TakeFocus();
     showNormal();
     raise();
     activateWindow();
@@ -392,6 +397,21 @@ void Window::UpdateControls()
     m_menuStart->setText(start);
 }
 
+// To a place where Space does nothing.
+void Window::TakeFocus()
+{
+    if (m_isHost || !m_running) m_code->setFocus();
+    else m_ownRow->setFocus();
+}
+
+// change: may hide or disable what has the focus. Then Qt gives it to the next button, after the last one to the first.
+void Window::KeepFocus(const std::function<void()>& change)
+{
+    const QWidget* const before = focusWidget();
+    change();
+    if (before && (before != focusWidget() || !before->isVisibleTo(this) || !before->isEnabled())) TakeFocus();
+}
+
 void Window::ShowStatus(Status status, const QString& notice)
 {
     m_status = status;
@@ -412,7 +432,7 @@ void Window::ShowComputers()
                                                           : FromWide(ConnectionText(m_status, m_ping));
     for (const ComputerRow* row : {m_hostRow, m_addressRow}) row->status->setText(text);
     m_problem->setText(IsProblem(m_status) ? QString::fromWCharArray(StatusText(m_status)) : m_notice);
-    m_clients->Refresh();
+    KeepFocus([this] { m_clients->Refresh(); });
 }
 
 void Window::MeasurePing()
@@ -444,11 +464,15 @@ void Window::ShowUpdate()
     m_hint->setVisible(view.text.empty());
     m_updateText->setVisible(!view.text.empty());
     m_updateText->setText(FromWide(view.text));
-    m_updateButton->setVisible(!view.button.empty());
     m_updateButton->setText(FromWide(view.button));
-    m_updateButton->setEnabled(view.enabled);
-    m_updateClients->setVisible(view.clients);
-    m_updateClients->setEnabled(view.clientsEnabled);
+    KeepFocus(
+        [&]
+        {
+            m_updateButton->setVisible(!view.button.empty());
+            m_updateButton->setEnabled(view.enabled);
+            m_updateClients->setVisible(view.clients);
+            m_updateClients->setEnabled(view.clientsEnabled);
+        });
 }
 
 void Window::Toggle()

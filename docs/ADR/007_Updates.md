@@ -42,6 +42,8 @@ Two messages of protocol 4 are new. 4.0.0 ignores both, and the host shows it as
 
 4.1.0 and 4.1.1 also send `Channel` without a version, after every connect, to choose the channel of the client. Later versions ignore that. A client with 4.1.0 or 4.1.1 still takes over the channel that comes with a version.
 
+`Version` does not say which version has failed. So the host remembers what it has asked each client for, and shows **Update failed** only while it still offers that version.
+
 **Windows.** The app downloads the MSI, starts a hidden `cmd.exe` and ends. That one waits for `msiexec` and starts InputHop again, also if the installation has failed. Bringing the old version back then is the job of the MSI. Only an installed InputHop updates itself: for an exe in another folder there is **Download...**.
 
 **Mac.** The app is signed with the hardened runtime of macOS, so that another program cannot run its code inside InputHop and use its permission. For an update the app unpacks the DMG next to itself, checks that the new app is signed with the same certificate, and lets the two change places. Then it ends its connection and starts the new one. If that does not reach the host within half a minute, the old one takes its place back. Without this nobody could help: a client may have no mouse.

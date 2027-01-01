@@ -204,6 +204,21 @@ TEST_F(UpdaterTest, TheHostHearsOfAFailureWithAVersionFromItsChannel)
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     host.Pump();
     EXPECT_EQ(Row(1), UpdateState::Failed) << "the offer of its own channel does not hide it";
+
+    // The client looks only at its own channel, so it still says that it has failed.
+    web.Put("test", 0x04020100);
+    host.updater.Look();
+    first.updater.Look();
+    EXPECT_TRUE(Until([&] { return Row(1) == UpdateState::Ready; })) << "nobody has tried the new version yet";
+    first.bridge.Stop();
+    ASSERT_TRUE(Until([&] { return !Row(1); }));
+    first.StartAsClient(master, 1);
+    ASSERT_TRUE(Until([&] { return Row(1).has_value(); }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    host.Pump();
+    EXPECT_EQ(Row(1), UpdateState::Ready) << "the host still knows it after a new connection";
+    host.updater.UpdateClients();
+    EXPECT_TRUE(Until([&] { return Row(1) == UpdateState::Failed; })) << "now it has failed too";
 }
 
 // 4.1.0 and 4.1.1 send their channel after every connect and every change, without a version.
