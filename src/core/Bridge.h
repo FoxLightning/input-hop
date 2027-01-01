@@ -31,7 +31,7 @@ public:
     void Stop();
     // The clients of this computer. Can be asked and changed at any time.
     HostServer& Host() { return m_host; }
-    // Takes over the speed, and Ctrl and Win, also while connected. The rest needs a new Start.
+    // Takes over the speed, also while connected. The rest needs a new Start.
     void Update(const Settings& settings);
     bool Running() const { return m_thread.joinable(); }
     // To the host. The host asks Host for each of its clients.
@@ -42,8 +42,8 @@ public:
     // What the host has said since the previous call.
     struct Order
     {
-        bool test = false;  // The channel.
-        Version update = 0; // What has to be installed now, or 0.
+        Version update = 0; // What has to be installed now.
+        bool test = false;  // The channel that has it. It may be another one than here.
     };
     std::optional<Order> TakeOrder();
 
@@ -58,7 +58,6 @@ private:
     HostServer m_host;
     Settings m_settings;
     std::atomic<int> m_speedPercent{100};
-    std::atomic<bool> m_swapCtrlAndWin{false};
     std::mutex m_newsMutex; // For the next two.
     Msg m_version;          // Is sent after every connect. Empty until TellHost.
     std::optional<Order> m_order;

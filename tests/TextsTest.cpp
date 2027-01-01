@@ -16,11 +16,27 @@ TEST(TextsTest, EveryStatusHasItsOwnText)
     EXPECT_STREQ(StatusText(Status::Stopped), L"Stopped.");
 }
 
+TEST(TextsTest, TheTitleNamesATestVersion)
+{
+    EXPECT_EQ(TitleText(false), L"InputHop " INPUTHOP_VERSION);
+    EXPECT_EQ(TitleText(true), L"InputHop " INPUTHOP_VERSION L" Test");
+}
+
 TEST(TextsTest, SaysWhatIsMissing)
 {
     EXPECT_STREQ(MissingText(Missing::Nothing), L"");
     EXPECT_NE(std::wstring(MissingText(Missing::Code)).find(L"pairing code"), std::wstring::npos);
     EXPECT_NE(std::wstring(MissingText(Missing::Address)).find(L"ID or IP"), std::wstring::npos);
+}
+
+TEST(TextsTest, TheButtonLeadsToTheOtherRole)
+{
+    EXPECT_STREQ(RoleText(true), L"Host");
+    EXPECT_STREQ(SwitchRoleText(true), L"Switch to client");
+    EXPECT_STREQ(RoleText(false), L"Client");
+    EXPECT_STREQ(SwitchRoleText(false), L"Switch to host");
+    EXPECT_STRNE(RoleHintText(true), RoleHintText(false));
+    EXPECT_STRNE(HostLabelText(true), HostLabelText(false));
 }
 
 TEST(TextsTest, TheHostStartsAndTheClientConnects)
@@ -97,6 +113,8 @@ TEST(TextsTest, WritesAnAddress)
     EXPECT_EQ(AddressText(0xC0A80003), L"192.168.0.3");
     ClientState client{.client = {}, .connected = true, .address = 0xC0A80003, .version = 0x04010000};
     EXPECT_EQ(AddressText(client), L"192.168.0.3, v4.1.0");
+    client.test = true;
+    EXPECT_EQ(AddressText(client), L"192.168.0.3, v4.1.0 Test");
     client.version = 0;
     EXPECT_EQ(AddressText(client), L"192.168.0.3") << "4.0.0 does not tell it";
     EXPECT_EQ(AddressText(ClientState{}), L"");
@@ -112,10 +130,7 @@ TEST(TextsTest, SaysWhatIsWithAnUpdate)
     EXPECT_NE(UpdateText(0x05000000, Own, UpdateState::Ready).find(L"first update the clients"), std::wstring::npos);
 
     ClientState client;
-    client.client.side = Side::Right;
     client.connected = true;
-    client.version = Own;
-    EXPECT_EQ(PlaceText(client), L"On the right, 4.1.0");
     client.update = UpdateState::Ready;
     EXPECT_EQ(ClientText(client, {}, true), L"Connected");
     client.update = UpdateState::Working;
@@ -128,8 +143,8 @@ TEST(TextsTest, SaysWhatIsWithAnUpdate)
 
 TEST(TextsTest, RoundsThePing)
 {
-    EXPECT_EQ(PingText({10, 1249, 950, 12'050}), L"Ping: 1.2 ms. Last second: average 1.0, maximum 12.1");
-    EXPECT_EQ(PingText({1, 0, 49, 50}), L"Ping: 0.0 ms. Last second: average 0.0, maximum 0.1");
-    EXPECT_EQ(PingText({}), L"Ping: no reply in the last second");
+    EXPECT_EQ(ConnectionText(Status::Connected, {1, 0, 49, 50}), L"Connected, 0.0 ms");
+    EXPECT_EQ(ConnectionText(Status::Connected, {10, 1249, 950, 12'050}), L"Connected, 1.0 ms");
+    EXPECT_EQ(ConnectionText(Status::Connected, {10, 1249, 12'050, 12'050}), L"Connected, 12.1 ms");
 }
 }

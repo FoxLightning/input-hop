@@ -28,9 +28,11 @@ Connect each one the same way, with the same code. The PC with the mouse shows t
 
 - **Active** is the one that has the cursor now.
 - **Pause** keeps the cursor away from a computer without disconnecting it.
-- **Settings** is where you choose its side: right, left, above, below or **Manual**. If the side is taken, the two computers swap. **Forget** removes a computer that is not connected.
+- **Settings** is where you choose its side: right, left, above, below or **Manual**. If the side is taken, the two computers swap. **Swap Ctrl and Win** changes the two keys only for this computer. **Forget** removes a computer that is not connected.
 
-No edge leads to a **Manual** computer, and none leads back. `Ctrl+Alt+Page Down` and `Ctrl+Alt+Page Up` go from one to the next, `Ctrl+Alt+Home` brings the cursor back. This is good for games, and for more than four computers.
+`Ctrl+Alt+Page Down` and `Ctrl+Alt+Page Up` go round all computers: the PC with the mouse, then the others in the order of the list. `Ctrl+Alt+Home` brings the cursor back, and then to the last one again. After these keys the cursor is in the middle of the main screen.
+
+No edge leads to a **Manual** computer, and none leads back, only these keys. This is good for games, and for more than four computers.
 
 ## MacBook as the second computer
 
@@ -48,7 +50,7 @@ The mouse and keyboard stay on the Windows PC. For these first steps the Mac sti
 | Alt | Option |
 | Ctrl | Control |
 
-**Want `Ctrl+C` to copy?** Tick **Use Ctrl as Command** in **Settings**. Win then becomes Control.
+**Want `Ctrl+C` to copy?** On the PC with the mouse, press **Settings** next to the name of the Mac and tick **Swap Ctrl and Win**. Win then becomes Control. Was **Use Ctrl as Command** ticked on a Mac with 4.1.1 or older? Update the Mac, and tick it here instead.
 
 InputHop stays in the menu bar and reconnects by itself. In **Settings** you can also change the cursor speed and start it at login.
 
@@ -62,7 +64,7 @@ Works as either computer. Tried with KDE Plasma 6.6 on Wayland. Other desktops a
 sudo apt install ./InputHop-linux.deb
 ```
 
-2. Open **InputHop** from the application menu. PC with the mouse: leave **Host** selected, press **Start**. Second PC: choose **Client**, type the code and the ID or IP from the host, press **Connect**.
+2. Open **InputHop** from the application menu. PC with the mouse: it is the **Host** already, press **Start**. Second PC: press **Switch to client**, type the code and the ID or IP from the host, press **Connect**.
 3. KDE asks whether InputHop may use the mouse and keyboard: allow it. The second computer asks only once. The computer with the mouse asks after every **Start**, because KDE cannot remember this answer yet.
 
 <details>
@@ -95,7 +97,9 @@ InputHop looks for a new version at the start and every hour. Nothing is install
 - **Linux** only tells you that there is a new version. Download the package and install it by hand.
 - **Is the first number of the version another one?** Then the old and the new InputHop do not connect to each other. Press **Update clients** first, then **Update** on the PC with the mouse.
 
-In **Settings** you can turn the check off. On the PC with the mouse you can also choose **Get test versions, on all clients too**. Without the tick all computers go back to the released version, also if it is older: you press **Update** there as well.
+In **Settings** you can turn the check off and choose the **Update channel**: **Release** or **Test**. Every computer has its own. After a change back to **Release**, InputHop offers the released version, also if it is older: you press **Update** there as well. While a version is not released yet, the title of the window says **Test**, and so does the list of the clients.
+
+**Update clients** installs the version from the channel of the PC with the mouse. The clients keep their own channel.
 
 Do you have InputHop from before 4.1.0? Install 4.1.0 by hand once on every computer. On Windows, delete the old `InputHop.exe` afterwards: only the installed InputHop can update itself. On a Mac, 4.1.0 is a new app for macOS: type the code and allow Accessibility once more.
 
@@ -139,7 +143,7 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <summary><b>Mac: good to know</b></summary>
 
 - **The cursor does not move after you installed your own build?** macOS ignores the old permission. Remove InputHop from the Accessibility list and allow it again. Updates from inside the app keep the permission.
-- `Win+L` locks the Windows PC. For `Cmd+L`, tick **Use Ctrl as Command** in **Settings** and press `Ctrl+L`.
+- `Win+L` locks the Windows PC. For `Cmd+L`, tick **Swap Ctrl and Win** in the settings of the Mac and press `Ctrl+L`.
 - The keyboard layout is the Mac's own. The Mac's keypad has no Num Lock: it always types digits.
 - The app is not signed with a certificate from Apple, so macOS warns before the first start. It does not ask again after an update.
 - InputHop updates itself only if it is in a folder that you can change, like Applications. Otherwise it shows **Download...**.
@@ -196,7 +200,7 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
   - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
 - `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `WindowsUpdates`: downloads and starts the installer. `main.cpp`: window and tray.
 - `src/mac`: the same for a Mac, but only as the second computer. `MacUpdates`: replaces the app. `src/posix`: what the Mac shares with Linux.
-- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window. `main.cpp`: window and tray.
+- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window, `ComputerRow`: one row of it. `main.cpp`: window and tray.
 - `win/InputHop.wxs`: the installer for Windows. `tools/channel.cpp`: signs the files of the channels.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.

@@ -15,10 +15,11 @@ if(WIN32)
 elseif(APPLE)
     target_sources(InputHopTests PRIVATE MacDesktopTest.mm)
 else()
-    target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxInputTest.cpp LinuxKeysTest.cpp)
+    target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxInputTest.cpp LinuxKeysTest.cpp LinuxRowTest.cpp
+        ../src/linux/ComputerRow.cpp)
     # The desktop's end of the connection: the tests play the desktop themselves.
     pkg_check_modules(LIBEIS REQUIRED IMPORTED_TARGET libeis-1.0)
-    target_link_libraries(InputHopTests PRIVATE PkgConfig::LIBEIS)
+    target_link_libraries(InputHopTests PRIVATE PkgConfig::LIBEIS Qt6::Widgets)
 endif()
 target_link_libraries(InputHopTests PRIVATE InputHopCore GTest::gmock_main)
 

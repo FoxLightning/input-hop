@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 
 #include "Screen.h"
 
@@ -14,9 +13,9 @@ void GuestInput::Handle(const Msg& msg)
         if (msg.a > NoSide) return;
         m_inside = true;
         m_restX = m_restY = 0;
-        if (msg.a == NoSide) return EnterWithoutEdge();
-        m_returnSide = Opposite(static_cast<Side>(msg.a));
-        PlaceCursor(EdgePoint(m_desktop, *m_returnSide, msg.x), 0, 0);
+        m_returnSide.reset();
+        if (msg.a != NoSide) m_returnSide = Opposite(static_cast<Side>(msg.a));
+        PlaceCursor(msg.b || !m_returnSide ? MiddleOfScreen(m_desktop) : EdgePoint(m_desktop, *m_returnSide, msg.x), 0, 0);
         break;
     case MsgType::Leave:
         ReleaseAll();
@@ -38,20 +37,9 @@ void GuestInput::Handle(const Msg& msg)
     }
 }
 
-void GuestInput::EnterWithoutEdge()
-{
-    m_returnSide.reset();
-    // Where it is now. If the system does not tell this: where it was, or in the middle.
-    const ScreenRect all = m_desktop.VirtualScreen();
-    ScreenPoint p = m_placed ? m_pos : ScreenPoint{std::midpoint(all.left, all.right), std::midpoint(all.top, all.bottom)};
-    m_desktop.ReadCursor(p);
-    PlaceCursor(ClampTo(p, m_desktop.MonitorRect(p)), 0, 0);
-}
-
 void GuestInput::PlaceCursor(ScreenPoint p, int32_t dx, int32_t dy)
 {
     m_pos = p;
-    m_placed = true;
     m_lastMove = m_desktop.NowMs();
     m_desktop.MoveCursor(p, dx, dy);
 }
@@ -102,9 +90,6 @@ void GuestInput::Button(uint8_t index, bool down)
 void GuestInput::Key(KeyUsage key, bool down)
 {
     if (!IsPossibleKey(key)) return;
-    // Not while a key is held: it has to be released as the same key.
-    if (m_heldKeys.empty()) m_swapping = m_swapCtrlAndWin;
-    if (m_swapping) key = SwapCtrlAndWin(key);
     const auto held = std::ranges::find(m_heldKeys, key);
     if (down && held == m_heldKeys.end()) m_heldKeys.push_back(key);
     if (!down)

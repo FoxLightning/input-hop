@@ -11,6 +11,9 @@ using Version = uint32_t;
 constexpr uint32_t Major(Version v) { return v >> 24; }
 Version ParseVersion(std::string_view text);
 std::string ToText(Version version);
+// The same file goes from the test channel into the release channel, so a version itself does not know it. released: what the
+// release channel has, or 0 if it is not known.
+constexpr bool IsTest(Version version, Version released) { return released && version > released; }
 
 // What a channel offers: the files test.json and release.json in the branch "updates".
 struct Release

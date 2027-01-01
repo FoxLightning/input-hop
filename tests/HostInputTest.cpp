@@ -34,9 +34,9 @@ protected:
     HostInput input{desktop, capture};
 
     std::vector<std::string> TakeSent() { return std::exchange(sent, {}); }
-    void Place(Side side)
+    void Place(Side side, bool swapCtrlAndWin = false)
     {
-        input.SetClients({{Client, side, [this](const Msg& msg) { sent.push_back(Text(msg)); }}});
+        input.SetClients({{Client, side, [this](const Msg& msg) { sent.push_back(Text(msg)); }, {}, swapCtrlAndWin}});
     }
 
     void EnterRight()
@@ -132,11 +132,20 @@ TEST_F(HostInputTest, ReturnsToWhereItLeftWhenTheConnectionEnds)
 TEST_F(HostInputTest, ToggleGoesToTheMiddleAndBack)
 {
     input.Toggle();
-    EXPECT_THAT(TakeSent(), ElementsAre("Enter x32767"));
+    EXPECT_THAT(TakeSent(), ElementsAre("Enter b1 x32767"));
     EXPECT_THAT(capture.Take(), ElementsAre("hold"));
     input.Toggle();
     EXPECT_THAT(TakeSent(), ElementsAre("Leave"));
-    EXPECT_THAT(capture.Take(), ElementsAre("release 995,399"));
+    EXPECT_THAT(capture.Take(), ElementsAre("release 500,400"));
+}
+
+TEST_F(HostInputTest, ReturnsToWhereItWasBeforeTheShortcutWhenTheConnectionEnds)
+{
+    desktop.cursor = {300, 200};
+    input.Toggle();
+    capture.Take();
+    input.Reset();
+    EXPECT_THAT(capture.Take(), ElementsAre("release 300,200")) << "nobody has pressed anything";
 }
 
 TEST_F(HostInputTest, SendsTheMouse)
@@ -159,6 +168,46 @@ TEST_F(HostInputTest, SendsKeys)
     EXPECT_EQ(input.Key(UsageRightCtrl, true), Shortcut::None);
     EXPECT_EQ(input.Key(NoKey, true), Shortcut::None);
     EXPECT_THAT(sent, ElementsAre("Key b1 x458756", "Key x458756", "Key b1 x458980"));
+}
+
+TEST_F(HostInputTest, SwapsCtrlAndWin)
+{
+    Place(Side::Right, true);
+    EnterRight();
+    for (const KeyUsage key : {UsageLeftCtrl, UsageRightCtrl, UsageLeftWin, UsageA})
+        EXPECT_EQ(input.Key(key, true), Shortcut::None);
+    EXPECT_THAT(TakeSent(), ElementsAre("Key b1 x458979", "Key b1 x458983", "Key b1 x458976", "Key b1 x458756"));
+
+    Place(Side::Right);
+    EXPECT_EQ(input.Key(UsageLeftCtrl, false), Shortcut::None);
+    EXPECT_THAT(TakeSent(), ElementsAre("Key x458979")) << "a key has to be released as the same key";
+    input.Reset();
+    EnterRight();
+    EXPECT_EQ(input.Key(UsageLeftCtrl, true), Shortcut::None);
+    EXPECT_THAT(TakeSent(), ElementsAre("Key b1 x458976"));
+}
+
+TEST_F(HostInputTest, TheShortcutsStayWhereTheyAreOnTheKeyboard)
+{
+    Place(Side::Right, true);
+    EnterRight();
+    for (const KeyUsage key : {UsageLeftWin, UsageLeftAlt, UsageHome}) EXPECT_EQ(input.Key(key, true), Shortcut::None);
+    EXPECT_EQ(input.Key(UsageHome, false), Shortcut::None);
+    EXPECT_EQ(input.Key(UsageLeftCtrl, true), Shortcut::None);
+    EXPECT_EQ(input.Key(UsageHome, true), Shortcut::Toggle);
+}
+
+TEST_F(HostInputTest, EveryClientHasItsOwnCtrlAndWin)
+{
+    const auto post = [this](const Msg& msg) { sent.push_back(Text(msg)); };
+    input.SetClients({{1, Side::Right, post, {1}, true}, {2, Side::Top, post, {2}, false}});
+    for (const char* expected : {"Key b1 x458979", "Key b1 x458976"})
+    {
+        input.Do(Shortcut::Next);
+        TakeSent();
+        EXPECT_EQ(input.Key(UsageLeftCtrl, true), Shortcut::None);
+        EXPECT_THAT(TakeSent(), ElementsAre(expected));
+    }
 }
 
 TEST_F(HostInputTest, RecognizesCtrlAltHome)
@@ -388,17 +437,17 @@ TEST_F(TwoClientsTest, ToggleGoesToTheLastClient)
     input.Toggle();
     Sent(2);
     input.Toggle();
-    EXPECT_THAT(Sent(2), ElementsAre("Enter a2 x32767"));
+    EXPECT_THAT(Sent(2), ElementsAre("Enter a2 b1 x32767"));
     input.Toggle();
 
     Place({{2, Side::Left}});
     Sent(2);
     input.Toggle();
-    EXPECT_THAT(Sent(2), ElementsAre("Enter a1 x32767")) << "also after it has moved";
+    EXPECT_THAT(Sent(2), ElementsAre("Enter a1 b1 x32767")) << "also after it has moved";
 
     Remove(2);
     input.Toggle();
-    EXPECT_THAT(Sent(1), ElementsAre("Enter x32767")) << "the last one is gone";
+    EXPECT_THAT(Sent(1), ElementsAre("Enter b1 x32767")) << "the last one is gone";
     Remove(1);
     input.Toggle();
     EXPECT_FALSE(input.Remote()) << "nobody is there";
@@ -410,7 +459,7 @@ TEST_F(TwoClientsTest, ToggleFindsTheLastClientAfterItHasConnectedAgain)
     Remove(2);
     Add(3, Side::Top, {2});
     input.Toggle();
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a2 x32767"));
+    EXPECT_THAT(Sent(3), ElementsAre("Enter a2 b1 x32767"));
 }
 
 TEST_F(TwoClientsTest, TheSystemMayCrossByItself)
@@ -455,26 +504,37 @@ TEST_F(ManualTest, NoEdgeLeadsThere)
     EXPECT_FALSE(input.Enter(Side::Top, 0));
 }
 
-TEST_F(ManualTest, TheShortcutsGoRoundTheClientsWithoutASide)
+TEST_F(ManualTest, TheShortcutsGoRoundAllComputers)
 {
-    input.Do(Shortcut::Next);
-    EXPECT_THAT(Sent(2), ElementsAre("Enter a4 x32767"));
-    input.Do(Shortcut::Next);
-    EXPECT_THAT(Sent(2), ElementsAre("Leave"));
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767"));
-    input.Do(Shortcut::Next);
-    EXPECT_THAT(Sent(3), ElementsAre("Leave"));
-    EXPECT_THAT(Sent(2), ElementsAre("Enter a4 x32767"));
-    input.Do(Shortcut::Previous);
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767"));
-    EXPECT_THAT(capture.Take(), ElementsAre("hold")) << "between the clients the input stays caught";
+    for (int round = 1; round <= 2; ++round)
+    {
+        input.Do(Shortcut::Next);
+        EXPECT_THAT(Sent(1), ElementsAre("Enter b1 x32767")) << round;
+        input.Do(Shortcut::Next);
+        EXPECT_THAT(Sent(1), ElementsAre("Leave"));
+        EXPECT_THAT(Sent(2), ElementsAre("Enter a4 b1 x32767"));
+        input.Do(Shortcut::Next);
+        EXPECT_THAT(Sent(2), ElementsAre("Leave"));
+        EXPECT_THAT(Sent(3), ElementsAre("Enter a4 b1 x32767"));
+        EXPECT_THAT(capture.Take(), ElementsAre("hold")) << "between the clients the input stays caught";
+        input.Do(Shortcut::Next);
+        EXPECT_THAT(Sent(3), ElementsAre("Leave"));
+        EXPECT_FALSE(input.Remote()) << "this computer is the first one";
+        EXPECT_THAT(capture.Take(), ElementsAre("release 500,400"));
+    }
+}
 
-    input.Toggle();
-    EXPECT_THAT(capture.Take(), ElementsAre("release 300,200")) << "where it was";
-    Sent(3);
+TEST_F(ManualTest, TheShortcutsAlsoGoRoundTheOtherWay)
+{
+    for (const uint32_t client : {3, 2, 1})
+    {
+        input.Do(Shortcut::Previous);
+        EXPECT_EQ(active.back(), client);
+    }
     input.Do(Shortcut::Previous);
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767")) << "from this computer: to the last one";
-    EXPECT_THAT(Sent(1), IsEmpty());
+    EXPECT_FALSE(input.Remote());
+    input.Do(Shortcut::Previous);
+    EXPECT_EQ(active.back(), 3U);
 }
 
 TEST_F(ManualTest, FromAClientWithASide)
@@ -484,20 +544,13 @@ TEST_F(ManualTest, FromAClientWithASide)
     input.Do(Shortcut::Next);
     EXPECT_THAT(Sent(1), ElementsAre("Enter x32808", "Leave"));
     input.Move(1, 1);
-    EXPECT_THAT(Sent(2), ElementsAre("Enter a4 x32767", "Move x1 y1"));
+    EXPECT_THAT(Sent(2), ElementsAre("Enter a4 b1 x32767", "Move x1 y1"));
     input.Leave(1, 0);
     EXPECT_TRUE(input.Remote()) << "client 1 was too late";
     input.Toggle();
-    EXPECT_THAT(capture.Take(), ElementsAre("release 995,399")) << "where it left this computer";
+    EXPECT_THAT(capture.Take(), ElementsAre("release 500,400")) << "not where it left: a shortcut has brought it back";
     input.Toggle();
-    EXPECT_THAT(Sent(2), ElementsAre("Leave", "Enter a4 x32767")) << "the last one";
-}
-
-TEST_F(ManualTest, PageUpFromAClientWithASideGoesToTheLast)
-{
-    ASSERT_TRUE(GoRight());
-    input.Do(Shortcut::Previous);
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767"));
+    EXPECT_THAT(Sent(2), ElementsAre("Leave", "Enter a4 b1 x32767")) << "the last one";
 }
 
 TEST_F(ManualTest, CtrlAndAltMayStayPressed)
@@ -509,10 +562,10 @@ TEST_F(ManualTest, CtrlAndAltMayStayPressed)
     Press(UsagePageDown);
     EXPECT_THAT(Sent(1), ElementsAre("Leave")) << "Page Down must not reach a client";
     Press(UsagePageDown); // The auto-repeat.
-    EXPECT_THAT(Sent(2), ElementsAre("Enter a4 x32767"));
+    EXPECT_THAT(Sent(2), ElementsAre("Enter a4 b1 x32767"));
     Release(UsagePageDown);
     Press(UsagePageDown);
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767"));
+    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 b1 x32767"));
     Release(UsagePageDown);
     Press(UsagePageUp);
     Release(UsagePageUp);
@@ -528,29 +581,26 @@ TEST_F(ManualTest, CtrlAndAltMayBePressedBeforeLeaving)
     input.Do(Shortcut::Next);
     input.HeldBefore(UsageLeftCtrl, true);
     input.HeldBefore(UsageLeftAlt, true);
-    EXPECT_THAT(Sent(2), ElementsAre("Enter a4 x32767")) << "the client does not get them";
+    EXPECT_THAT(Sent(1), ElementsAre("Enter b1 x32767")) << "the client does not get them";
     EXPECT_EQ(input.Key(UsagePageDown, true), Shortcut::Next);
     input.HeldBefore(UsageLeftCtrl, false);
     EXPECT_EQ(input.Key(UsagePageUp, true), Shortcut::None);
 }
 
-TEST_F(ManualTest, WithoutSuchClientsThePageKeysAreOnlyKeys)
+TEST_F(ManualTest, OneClientAndThisComputer)
 {
-    Place({{2, Side::Top}});
-    input.Do(Shortcut::Next);
-    input.Do(Shortcut::Next);
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767")) << "the only one: it stays there";
+    Remove(2);
     Remove(3);
-    EXPECT_FALSE(input.HasManual());
+    for (const Shortcut shortcut : {Shortcut::Next, Shortcut::Previous})
+    {
+        input.Do(shortcut);
+        EXPECT_TRUE(input.Remote());
+        input.Do(shortcut);
+        EXPECT_FALSE(input.Remote());
+    }
+    Remove(1);
     input.Do(Shortcut::Next);
-    EXPECT_FALSE(input.Remote());
-
-    ASSERT_TRUE(GoRight());
-    Press(UsageLeftCtrl);
-    Press(UsageLeftAlt);
-    Sent(1);
-    Press(UsagePageDown);
-    EXPECT_THAT(Sent(1), ElementsAre("Key b1 x458830"));
+    EXPECT_FALSE(input.Remote()) << "nobody is there";
 }
 
 TEST_F(ManualTest, StaysWhileAButtonIsHeld)
@@ -564,8 +614,11 @@ TEST_F(ManualTest, TheOrderIsThatOfTheList)
 {
     Remove(2);
     Add(2, {});
-    input.Do(Shortcut::Next);
-    EXPECT_THAT(Sent(3), ElementsAre("Enter a4 x32767"));
+    for (const uint32_t client : {1, 3, 2})
+    {
+        input.Do(Shortcut::Next);
+        EXPECT_EQ(active.back(), client);
+    }
 }
 
 TEST_F(ManualTest, TheCursorReturnsToAScreenThatIsStillThere)
@@ -574,7 +627,7 @@ TEST_F(ManualTest, TheCursorReturnsToAScreenThatIsStillThere)
     input.Do(Shortcut::Next);
     capture.Take();
     desktop.monitors = {{0, 0, 640, 480}};
-    Remove(2);
+    Remove(1);
     EXPECT_THAT(capture.Take(), ElementsAre("release 635,475")) << "not on the edge itself";
 }
 }

@@ -3,9 +3,13 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -152,9 +156,13 @@ TEST_F(UpdaterTest, NothingIsReadWhenItIsTurnedOff)
 {
     web.Put("release", V420);
     host.store.texts[L"updates"] = L"0";
-    host.updater.Look();
+    host.store.texts[L"channel"] = L"test";
+    host.store.texts[Updater::Released] = L"4.0.9";
+    Updater updater{host.bridge, host.store, host.system, [] {}, V410, web.publicKey};
+    updater.Look();
     EXPECT_TRUE(host.system.waiting.empty());
-    EXPECT_EQ(host.updater.View().button, L"");
+    EXPECT_EQ(updater.View().button, L"");
+    EXPECT_FALSE(updater.View().test) << "what is released by now is not known";
 }
 
 TEST_F(UpdaterTest, WhoCannotInstallOpensThePage)
@@ -167,19 +175,127 @@ TEST_F(UpdaterTest, WhoCannotInstallOpensThePage)
     EXPECT_EQ(second.system.opened, PageUrl(V420));
 }
 
-TEST_F(UpdaterTest, TheClientsGetTheChannelOfTheHost)
+TEST_F(UpdaterTest, TheClientsKeepTheirChannel)
 {
     web.Put("release", V410);
     web.Put("test", V420);
-    host.StartAsHost(master);
-    first.StartAsClient(master, 1);
-    ASSERT_TRUE(Until([&] { return Knows(1, V410); }));
+    ConnectBoth();
     host.updater.SetChannel(true);
-    EXPECT_TRUE(Until([&] { return first.store.Read(L"channel") == L"test"; })) << "it is connected";
-    second.StartAsClient(master, 2);
-    EXPECT_TRUE(Until([&] { return second.store.Read(L"channel") == L"test"; })) << "it came later";
-    EXPECT_TRUE(Until([&] { return first.updater.View().button == L"Update"; }));
-    EXPECT_TRUE(first.system.installed.empty()) << "nobody has pressed Update";
+    ASSERT_TRUE(Until([&] { return host.updater.View().clientsEnabled; }));
+    EXPECT_TRUE(first.system.installed.empty()) << "nobody has pressed Update clients";
+    host.updater.UpdateClients();
+    EXPECT_TRUE(Until([&] { return !first.system.installed.empty(); }));
+    EXPECT_EQ(first.system.installed, std::vector<std::string>{"InputHop.msi of 4.2.0"});
+    EXPECT_NE(first.store.Read(L"channel"), L"test");
+}
+
+// The host is in the test channel, and the client has an offer of its own.
+TEST_F(UpdaterTest, TheHostHearsOfAFailureWithAVersionFromItsChannel)
+{
+    web.Put("release", 0x04000900);
+    web.Put("test", V420);
+    first.system.works = false;
+    ConnectBoth();
+    host.updater.SetChannel(true);
+    ASSERT_TRUE(Until([&] { return host.updater.View().clientsEnabled; }));
+    host.updater.UpdateClients();
+    EXPECT_TRUE(Until([&] { return first.updater.View().text.find(L"4.0.2304 is available") != std::wstring::npos; }));
+    EXPECT_TRUE(Until([&] { return Row(1) == UpdateState::Failed; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    host.Pump();
+    EXPECT_EQ(Row(1), UpdateState::Failed) << "the offer of its own channel does not hide it";
+
+    // The client looks only at its own channel, so it still says that it has failed.
+    web.Put("test", 0x04020100);
+    host.updater.Look();
+    first.updater.Look();
+    EXPECT_TRUE(Until([&] { return Row(1) == UpdateState::Ready; })) << "nobody has tried the new version yet";
+    first.bridge.Stop();
+    ASSERT_TRUE(Until([&] { return !Row(1); }));
+    first.StartAsClient(master, 1);
+    ASSERT_TRUE(Until([&] { return Row(1).has_value(); }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    host.Pump();
+    EXPECT_EQ(Row(1), UpdateState::Ready) << "the host still knows it after a new connection";
+    host.updater.UpdateClients();
+    EXPECT_TRUE(Until([&] { return Row(1) == UpdateState::Failed; })) << "now it has failed too";
+}
+
+// 4.1.0 and 4.1.1 send their channel after every connect and every change, without a version.
+TEST_F(UpdaterTest, AnOlderHostDoesNotChooseTheChannel)
+{
+    const Socket listener = Listen(port, ThisComputer);
+    ASSERT_NE(listener, NoSocket);
+    first.StartAsClient(master, 1);
+    ASSERT_TRUE(WaitReadable(listener, 5000));
+    Ip4 address = 0;
+    const Socket socket = AcceptLocal(listener, address);
+    Link link;
+    ClientInfo met;
+    std::atomic<bool> ready{false};
+    std::thread old([&] { link.Run(socket, master, true, met, [&] { ready = true; }, [](const Msg&) {}); });
+    EXPECT_TRUE(WaitFor([&] { return ready.load(); }));
+    Msg msg;
+    msg.type = MsgType::Channel;
+    msg.a = 1;
+    msg.x = static_cast<int32_t>(V420);
+    link.Post(msg);
+    msg.x = 0;
+    link.Post(msg);
+    // The answer to a later ping: both have arrived.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    link.TakePing();
+    uint32_t answers = 0;
+    EXPECT_TRUE(WaitFor([&] { return (answers += link.TakePing().count) > 0; }));
+    const auto order = first.bridge.TakeOrder();
+    EXPECT_TRUE(order && order->update == V420 && order->test) << "the second message does not replace it";
+    EXPECT_FALSE(first.bridge.TakeOrder());
+    first.bridge.Stop();
+    link.Interrupt();
+    old.join();
+    Close(listener);
+}
+
+TEST_F(UpdaterTest, KnowsWhetherThisVersionIsReleased)
+{
+    EXPECT_FALSE(host.updater.View().test) << "not known yet";
+    web.Put("release", 0x04000900);
+    web.Put("test", V410);
+    host.updater.SetChannel(true);
+    host.Pump();
+    EXPECT_TRUE(host.updater.View().test);
+    EXPECT_EQ(host.updater.View().button, L"");
+    const Updater next{host.bridge, host.store, host.system, [] {}, V410, web.publicKey};
+    EXPECT_TRUE(next.View().test) << "the next start does not have to wait for the answer";
+
+    host.updater.SetChannel(false);
+    host.Pump();
+    EXPECT_TRUE(host.updater.View().test) << "the version counts, not the channel";
+    host.updater.SetChannel(true);
+    web.Put("release", V410);
+    host.updater.Look();
+    host.Pump();
+    host.Pump();
+    EXPECT_FALSE(host.updater.View().test) << "the same version is released now";
+    web.Put("release", V420);
+    host.updater.Look();
+    host.Pump();
+    EXPECT_FALSE(host.updater.View().test) << "an old version is not a test one";
+}
+
+TEST_F(UpdaterTest, KnowsWhichClientsHaveATestVersion)
+{
+    const auto marked = [&] { return std::ranges::count_if(host.bridge.Host().Clients(), &ClientState::test); };
+    web.Put("release", 0x04000900);
+    web.Put("test", V410);
+    ConnectBoth();
+    EXPECT_EQ(marked(), 0) << "not known yet";
+    host.updater.Look();
+    EXPECT_TRUE(Until([&] { return marked() == 2; }));
+    host.updater.SetChannel(true);
+    web.Put("release", V410);
+    host.updater.Look();
+    EXPECT_TRUE(Until([&] { return marked() == 0; })) << "the host reads the release channel too";
 }
 
 TEST_F(UpdaterTest, UpdatesTheClientsThatCan)

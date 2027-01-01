@@ -70,9 +70,9 @@ const ControlDef Controls[] = {
     {IdRoleHint, Anchor::Window, L"STATIC", L"", 0, 16, 31, 430, 18, 0},
     {IdSwitchRole, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 464, 16, 120, 28, 0},
 
-    {IdCodeLabel, Anchor::Window, L"STATIC", L"Pairing code (the same on all computers):", 0, 16, 64, 568, 18, 0},
+    {IdCodeLabel, Anchor::Window, L"STATIC", CodeLabelText, 0, 16, 64, 568, 18, 0},
     {IdCode, Anchor::Window, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 84, 262, 24, 0},
-    {IdNewCode, Anchor::Window, L"BUTTON", L"Generate new code", WS_TABSTOP, 286, 83, 138, 26, 1},
+    {IdNewCode, Anchor::Window, L"BUTTON", NewCodeText, WS_TABSTOP, 286, 83, 138, 26, 1},
 
     {IdHostLabel, Anchor::Window, L"STATIC", L"", 0, 16, 126, 568, 18, 0},
     {IdAddress, Anchor::HostRow, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 7, 262, 24, 2},
@@ -82,8 +82,8 @@ const ControlDef Controls[] = {
 
     {IdName, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 2, 178, 17, 0},
     {IdIp, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 19, 178, 17, 0},
-    {IdThisPc, Anchor::OwnRow, L"STATIC", L"This PC", 0, 200, 11, 84, 18, 1},
-    {IdSettings, Anchor::OwnRow, L"BUTTON", L"Settings...", WS_TABSTOP, 510, 5, 74, 28, 0},
+    {IdThisPc, Anchor::OwnRow, L"STATIC", ThisPcText, 0, 200, 11, 84, 18, 1},
+    {IdSettings, Anchor::OwnRow, L"BUTTON", SettingsText, WS_TABSTOP, 510, 5, 74, 28, 0},
 
     {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 212, 568, 18, 0},
     {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 568, 36, 0},
@@ -100,7 +100,7 @@ const ControlDef RowControls[RowParts] = {
     {RowPosition, Anchor::Window, L"STATIC", L"", 0, 200, 11, 84, 18, 1},
     {RowStatus, Anchor::Window, L"STATIC", L"", 0, 290, 11, 126, 18, 1},
     {RowPause, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 420, 5, 84, 28, 1},
-    {RowSettings, Anchor::Window, L"BUTTON", L"Settings...", WS_TABSTOP, 510, 5, 74, 28, 1},
+    {RowSettings, Anchor::Window, L"BUTTON", SettingsText, WS_TABSTOP, 510, 5, 74, 28, 1},
 };
 // clang-format on
 constexpr int HostRowTop = 146, ListTop = 232, RowHeight = 40;
@@ -303,11 +303,9 @@ void ShowHost(const std::vector<ClientState>& clients)
     SetText(IdStatus, g_isHost ? HostText(g_status, !away) : ConnectionText(g_status, g_ping));
     SetText(IdProblem, IsProblem(g_status) ? StatusText(g_status) : L"");
 
-    std::wstring hint =
-        g_isHost ? L"Ctrl+Alt+Home: to the last client and back" : L"Ctrl+Alt+Home on the host brings the cursor back.";
-    if (g_isHost && std::ranges::any_of(clients, [](const ClientState& c) { return !c.client.side; }))
-        hint += L"\r\nCtrl+Alt+Page Up, Ctrl+Alt+Page Down: between the Manual clients";
-    SetText(IdHint, hint);
+    SetText(IdHint, g_isHost ? L"Ctrl+Alt+Home: to the last client and back\r\n"
+                               L"Ctrl+Alt+Page Up, Ctrl+Alt+Page Down: round this computer and all clients"
+                             : ClientHintText);
 }
 
 void ShowClients()
@@ -333,7 +331,7 @@ void ShowClients()
         SetText(RowId(i, RowPause), PauseText(c.client.stopped));
         for (const auto& part : RowControls) ShowWindow(Ctl(RowId(i, part.id)), g_isHost ? SW_SHOW : SW_HIDE);
     }
-    SetText(IdListLabel, g_isHost ? ClientsTitle(clients.empty()) : L"This PC:");
+    SetText(IdListLabel, g_isHost ? ClientsTitle(clients.empty()) : ThisPcLabelText);
     if (before == clients.size()) return;
     // The focus was on a button that is gone. In no other case: the next Space would stop the host.
     if (focused && !IsChild(g_window, GetFocus())) SetFocus(Ctl(IdStart));
@@ -359,6 +357,7 @@ void ShowUpdate()
     if (!g_updater) return;
     const UpdateView view = g_updater->View();
     const bool same = GetText(IdUpdateText).empty() == view.text.empty();
+    SetWindowTextW(g_window, TitleText(view.test).c_str());
     SetText(IdUpdateText, view.text);
     SetText(IdUpdate, view.button);
     EnableWindow(Ctl(IdUpdate), view.enabled);
@@ -400,10 +399,10 @@ void UpdateControls()
     const bool running = g_bridge->Running();
     for (const auto& c : Controls)
         if (c.role) ShowWindow(Ctl(c.id), (c.role == 1) == g_isHost ? SW_SHOW : SW_HIDE);
-    SetText(IdRole, g_isHost ? L"Host" : L"Client");
-    SetText(IdRoleHint, g_isHost ? L"The mouse and keyboard are connected here" : L"Controlled from the host");
-    SetText(IdSwitchRole, g_isHost ? L"Switch to client" : L"Switch to host");
-    SetText(IdHostLabel, g_isHost ? L"Host:" : L"Host ID or IP:");
+    SetText(IdRole, RoleText(g_isHost));
+    SetText(IdRoleHint, RoleHintText(g_isHost));
+    SetText(IdSwitchRole, SwitchRoleText(g_isHost));
+    SetText(IdHostLabel, HostLabelText(g_isHost));
     for (const int id : {IdCodeLabel, IdCode, IdNewCode, IdAddress}) EnableWindow(Ctl(id), !running);
     SendMessageW(Ctl(IdCode), EM_SETREADONLY, g_isHost, 0);
     if (g_isHost) EnableWindow(Ctl(IdCode), TRUE);
@@ -465,16 +464,14 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
     {
         const Settings s = LoadSettings(g_store);
         SetDlgItemInt(dlg, IDC_SPEED, static_cast<UINT>(s.speedPercent), FALSE);
-        CheckDlgButton(dlg, IDC_SWAP, s.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dlg, IDC_AUTOSTART, AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
-        // They matter only on the client.
+        // It matters only on the client.
         EnableWindow(GetDlgItem(dlg, IDC_SPEED), !g_isHost);
-        EnableWindow(GetDlgItem(dlg, IDC_SWAP), !g_isHost);
         SetDlgItemTextW(dlg, IDC_UPDATES, CheckUpdatesText);
-        SetDlgItemTextW(dlg, IDC_TEST, g_isHost ? TestChannelText : TestChannelClientText);
         CheckDlgButton(dlg, IDC_UPDATES, s.checkUpdates ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(dlg, IDC_TEST, s.testChannel ? BST_CHECKED : BST_UNCHECKED);
-        EnableWindow(GetDlgItem(dlg, IDC_TEST), g_isHost);
+        SetDlgItemTextW(dlg, IDC_CHANNEL_LABEL, ChannelText);
+        for (const wchar_t* name : ChannelNames) ComboBox_AddString(GetDlgItem(dlg, IDC_CHANNEL), name);
+        ComboBox_SetCurSel(GetDlgItem(dlg, IDC_CHANNEL), s.testChannel);
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -486,11 +483,10 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         GetDlgItemTextW(dlg, IDC_SPEED, speed, ARRAYSIZE(speed));
         Settings s = LoadSettings(g_store);
         s.speedPercent = ParseSpeed(speed, s.speedPercent);
-        s.swapCtrlAndWin = IsDlgButtonChecked(dlg, IDC_SWAP) == BST_CHECKED;
         s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
         SaveSettings(g_store, s);
         g_bridge->Update(s);
-        if (g_isHost) g_updater->SetChannel(IsDlgButtonChecked(dlg, IDC_TEST) == BST_CHECKED);
+        g_updater->SetChannel(ComboBox_GetCurSel(GetDlgItem(dlg, IDC_CHANNEL)) == 1);
         g_updater->Look();
         const bool autostart = IsDlgButtonChecked(dlg, IDC_AUTOSTART) == BST_CHECKED;
         if (autostart != AutostartEnabled()) SetAutostart(autostart);
@@ -520,12 +516,18 @@ INT_PTR CALLBACK ClientProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM lParam)
             {
                 if (c.client.id == id && c.client.side == Positions[i]) own = true;
                 else if (Positions[i] && c.client.side == Positions[i]) text += L" (swap with " + NameOf(c.client) + L")";
-                if (c.client.id == id) SetWindowTextW(dlg, NameOf(c.client).c_str());
             }
             ComboBox_AddString(position, text.c_str());
             if (own) ComboBox_SetCurSel(position, static_cast<int>(i));
         }
         SetDlgItemTextW(dlg, IDC_MANUAL, ManualText);
+        SetDlgItemTextW(dlg, IDC_SWAP, SwapText);
+        for (const ClientState& c : clients)
+        {
+            if (c.client.id != id) continue;
+            SetWindowTextW(dlg, NameOf(c.client).c_str());
+            CheckDlgButton(dlg, IDC_SWAP, c.client.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
+        }
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -538,6 +540,7 @@ INT_PTR CALLBACK ClientProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM lParam)
     case IDOK:
         if (const int chosen = ComboBox_GetCurSel(position); chosen >= 0)
             g_bridge->Host().Place(id, Positions[static_cast<size_t>(chosen)]);
+        g_bridge->Host().SetSwap(id, IsDlgButtonChecked(dlg, IDC_SWAP) == BST_CHECKED);
         EndDialog(dlg, IDOK);
         return TRUE;
     case IDCANCEL: EndDialog(dlg, IDCANCEL); return TRUE;
@@ -743,8 +746,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     wc.lpszClassName = WindowClass;
     RegisterClassExW(&wc);
 
-    g_window = CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, WindowTitle, WindowStyle, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100,
-                               nullptr, nullptr, instance, nullptr);
+    g_window = CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, TitleText(false).c_str(), WindowStyle, CW_USEDEFAULT,
+                               CW_USEDEFAULT, 100, 100, nullptr, nullptr, instance, nullptr);
     if (!g_window) return 1;
 
     AddTrayIcon();

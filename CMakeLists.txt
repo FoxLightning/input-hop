@@ -99,7 +99,8 @@ else()
         endif()
         set(MACOSX_BUNDLE_BUNDLE_VERSION "${version}")
         add_executable(InputHop MACOSX_BUNDLE src/mac/main.mm src/mac/MacUpdates.mm)
-        target_link_libraries(InputHop PRIVATE InputHopCore "-framework ServiceManagement")
+        target_link_libraries(InputHop PRIVATE InputHopCore "-framework ServiceManagement"
+            "-framework SystemConfiguration")
         set_target_properties(InputHop PROPERTIES
             MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/mac/Info.plist.in"
             # A new Info.plist needs a new signature.
@@ -116,8 +117,8 @@ else()
 
         find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Network Widgets)
         add_executable(InputHop
-            src/linux/ClientTable.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp src/linux/PortalSession.cpp
-            src/linux/RemoteControl.cpp)
+            src/linux/ClientTable.cpp src/linux/ComputerRow.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp
+            src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
         target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Network Qt6::Widgets)
         qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.foxlightning.inputhop.png)

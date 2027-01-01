@@ -32,7 +32,7 @@ Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.
 | `src/core/Bridge` | starts and stops the host or the client. The client connects and reconnects |
 | `src/core/HostServer`, `ClientList` | host: the connections of all clients, and who stands where |
 | `src/core/HostInput` | host: when the cursor leaves and to which client, what is sent |
-| `src/core/GuestInput` | guest: replays the input, returns the cursor, swaps Ctrl and Win |
+| `src/core/GuestInput` | guest: replays the input, returns the cursor |
 | `src/core/Link`, `Crypto` | connection and encryption |
 | `src/core/Updater`, `Release` | which version the channel has, and how this computer and the clients get it |
 | `src/core/Settings`, `Texts` | what both windows share: the settings with their limits, and the texts |
@@ -61,13 +61,15 @@ What both windows share:
 | | Where |
 |---|---|
 | Loading, saving, limits, what has to be entered before Start | `src/core/Settings`, over a small `SettingsStore` |
-| Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
-| Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
+| The words of the window, status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
+| The layout: the role, the code, one row for every computer, the shortcuts or the update | `Controls` in `src/win/main.cpp`, `ComputerRow` and `Window` in `src/linux`, `buildWindow` in `src/mac/main.mm`. Change all three together |
+| Speed | in the settings window of both, a change works while connected |
+| Swapped Ctrl and Win | on the host, in the settings of each client. `HostInput` swaps them |
 | The texts for the list of the clients | `src/core/Texts` |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal. `ctrlAsCommand` was used up to 4.1.1, do not give this name another meaning.
 
-The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
+On a Mac the window is the one of a client, and **Switch to host** is gray: see step 6.
 
 Open question for the owner: should both systems connect by themselves after a restart if they were running before? Now the Mac does. Windows and Linux connect only when started with `--tray`, as "Start with Windows" and "Start at login" do.
 
@@ -104,7 +106,7 @@ Put off. It is possible: an experiment showed it, and the results are in [ADR 00
 3. Watch `AXIsProcessTrusted()` and remove the tap as soon as it is false. Otherwise the input may hang.
 4. Turn the tap on again after `kCGEventTapDisabledByTimeout`.
 5. Add the way back to `MacKeys`, from Mac codes to USB HID. Some Mac codes stand for two keys, like F13 and Print Screen: choose one.
-6. Add the role, the side, the IP, the ID and "Generate new code" to the window.
+6. Turn on **Switch to host** in the window, and add "Generate new code" and the list of the clients.
 
 Not known: which macOS version the experiment ran on. [Reports about macOS 27.3](https://developer.apple.com/forums/thread/857997) say that active taps did not work in its test versions, so try the released one first.
 
@@ -121,9 +123,8 @@ Steps 2 and 3 were built and tested on Linux, with invented mice, and on Windows
 Step 1 was built and tested on Linux and on Windows. On Windows the real hooks and shortcuts were tried with input from `SendInput`, also with two Manual clients, and the host connected to a real second computer. Since 2027-01-01 it is also built on a Mac, and the tests pass there. The Mac app, built from `0a8eff2`, works as a client of a host with protocol 4. To be done by hand:
 
 1. On Windows look at the dialog of a client and at another screen scale.
-2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, another side while connected, disconnect while the cursor is on the client.
+2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, `Ctrl+Alt+Page Up` and `Page Down` round all computers while Ctrl and Alt stay held, another side while connected, disconnect while the cursor is on the client.
 3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Pause**, a swap of the sides, Manual, and the sides stay after a restart.
-4. Give Linux and the Mac the rows that the window on Windows has, see [ADR 005](ADR/005_SeveralClients.md). The texts are in `src/core/Texts`.
 
 ## Step 8. Installers and updates
 
@@ -134,7 +135,7 @@ Checked on 2027-01-01: the tests on the Mac and on Linux, and in Wine the MSI (i
 1. Keep a copy of [both keys](ADR/007_Updates.md#the-two-keys) outside the Mac. They were made on 2027-01-01, and the public key is in `src/core/Release.cpp`.
 2. Windows: run `InputHopTests.exe`. Open the MSI while an older exe runs, 1.0.0 too: InputHop takes its place and connects again, and the shortcut is in the Start menu.
 3. Publish 4.1.1 and install it everywhere by hand: on Windows, Defender blocks 4.1.0. Then publish 4.1.2 into the test channel. Then **Update clients** and **Update** on the host, with a Windows and with a Mac client. On the Mac the Accessibility permission has to stay.
-4. Back to the released version: take the tick away on the host.
+4. Back to the released version: choose the channel **Release** in the settings, on every computer.
 5. An update that fails. On Windows: pull the network cable, and break the installation, for example with a file in the folder that is in use. The old version has to come back. In Wine it did not. On a Mac: stop the host while the new app starts.
 
 ### What is known for later
@@ -154,7 +155,6 @@ From the earlier plan. The part about the certificate was tried, the rest comes 
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
 - Two Windows computers have not been tried with protocol 3.
 - On a Windows host, `Ctrl+Alt+Home` with the keypad (Num Lock off) goes to the client but does not come back.
-- On a Windows host, if `Ctrl+Alt` were pressed on the client and stay pressed after `Ctrl+Alt+Home`, the next Home goes to the host as a plain key. Release them first.
 - On Linux, if the screens change in the same moment as a client connects, KDE refuses the barriers and ends the session. Press **Start** again.
 - The cursor comes back up to two pixels higher or further left after a round trip: the place along the edge is rounded down on both computers.
 - The links in the README work after the first `./build.sh promote`.

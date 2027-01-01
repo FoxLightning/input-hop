@@ -24,7 +24,6 @@ TEST(SettingsTest, NothingIsStoredOnTheFirstStart)
     EXPECT_EQ(s.code, L"");
     EXPECT_EQ(s.address, L"");
     EXPECT_EQ(s.speedPercent, 100);
-    EXPECT_FALSE(s.swapCtrlAndWin);
 }
 
 TEST(SettingsTest, LoadsWhatWasSaved)
@@ -36,7 +35,6 @@ TEST(SettingsTest, LoadsWhatWasSaved)
     saved.code = GoodCode;
     saved.address = L"192.168.1.10";
     saved.speedPercent = 150;
-    saved.swapCtrlAndWin = true;
     saved.id = {1, 2, 0xFE};
     SaveSettings(store, saved);
 
@@ -46,7 +44,6 @@ TEST(SettingsTest, LoadsWhatWasSaved)
     EXPECT_EQ(s.code, GoodCode);
     EXPECT_EQ(s.address, L"192.168.1.10");
     EXPECT_EQ(s.speedPercent, 150);
-    EXPECT_TRUE(s.swapCtrlAndWin);
     EXPECT_EQ(s.id, saved.id);
 }
 
@@ -59,27 +56,23 @@ TEST(SettingsTest, KeepsTheNames)
     s.side = Side::Top;
     s.code = GoodCode;
     s.address = L"desk";
-    s.swapCtrlAndWin = true;
     s.id = {0x0A, 0xB1};
     SaveSettings(store, s);
     s.testChannel = true;
     SaveSettings(store, s);
-    EXPECT_THAT(store.texts,
-                ElementsAre(Pair(L"address", L"desk"), Pair(L"channel", L"test"), Pair(L"code", GoodCode),
-                            Pair(L"ctrlAsCommand", L"1"), Pair(L"id", L"0ab10000000000000000000000000000"),
-                            Pair(L"role", L"guest"), Pair(L"side", L"2"), Pair(L"speed", L"100"),
-                            Pair(L"updates", L"1")));
+    EXPECT_THAT(store.texts, ElementsAre(Pair(L"address", L"desk"), Pair(L"channel", L"test"), Pair(L"code", GoodCode),
+                                         Pair(L"id", L"0ab10000000000000000000000000000"), Pair(L"role", L"guest"),
+                                         Pair(L"side", L"2"), Pair(L"speed", L"100"), Pair(L"updates", L"1")));
 }
 
 TEST(SettingsTest, RepairsImpossibleValues)
 {
     FakeStore store;
-    store.texts = {{L"role", L"?"}, {L"side", L"4"}, {L"speed", L"9999"}, {L"ctrlAsCommand", L"?"}};
+    store.texts = {{L"role", L"?"}, {L"side", L"4"}, {L"speed", L"9999"}};
     Settings s = LoadSettings(store);
     EXPECT_TRUE(s.isHost);
     EXPECT_EQ(s.side, Side::Bottom);
     EXPECT_EQ(s.speedPercent, 500);
-    EXPECT_FALSE(s.swapCtrlAndWin);
 
     store.texts = {{L"side", L"-1"}, {L"speed", L"fast"}};
     s = LoadSettings(store);

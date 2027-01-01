@@ -1,18 +1,23 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import <SystemConfiguration/SystemConfiguration.h>
 #include <memory>
 #include <string>
 
 #include "Bridge.h"
 #include "MacDesktop.h"
 #include "MacUpdates.h"
+#include "System.h"
 #include "Texts.h"
 
 namespace
 {
 NSString* const KeyRunning = @"running";
-constexpr CGFloat FieldWidth = 340;
+// The columns of a row, as in the windows on Windows and Linux: who and where, what is with it, and two buttons.
+constexpr CGFloat FieldWidth = 268, StatusWidth = 140, ActionWidth = 100, SettingsWidth = 92, Gap = 6;
+constexpr CGFloat RowHeight = 40, RowWidth = FieldWidth + StatusWidth + ActionWidth + SettingsWidth + 3 * Gap;
+constexpr CGFloat SettingsWindowWidth = 300;
 
 // To be done: a Mac can only be the second computer for now. See docs/ADR/002_SharedCore.md.
 class NoCapture final : public Capture
@@ -62,9 +67,54 @@ NSString* StatusLine(Status status)
     if (status != Status::Unreachable) return text;
     return [text stringByAppendingString:@" Also check System Settings > Privacy & Security > Local Network."];
 }
+
+// Only networks with a router: this leaves out the virtual ones of Docker and of virtual machines.
+NSString* LocalIps()
+{
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    SCDynamicStoreRef store = SCDynamicStoreCreate(nullptr, CFSTR("InputHop"), nullptr, nullptr);
+    if (!store) return @"";
+    NSArray* all = @[ @"State:/Network/Service/[^/]+/IPv4" ];
+    NSDictionary* networks = CFBridgingRelease(SCDynamicStoreCopyMultiple(store, nullptr, (__bridge CFArrayRef)all));
+    CFRelease(store);
+    for (NSDictionary* network in networks.allValues)
+        if (network[@"Router"]) [out addObjectsFromArray:network[@"Addresses"] ?: @[]];
+    return [[out sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@"   "];
 }
 
-@interface AppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
+NSTextField* Label(const wchar_t* text) { return [NSTextField labelWithString:FromWide(text)]; }
+
+// A long text goes on in the next line.
+NSTextField* LongLabel()
+{
+    NSTextField* label = [NSTextField wrappingLabelWithString:@""];
+    label.preferredMaxLayoutWidth = RowWidth;
+    return label;
+}
+
+void SetWidth(NSView* view, CGFloat width) { [view.widthAnchor constraintEqualToConstant:width].active = YES; }
+
+// One view at the left end and one at the right end.
+NSStackView* Ends(NSView* left, NSView* right, CGFloat width)
+{
+    NSStackView* row = [[NSStackView alloc] init];
+    [row addView:left inGravity:NSStackViewGravityLeading];
+    [row addView:right inGravity:NSStackViewGravityTrailing];
+    SetWidth(row, width);
+    return row;
+}
+
+NSStackView* Lines(NSArray<NSView*>* views)
+{
+    NSStackView* lines = [NSStackView stackViewWithViews:views];
+    lines.orientation = NSUserInterfaceLayoutOrientationVertical;
+    lines.alignment = NSLayoutAttributeLeading;
+    lines.spacing = 1;
+    return lines;
+}
+}
+
+@interface AppDelegate : NSObject <NSApplicationDelegate>
 @end
 
 @implementation AppDelegate {
@@ -73,20 +123,23 @@ NSString* StatusLine(Status status)
     NSMenuItem* _menuToggle;
 
     NSWindow* _window;
+    NSTextField* _codeLabel;
     NSTextField* _codeField;
     NSTextField* _addressField;
-    NSButton* _startButton;
     NSTextField* _statusLabel;
-    NSTextField* _pingLabel;
+    NSButton* _startButton;
+    NSTextField* _problemLabel;
+    NSTextField* _nameLabel;
+    NSTextField* _ipLabel;
+    NSTextField* _hintLabel;
     NSTextField* _updateLabel;
     NSButton* _updateButton;
 
     NSWindow* _settingsWindow;
     NSTextField* _speedField;
-    NSButton* _swapBox;
     NSButton* _loginBox;
     NSButton* _updatesBox;
-    NSButton* _testBox;
+    NSPopUpButton* _channelList;
 
     PreferencesStore _store;
     std::unique_ptr<MacDesktop> _desktop;
@@ -125,7 +178,7 @@ NSString* StatusLine(Status status)
     [self buildStatusItem];
     [self buildWindow];
     [self buildSettingsWindow];
-    [self show:StatusLine(Status::Stopped)];
+    [self show:Status::Stopped notice:nil];
     _updates = std::make_unique<MacUpdates>([weakSelf] { return static_cast<bool>([weakSelf stopForUpdate]); },
                                             [weakSelf] { return static_cast<bool>([weakSelf newVersionWorks]); },
                                             [weakSelf]
@@ -201,15 +254,13 @@ NSString* StatusLine(Status status)
     _statusItem.menu = menu;
 }
 
-- (NSWindow*)windowWithTitle:(NSString*)title views:(NSArray<NSView*>*)views
+- (NSWindow*)windowWithTitle:(NSString*)title width:(CGFloat)width stack:(NSStackView*)stack
 {
-    NSStackView* stack = [NSStackView stackViewWithViews:views];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
-    stack.spacing = 10;
-    stack.edgeInsets = NSEdgeInsetsMake(20, 20, 20, 20);
+    stack.edgeInsets = NSEdgeInsetsMake(16, 16, 16, 16);
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [stack.widthAnchor constraintEqualToConstant:FieldWidth + 40].active = YES;
+    SetWidth(stack, width + 32);
 
     const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
     NSWindow* window = [[NSWindow alloc] initWithContentRect:NSZeroRect styleMask:style backing:NSBackingStoreBuffered defer:NO];
@@ -221,133 +272,150 @@ NSString* StatusLine(Status status)
     return window;
 }
 
+// The same as on Windows and Linux. Without the list of the clients: see NoCapture.
 - (void)buildWindow
 {
     const Settings settings = [self settings];
+    NSTextField* role = Label(RoleText(false));
+    role.font = [NSFont systemFontOfSize:NSFont.systemFontSize weight:NSFontWeightSemibold];
+    NSButton* switchButton = [NSButton buttonWithTitle:FromWide(SwitchRoleText(false)) target:nil action:nil];
+    switchButton.enabled = NO;
+    switchButton.toolTip = @"A Mac can only be a client for now.";
+
+    _codeLabel = Label(CodeLabelText);
     _codeField = [NSTextField textFieldWithString:FromWide(settings.code)];
     _codeField.placeholderString = @"ABCD-EFGH-JKLM-NP";
+    SetWidth(_codeField, FieldWidth);
+
+    NSTextField* hostLabel = Label(HostLabelText(false));
     _addressField = [NSTextField textFieldWithString:FromWide(settings.address)];
     _addressField.placeholderString = @"192.168.1.10";
+    SetWidth(_addressField, FieldWidth);
+    _statusLabel = Label(L"");
+    SetWidth(_statusLabel, StatusWidth);
     _startButton = [NSButton buttonWithTitle:FromWide(StartText(false, false)) target:self action:@selector(toggle)];
     _startButton.keyEquivalent = @"\r";
-    NSButton* settingsButton = [NSButton buttonWithTitle:@"Settings..." target:self action:@selector(showSettings)];
-    _statusLabel = [NSTextField wrappingLabelWithString:@""];
-    _statusLabel.preferredMaxLayoutWidth = FieldWidth;
-    _pingLabel = [NSTextField labelWithString:@""];
-    _pingLabel.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    _pingLabel.textColor = NSColor.secondaryLabelColor;
+    SetWidth(_startButton, ActionWidth);
+    NSStackView* hostRow = [NSStackView stackViewWithViews:@[ _addressField, _statusLabel, _startButton ]];
+    hostRow.spacing = Gap;
+    _problemLabel = LongLabel();
 
-    _updateLabel = [NSTextField wrappingLabelWithString:@""];
-    _updateLabel.preferredMaxLayoutWidth = FieldWidth;
+    // Not "This PC": nobody calls a Mac so.
+    NSTextField* ownLabel = [NSTextField labelWithString:@"This Mac:"];
+    _nameLabel = Label(L"");
+    _ipLabel = Label(L"");
+    for (NSTextField* label in @[ _nameLabel, _ipLabel ]) label.selectable = YES;
+    NSButton* settingsButton = [NSButton buttonWithTitle:FromWide(SettingsText) target:self action:@selector(showSettings)];
+    SetWidth(settingsButton, SettingsWidth);
+    NSStackView* ownRow = Ends(Lines(@[ _nameLabel, _ipLabel ]), settingsButton, RowWidth);
+    for (NSStackView* row in @[ hostRow, ownRow ]) [row.heightAnchor constraintEqualToConstant:RowHeight].active = YES;
+
+    _hintLabel = LongLabel();
+    _hintLabel.stringValue = FromWide(ClientHintText);
+    _updateLabel = LongLabel();
     _updateButton = [NSButton buttonWithTitle:@"" target:self action:@selector(update)];
 
-    NSTextField* hint = [NSTextField
-        wrappingLabelWithString:@"The host is the computer with the mouse. Ctrl+Alt+Home there switches between the computers. "
-                                @"Closing the window leaves InputHop in the menu bar."];
-    hint.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    hint.textColor = NSColor.secondaryLabelColor;
-    hint.preferredMaxLayoutWidth = FieldWidth;
-
-    [NSLayoutConstraint activateConstraints:@[
-        [_codeField.widthAnchor constraintEqualToConstant:FieldWidth],
-        [_addressField.widthAnchor constraintEqualToConstant:FieldWidth],
+    NSStackView* stack = [NSStackView stackViewWithViews:@[
+        Ends(Lines(@[ role, Label(RoleHintText(false)) ]), switchButton, RowWidth),
+        _codeLabel,
+        _codeField,
+        hostLabel,
+        hostRow,
+        _problemLabel,
+        ownLabel,
+        ownRow,
+        _hintLabel,
+        _updateLabel,
+        _updateButton,
     ]];
-    _window = [self windowWithTitle:FromWide(WindowTitle)
-                              views:@[
-                                  [NSTextField labelWithString:@"Pairing code from the host:"],
-                                  _codeField,
-                                  [NSTextField labelWithString:@"Input host ID or IP:"],
-                                  _addressField,
-                                  [NSStackView stackViewWithViews:@[ _startButton, settingsButton ]],
-                                  _statusLabel,
-                                  _pingLabel,
-                                  _updateLabel,
-                                  _updateButton,
-                                  hint,
-                              ]];
+    stack.spacing = 4;
+    for (NSView* last in @[ stack.arrangedSubviews.firstObject, _codeField, ownRow ]) [stack setCustomSpacing:16 afterView:last];
+    [stack setCustomSpacing:8 afterView:_problemLabel];
+    _window = [self windowWithTitle:FromWide(TitleText(false)) width:RowWidth stack:stack];
 }
 
-// The role and the side are not here: they matter only on the computer with the mouse.
 - (void)buildSettingsWindow
 {
-    const Settings settings = [self settings];
-    _speedField = [NSTextField textFieldWithString:FromWide(std::to_wstring(settings.speedPercent))];
-    _speedField.target = self;
-    _speedField.action = @selector(applySettings);
-    // Not only on Enter, but also when the cursor leaves the field.
-    [_speedField.cell setSendsActionOnEndEditing:YES];
-    [_speedField.widthAnchor constraintEqualToConstant:60].active = YES;
-    _swapBox = [NSButton checkboxWithTitle:@"Use Ctrl as Command (Ctrl+C copies)" target:self action:@selector(applySettings)];
-    _swapBox.state = settings.swapCtrlAndWin ? NSControlStateValueOn : NSControlStateValueOff;
-    _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:self action:@selector(toggleLogin)];
+    _speedField = [NSTextField textFieldWithString:@""];
+    SetWidth(_speedField, 60);
+    _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:nil action:nil];
+    _updatesBox = [NSButton checkboxWithTitle:FromWide(CheckUpdatesText) target:nil action:nil];
+    _channelList = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    for (const wchar_t* name : ChannelNames) [_channelList addItemWithTitle:FromWide(name)];
+    NSButton* cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(closeSettings)];
+    cancel.keyEquivalent = @"\033";
+    NSButton* ok = [NSButton buttonWithTitle:@"OK" target:self action:@selector(saveSettings)];
+    ok.keyEquivalent = @"\r";
 
-    _updatesBox = [NSButton checkboxWithTitle:FromWide(CheckUpdatesText) target:self action:@selector(applySettings)];
-    _updatesBox.state = settings.checkUpdates ? NSControlStateValueOn : NSControlStateValueOff;
-    _testBox = [NSButton checkboxWithTitle:FromWide(TestChannelClientText) target:nil action:nil];
-    _testBox.enabled = NO;
-
-    NSTextField* speedLabel = [NSTextField labelWithString:@"Cursor speed, %:"];
-    _settingsWindow = [self windowWithTitle:@"InputHop settings"
-                                      views:@[
-                                          [NSStackView stackViewWithViews:@[ speedLabel, _speedField ]],
-                                          _swapBox,
-                                          _loginBox,
-                                          _updatesBox,
-                                          _testBox,
-                                      ]];
-    _settingsWindow.delegate = self;
+    NSStackView* stack = [NSStackView stackViewWithViews:@[
+        [NSStackView stackViewWithViews:@[ [NSTextField labelWithString:@"Cursor speed, %:"], _speedField ]],
+        _loginBox,
+        _updatesBox,
+        [NSStackView stackViewWithViews:@[ Label(ChannelText), _channelList ]],
+        Ends([[NSView alloc] init], [NSStackView stackViewWithViews:@[ cancel, ok ]], SettingsWindowWidth),
+    ]];
+    stack.spacing = 10;
+    _settingsWindow = [self windowWithTitle:@"InputHop settings" width:SettingsWindowWidth stack:stack];
 }
 
 - (void)showSettings
 {
-    [self updateLoginBox];
-    _testBox.state = [self settings].testChannel ? NSControlStateValueOn : NSControlStateValueOff;
+    // If it is open already, it may have something that is not saved yet.
+    if (!_settingsWindow.visible)
+    {
+        const Settings settings = [self settings];
+        _speedField.stringValue = FromWide(std::to_wstring(settings.speedPercent));
+        _loginBox.state = [self startsAtLogin] ? NSControlStateValueOn : NSControlStateValueOff;
+        _updatesBox.state = settings.checkUpdates ? NSControlStateValueOn : NSControlStateValueOff;
+        [_channelList selectItemAtIndex:settings.testChannel];
+        [_settingsWindow makeFirstResponder:_speedField];
+    }
     [_settingsWindow makeKeyAndOrderFront:nil];
 }
 
-// The settings window was closed or left: take over the speed that is still being typed.
-- (void)windowDidResignKey:(NSNotification*)notification
+- (void)closeSettings
 {
-    (void)notification;
-    [_settingsWindow makeFirstResponder:nil];
+    [_settingsWindow close];
 }
 
 - (void)showWindow
 {
+    _nameLabel.stringValue = [NSString stringWithUTF8String:OwnName().c_str()] ?: @"";
+    _ipLabel.stringValue = LocalIps();
     [NSApp activateIgnoringOtherApps:YES];
     [_window makeKeyAndOrderFront:nil];
 }
 
-- (void)show:(NSString*)status
+// notice: what macOS wants from the user. It needs more words than fit in the row.
+- (void)show:(Status)status notice:(NSString*)notice
 {
-    _statusLabel.stringValue = status;
-    _menuStatus.title = status;
-    _statusItem.button.toolTip = [@"InputHop: " stringByAppendingString:status];
+    NSString* line = notice ?: StatusLine(status);
+    _statusLabel.stringValue = FromWide(notice ? NotAllowedText : ConnectionText(status, {}));
+    _problemLabel.stringValue = notice || IsProblem(status) ? line : @"";
+    _menuStatus.title = line;
+    _statusItem.button.toolTip = [@"InputHop: " stringByAppendingString:line];
     [_window setContentSize:_window.contentView.fittingSize];
 }
 
 - (void)updateControls
 {
-    for (NSControl* control in @[ _codeField, _addressField ]) control.enabled = !_running;
+    for (NSControl* control in @[ _codeLabel, _codeField, _addressField ]) control.enabled = !_running;
     _startButton.title = FromWide(StartText(false, _running));
     _menuToggle.title = _startButton.title;
     _statusItem.button.appearsDisabled = !_running;
 }
 
-- (void)updateLoginBox
+- (BOOL)startsAtLogin
 {
-    const BOOL enabled = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
-    _loginBox.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    return SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
 }
 
-- (void)toggleLogin
+- (void)setStartsAtLogin:(BOOL)enable
 {
     NSError* error = nil;
     SMAppService* service = SMAppService.mainAppService;
-    const BOOL ok = _loginBox.state == NSControlStateValueOn ? [service registerAndReturnError:&error]
-                                                             : [service unregisterAndReturnError:&error];
+    const BOOL ok = enable ? [service registerAndReturnError:&error] : [service unregisterAndReturnError:&error];
     if (!ok && error) [[NSAlert alertWithError:error] runModal];
-    [self updateLoginBox];
 }
 
 // MARK: Settings
@@ -359,16 +427,19 @@ NSString* StatusLine(Status status)
     return settings;
 }
 
-- (void)applySettings
+- (void)saveSettings
 {
+    // Read again: Connect may have been pressed while the window was open.
     Settings settings = [self settings];
     settings.speedPercent = ParseSpeed(Wide(_speedField.stringValue), settings.speedPercent);
-    settings.swapCtrlAndWin = _swapBox.state == NSControlStateValueOn;
     settings.checkUpdates = _updatesBox.state == NSControlStateValueOn;
     SaveSettings(_store, settings);
     _bridge->Update(settings);
+    _updater->SetChannel(_channelList.indexOfSelectedItem == 1);
     _updater->Look();
-    _speedField.stringValue = FromWide(std::to_wstring(settings.speedPercent));
+    const BOOL login = _loginBox.state == NSControlStateValueOn;
+    [self closeSettings];
+    if (login != [self startsAtLogin]) [self setStartsAtLogin:login];
 }
 
 // MARK: Updates
@@ -407,7 +478,11 @@ NSString* StatusLine(Status status)
     // Also called while the updater is being made.
     if (!_updater) return;
     const UpdateView view = _updater->View();
-    _updateLabel.hidden = _updateButton.hidden = view.button.empty();
+    _window.title = FromWide(TitleText(view.test));
+    // In the place of the hint.
+    _hintLabel.hidden = !view.text.empty();
+    _updateLabel.hidden = view.text.empty();
+    _updateButton.hidden = view.button.empty();
     _updateLabel.stringValue = FromWide(view.text);
     _updateButton.title = FromWide(view.button);
     _updateButton.enabled = view.enabled;
@@ -421,7 +496,7 @@ NSString* StatusLine(Status status)
     if (!_running) return [self start];
     [self halt];
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:KeyRunning];
-    [self show:StatusLine(Status::Stopped)];
+    [self show:Status::Stopped notice:nil];
 }
 
 - (void)start
@@ -450,7 +525,7 @@ NSString* StatusLine(Status status)
     // Without the permission the cursor would leave the first computer and get stuck here.
     NSDictionary* prompt = @{(__bridge NSString*)kAXTrustedCheckOptionPrompt : @YES};
     if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)prompt)) return [self connect:master];
-    [self show:@"Allow InputHop in System Settings > Privacy & Security > Accessibility."];
+    [self show:Status::Stopped notice:@"Allow InputHop in System Settings > Privacy & Security > Accessibility."];
     __weak AppDelegate* weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1
                                              repeats:YES
@@ -462,8 +537,10 @@ NSString* StatusLine(Status status)
 
 - (void)refuse:(NSString*)text field:(NSTextField*)field
 {
-    [self show:text];
     [self showWindow];
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = text;
+    [alert beginSheetModalForWindow:_window completionHandler:nil];
     [_window makeFirstResponder:field];
 }
 
@@ -490,7 +567,6 @@ NSString* StatusLine(Status status)
     _activity = nil;
     _running = NO;
     _connected = NO;
-    _pingLabel.stringValue = @"";
     [self updateControls];
 }
 
@@ -501,13 +577,12 @@ NSString* StatusLine(Status status)
     _connected = status == Status::Connected;
     // Also with another protocol: then the host is updated next.
     if (_connected || status == Status::WrongVersion) _updater->Works();
-    _pingLabel.stringValue = @"";
-    [self show:StatusLine(status)];
+    [self show:status notice:nil];
 }
 
 - (void)showPing
 {
-    if (_connected) _pingLabel.stringValue = FromWide(PingText(_bridge->TakePing()));
+    if (_connected) _statusLabel.stringValue = FromWide(ConnectionText(Status::Connected, _bridge->TakePing()));
 }
 
 @end

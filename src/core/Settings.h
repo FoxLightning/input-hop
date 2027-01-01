@@ -9,11 +9,10 @@ struct Settings
     Side side = Side::Right; // Of the first new client on the host. The rest is in ClientList.
     std::wstring code;
     std::wstring address;
-    int speedPercent = 100;      // These two matter only on the second computer.
-    bool swapCtrlAndWin = false; // Win is Command on a Mac.
-    ClientId id{};               // Of this computer when it is a client.
+    int speedPercent = 100; // Matters only on the second computer.
+    ClientId id{};          // Of this computer when it is a client.
     bool checkUpdates = true;
-    bool testChannel = false; // On a client: what the host has said last.
+    bool testChannel = false; // Every computer has its own.
 };
 
 // Keeps texts by their names. Every system has its own place for them.

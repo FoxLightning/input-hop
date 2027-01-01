@@ -42,12 +42,12 @@ public:
 enum class Shortcut : uint8_t {
     None,
     Toggle,  // Home: back to this computer, or to the client that had the cursor last.
-    Next,    // Page Down: to the next client without a side.
-    Previous // Page Up.
+    Next,    // Page Down: to the next computer, round and round: this one, then the clients in their order.
+    Previous // Page Up: the other way round.
 };
 
 // Computer with the mouse: decides to which client the cursor goes and sends the input there. A client stands at a side, one at
-// each, or has no side (Manual): then only a shortcut leads there.
+// each, or has no side (Manual): then only a shortcut leads there. A shortcut puts the cursor in the middle of the screen.
 // Not for several threads at once: while the capture runs, everything here happens on the thread of the events.
 class HostInput
 {
@@ -58,6 +58,7 @@ public:
         std::optional<Side> side;
         std::function<void(const Msg&)> post; // Sends a message to the client.
         ClientId id{};
+        bool swapCtrlAndWin = false; // Ctrl works there as Win and the other way round.
     };
 
     // onActive: the cursor has gone to this connection, or came back: 0. Must not wait.
@@ -69,7 +70,6 @@ public:
 
     // All who are there now, in the order for Next and Previous. If the cursor is on one who is not, it comes back.
     void SetClients(std::vector<Client> clients);
-    [[nodiscard]] bool HasManual() const;
 
     // Is the cursor on a client?
     [[nodiscard]] bool Remote() const { return m_remote; }
@@ -89,14 +89,17 @@ public:
     void Move(int32_t dx, int32_t dy);
     void Button(uint8_t index, bool down);
     void Wheel(int32_t delta, bool horizontal);
-    // A shortcut is not sent, and the caller must call Do, now or a little later.
+    // A shortcut is not sent, and the caller must call Do, now or a little later. Also finds one when the cursor has just come
+    // back and Ctrl and Alt are still held: then nothing is sent at all.
     [[nodiscard]] Shortcut Key(KeyUsage key, bool down);
     // A key that was pressed before the cursor left. It is not sent, but Ctrl and Alt still count for the next shortcut.
     void HeldBefore(KeyUsage key, bool down);
 
 private:
     [[nodiscard]] const Client* Find(uint32_t connection) const;
-    void Go(const Client& client, int32_t ratio);
+    // ratio: the place along the edge. None: a shortcut leads there.
+    void Go(const Client& client, std::optional<int32_t> ratio);
+    void ComeBack();
     void Switch(bool forward);
     void Send(const Msg& msg);
     void SendLeave();
@@ -113,4 +116,5 @@ private:
     ScreenPoint m_left{}; // Where the cursor was when it left this computer.
     std::vector<KeyUsage> m_heldKeys; // On the client.
     KeyUsage m_shortcutKey = NoKey; // Still held.
+    bool m_swapping = false; // For the client with the cursor, until it leaves: a key has to be released as the same key.
 };

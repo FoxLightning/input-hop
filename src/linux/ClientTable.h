@@ -4,19 +4,19 @@
 
 #include "HostServer.h"
 
-class QGridLayout;
+class ComputerRow;
 class QLabel;
-class QPushButton;
 class QScrollArea;
+class QVBoxLayout;
 
-// The known clients of this host, one in each row: who, where, what is with them, and two buttons.
+// The known clients of this host, one in each row.
 class ClientTable final : public QWidget
 {
 public:
     explicit ClientTable(HostServer& host);
     // Something about the clients has changed.
     void Refresh();
-    // Once a second while somebody is connected.
+    // Once a second while somebody is connected. Refresh shows it.
     void MeasurePing();
 
 private:
@@ -24,8 +24,7 @@ private:
     {
         ClientId id{};
         PingStats ping;
-        QLabel *name = nullptr, *status = nullptr;
-        QPushButton *stop = nullptr, *settings = nullptr;
+        ComputerRow* view = nullptr;
     };
 
     void AddRow();
@@ -36,6 +35,6 @@ private:
     QLabel* m_title;
     QScrollArea* m_scroll;
     QWidget* m_inner;
-    QGridLayout* m_grid;
+    QVBoxLayout* m_list;
     std::vector<Row> m_rows;
 };

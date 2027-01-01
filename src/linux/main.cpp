@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDesktopServices>
@@ -19,7 +20,6 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
@@ -30,12 +30,16 @@
 #include <net/if.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <algorithm>
 #include <fstream>
+#include <functional>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "Bridge.h"
 #include "ClientTable.h"
+#include "ComputerRow.h"
 #include "LinuxCapture.h"
 #include "LinuxDesktop.h"
 #include "RemoteControl.h"
@@ -47,7 +51,6 @@ namespace
 // Also the name of the .desktop file: this is how the desktop finds the name and the icon for its questions.
 const QString AppId = QStringLiteral("io.github.foxlightning.inputhop");
 const QString AppName = QStringLiteral("InputHop");
-constexpr int FieldWidth = 400;
 // How often and for how long to try again after a failure in the desktop.
 constexpr int MaxRetries = 5, RetryPauseMs = 3000, StableMs = 60'000;
 
@@ -178,16 +181,20 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
-    [[nodiscard]] bool HostSelected() const { return m_hostRole->isChecked(); }
     void AskSystem(const Key256& master);
     bool Recover(const Key256& master);
     void Halt();
     void Toggle();
     void Refuse(const QString& text, QWidget* field);
-    void ChangeRole();
+    void SwitchRole();
     void EditSettings();
     void UpdateControls();
-    void ShowStatus(const QString& text);
+    void TakeFocus();
+    void KeepFocus(const std::function<void()>& change);
+    // notice: what the system wants from the user. It needs more words than fit in the row.
+    void ShowStatus(Status status, const QString& notice = {});
+    void ShowComputers();
+    void MeasurePing();
     void OnStatus(Status status);
     void ClientsChanged();
     void ShowUpdate();
@@ -205,29 +212,37 @@ private:
     Updater m_updater{m_bridge, m_store, m_updates,
                       [this] { QMetaObject::invokeMethod(this, [this] { ClientsChanged(); }, Qt::QueuedConnection); }};
     QTimer m_updateTimer;
+    bool m_isHost = true;
+    QString m_otherCode; // The code of the role that is not shown.
+    Status m_status = Status::Stopped;
+    QString m_notice;
+    PingStats m_ping;       // To the host.
     bool m_running = false; // Also while the desktop is asking the user.
     int m_run = 0;          // What was reported for an earlier Start does not count.
     bool m_allowed = false; // Since Start.
     int m_retries = 0;
     QElapsedTimer m_working; // Since the desktop takes input.
 
-    QRadioButton* m_hostRole = new QRadioButton(QStringLiteral("Host: the mouse and keyboard are connected here"));
-    QRadioButton* m_guestRole = new QRadioButton(QStringLiteral("Client: controlled from the host"));
+    QLabel* m_role = new QLabel;
+    QLabel* m_roleHint = new QLabel;
+    QPushButton* m_switchRole = new QPushButton;
+    QLabel* m_codeLabel = new QLabel(QString::fromWCharArray(CodeLabelText));
     QLineEdit* m_code = new QLineEdit;
-    QPushButton* m_newCode = new QPushButton(QStringLiteral("Generate new code"));
-    QWidget* m_hostFields = new QWidget;
-    QLineEdit* m_ip = new QLineEdit;
-    QLineEdit* m_name = new QLineEdit;
-    QWidget* m_guestFields = new QWidget;
+    QPushButton* m_newCode = new QPushButton(QString::fromWCharArray(NewCodeText));
+    QLabel* m_hostLabel = new QLabel;
+    // The host on the host itself. On a client only its address is known.
+    ComputerRow* m_hostRow = new ComputerRow;
     QLineEdit* m_address = new QLineEdit;
-    QPushButton* m_startButton = new QPushButton;
-    QLabel* m_status = new QLabel;
-    QLabel* m_ping = new QLabel;
+    ComputerRow* m_addressRow = new ComputerRow(m_address);
+    QLabel* m_problem = new QLabel;
     ClientTable* m_clients = nullptr;
+    // The client has only itself in the list.
+    QLabel* m_ownLabel = new QLabel(QString::fromWCharArray(ThisPcLabelText));
+    ComputerRow* m_ownRow = new ComputerRow;
+    QLabel* m_hint = new QLabel;
     QLabel* m_updateText = new QLabel;
     QPushButton* m_updateButton = new QPushButton;
     QPushButton* m_updateClients = new QPushButton(QString::fromWCharArray(UpdateClientsText));
-    QLabel* m_hint = new QLabel;
     QTimer m_pingTimer;
     QMenu m_menu;
     QAction* m_menuStart = nullptr;
@@ -236,70 +251,72 @@ private:
 
 Window::Window()
 {
-    setWindowTitle(QString::fromWCharArray(WindowTitle));
+    setWindowTitle(FromWide(TitleText(false)));
     m_bridge.Host().SetList(LoadClients(m_store));
     m_clients = new ClientTable(m_bridge.Host());
-    m_code->setMinimumWidth(FieldWidth * 2 / 3);
-    m_ip->setReadOnly(true);
-    m_name->setReadOnly(true);
-    for (QLabel* text : {m_status, m_updateText, m_hint})
-    {
-        text->setWordWrap(true);
-        text->setMinimumWidth(FieldWidth);
-    }
+    QFont bold = m_role->font();
+    bold.setWeight(QFont::DemiBold);
+    m_role->setFont(bold);
+    for (QLabel* text : {m_problem, m_hint, m_updateText}) text->setWordWrap(true);
+    m_code->setFixedWidth(m_address->minimumWidth());
+    m_hostRow->place->setText(QString::fromWCharArray(ThisPcText));
+    m_addressRow->settings->hide();
+    m_ownRow->action->hide();
 
+    auto* role = new QVBoxLayout;
+    role->setSpacing(0);
+    role->addWidget(m_role);
+    role->addWidget(m_roleHint);
+    auto* top = new QHBoxLayout;
+    top->addLayout(role, 1);
+    top->addWidget(m_switchRole);
     auto* code = new QHBoxLayout;
-    code->addWidget(m_code, 1);
+    code->addWidget(m_code);
     code->addWidget(m_newCode);
-    auto* hostFields = new QFormLayout(m_hostFields);
-    hostFields->setContentsMargins(0, 0, 0, 0);
-    hostFields->addRow(QStringLiteral("Current IP:"), m_ip);
-    hostFields->addRow(QStringLiteral("Current ID:"), m_name);
-    auto* guestFields = new QVBoxLayout(m_guestFields);
-    guestFields->setContentsMargins(0, 0, 0, 0);
-    guestFields->addWidget(new QLabel(QStringLiteral("Input host ID or IP:")));
-    guestFields->addWidget(m_address);
-    auto* settings = new QPushButton(QStringLiteral("Settings..."));
-    auto* buttons = new QHBoxLayout;
-    buttons->addWidget(m_startButton);
-    buttons->addWidget(settings);
-    buttons->addStretch();
-
+    code->addStretch();
     auto* updates = new QHBoxLayout;
     updates->addWidget(m_updateButton);
     updates->addWidget(m_updateClients);
     updates->addStretch();
 
+    // In the same order and with the same distances as on Windows.
+    constexpr int Margin = 16, Group = 12, Line = 4;
     auto* layout = new QVBoxLayout(this);
     layout->setSizeConstraint(QLayout::SetFixedSize);
-    layout->addWidget(m_hostRole);
-    layout->addWidget(m_guestRole);
-    layout->addSpacing(8);
-    layout->addWidget(new QLabel(QStringLiteral("Pairing code (the same on both computers):")));
+    layout->setContentsMargins(Margin, Margin, Margin, Margin);
+    layout->setSpacing(Line);
+    layout->addLayout(top);
+    layout->addSpacing(Group);
+    layout->addWidget(m_codeLabel);
     layout->addLayout(code);
-    layout->addWidget(m_hostFields);
-    layout->addWidget(m_guestFields);
-    layout->addSpacing(8);
-    layout->addLayout(buttons);
-    layout->addWidget(m_status);
-    layout->addWidget(m_ping);
+    layout->addSpacing(Group);
+    layout->addWidget(m_hostLabel);
+    layout->addWidget(m_hostRow);
+    layout->addWidget(m_addressRow);
+    layout->addWidget(m_problem);
+    layout->addSpacing(Line);
     layout->addWidget(m_clients);
+    layout->addWidget(m_ownLabel);
+    layout->addWidget(m_ownRow);
+    layout->addSpacing(Group);
+    layout->addWidget(m_hint);
     layout->addWidget(m_updateText);
     layout->addLayout(updates);
-    layout->addWidget(m_hint);
 
     Settings s = LoadSettings(m_store);
     if (s.isHost && NormalizePairingCode(s.code).empty()) s.code = GeneratePairingCode();
-    (s.isHost ? m_hostRole : m_guestRole)->setChecked(true);
+    m_isHost = s.isHost;
     m_code->setText(FromWide(s.code));
     m_address->setText(FromWide(s.address));
 
-    connect(m_hostRole, &QRadioButton::clicked, this, &Window::ChangeRole);
-    connect(m_guestRole, &QRadioButton::clicked, this, &Window::ChangeRole);
+    connect(m_switchRole, &QPushButton::clicked, this, &Window::SwitchRole);
     connect(m_newCode, &QPushButton::clicked, this, [this] { m_code->setText(FromWide(GeneratePairingCode())); });
-    connect(m_startButton, &QPushButton::clicked, this, &Window::Toggle);
-    connect(settings, &QPushButton::clicked, this, &Window::EditSettings);
-    m_startButton->setDefault(true);
+    for (const ComputerRow* row : {m_hostRow, m_addressRow, m_ownRow})
+    {
+        connect(row->action, &QPushButton::clicked, this, &Window::Toggle);
+        connect(row->settings, &QPushButton::clicked, this, &Window::EditSettings);
+    }
+    for (const ComputerRow* row : {m_hostRow, m_addressRow}) row->action->setDefault(true);
     connect(m_updateButton, &QPushButton::clicked, this, [this] { m_updater.Press(); });
     connect(m_updateClients, &QPushButton::clicked, this, [this] { m_updater.UpdateClients(); });
     connect(&m_updateTimer, &QTimer::timeout, this, [this] { m_updater.Look(); });
@@ -308,12 +325,7 @@ Window::Window()
     m_updater.Look();
 
     m_pingTimer.setInterval(1000);
-    connect(&m_pingTimer, &QTimer::timeout, this,
-            [this]
-            {
-                if (HostSelected()) m_clients->MeasurePing();
-                else m_ping->setText(FromWide(PingText(m_bridge.TakePing())));
-            });
+    connect(&m_pingTimer, &QTimer::timeout, this, &Window::MeasurePing);
 
     m_menu.addAction(QStringLiteral("Open"), this, &Window::Open);
     m_menuStart = m_menu.addAction(QString(), this, &Window::Toggle);
@@ -329,13 +341,18 @@ Window::Window()
     m_tray.show();
 
     UpdateControls();
-    ShowStatus(QString::fromWCharArray(StatusText(Status::Stopped)));
+    ShowStatus(Status::Stopped);
 }
 
 void Window::Open()
 {
-    m_ip->setText(LocalIps());
-    m_name->setText(ComputerName());
+    for (ComputerRow* row : {m_hostRow, m_ownRow})
+    {
+        row->SetName(ComputerName());
+        row->SetIp(LocalIps());
+    }
+    // Otherwise Qt takes the first button, and the next Space changes the role.
+    if (!focusWidget()) TakeFocus();
     showNormal();
     raise();
     activateWindow();
@@ -347,85 +364,128 @@ void Window::closeEvent(QCloseEvent* event)
     if (!m_running) QCoreApplication::quit();
 }
 
-void Window::ChangeRole()
+void Window::SwitchRole()
 {
-    const Settings saved = LoadSettings(m_store);
-    if (HostSelected())
-    {
-        if (NormalizePairingCode(m_code->text().toStdWString()).empty()) m_code->setText(FromWide(GeneratePairingCode()));
-    }
-    // A code created here does not fit the client: it needs the code from the host.
-    else m_code->setText(saved.isHost ? QString() : FromWide(saved.code));
+    Halt();
+    m_isHost = !m_isHost;
+    // A code created here does not fit the client: it needs the code from the host. So each role keeps its own.
+    QString code = std::exchange(m_otherCode, m_code->text());
+    if (m_isHost && code.isEmpty()) code = m_otherCode;
+    if (m_isHost && NormalizePairingCode(code.toStdWString()).empty()) code = FromWide(GeneratePairingCode());
+    m_code->setText(code);
     UpdateControls();
+    ShowStatus(Status::Stopped);
 }
 
 void Window::UpdateControls()
 {
-    const bool host = HostSelected();
-    for (QWidget* w : std::initializer_list<QWidget*>{m_hostRole, m_guestRole, m_newCode, m_address}) w->setEnabled(!m_running);
-    m_code->setEnabled(host || !m_running);
-    m_code->setReadOnly(host);
-    m_newCode->setVisible(host);
-    m_hostFields->setVisible(host);
-    m_guestFields->setVisible(!host);
-    m_ping->setVisible(!host);
-    m_clients->setVisible(host);
-    // Wayland does not let a program take the mouse by itself, so here the keys work only in one direction.
-    m_hint->setText(
-        (host ? QStringLiteral("Ctrl+Alt+Home brings the cursor back from the client.")
-              : QStringLiteral("Ctrl+Alt+Home on the host switches between the computers."))
-        + QStringLiteral("\nClosing the window leaves the program running in the tray. To exit, right-click its icon."));
-    m_startButton->setText(QString::fromWCharArray(StartText(host, m_running)));
-    m_menuStart->setText(m_startButton->text());
+    m_role->setText(QString::fromWCharArray(RoleText(m_isHost)));
+    m_roleHint->setText(QString::fromWCharArray(RoleHintText(m_isHost)));
+    m_switchRole->setText(QString::fromWCharArray(SwitchRoleText(m_isHost)));
+    m_hostLabel->setText(QString::fromWCharArray(HostLabelText(m_isHost)));
+    for (QWidget* w : std::initializer_list<QWidget*>{m_codeLabel, m_newCode, m_address}) w->setEnabled(!m_running);
+    m_code->setEnabled(m_isHost || !m_running);
+    m_code->setReadOnly(m_isHost);
+    for (QWidget* w : std::initializer_list<QWidget*>{m_newCode, m_hostRow, m_clients}) w->setVisible(m_isHost);
+    for (QWidget* w : std::initializer_list<QWidget*>{m_addressRow, m_ownLabel, m_ownRow}) w->setVisible(!m_isHost);
+    // Wayland does not let a program take the mouse by itself, so here the keys work only from a client.
+    m_hint->setText(m_isHost ? QStringLiteral("Ctrl+Alt+Home: from a client back to this computer\n"
+                                              "Ctrl+Alt+Page Up, Ctrl+Alt+Page Down: from a client round all computers")
+                             : QString::fromWCharArray(ClientHintText));
+    const QString start = QString::fromWCharArray(StartText(m_isHost, m_running));
+    for (const ComputerRow* row : {m_hostRow, m_addressRow}) row->action->setText(start);
+    m_menuStart->setText(start);
 }
 
-void Window::ShowStatus(const QString& text)
+// To a place where Space does nothing.
+void Window::TakeFocus()
 {
-    m_status->setText(text);
-    m_tray.setToolTip(AppName + QStringLiteral(": ") + text);
+    if (m_isHost || !m_running) m_code->setFocus();
+    else m_ownRow->setFocus();
+}
+
+// change: may hide or disable what has the focus. Then Qt gives it to the next button, after the last one to the first.
+void Window::KeepFocus(const std::function<void()>& change)
+{
+    const QWidget* const before = focusWidget();
+    change();
+    if (before && (before != focusWidget() || !before->isVisibleTo(this) || !before->isEnabled())) TakeFocus();
+}
+
+void Window::ShowStatus(Status status, const QString& notice)
+{
+    m_status = status;
+    m_notice = notice;
+    m_ping = {};
+    if (status == Status::Connected) m_pingTimer.start();
+    else m_pingTimer.stop();
+    ShowComputers();
+    m_tray.setToolTip(AppName + QStringLiteral(": ") + (notice.isEmpty() ? QString::fromWCharArray(StatusText(status)) : notice));
+}
+
+void Window::ShowComputers()
+{
+    const bool away = std::ranges::any_of(m_bridge.Host().Clients(), &ClientState::active);
+    // While it runs, the system is asking the user. Otherwise it has refused.
+    const QString text = m_running && !m_notice.isEmpty() ? QString::fromWCharArray(NotAllowedText)
+                       : m_isHost                         ? FromWide(HostText(m_status, !away))
+                                                          : FromWide(ConnectionText(m_status, m_ping));
+    for (const ComputerRow* row : {m_hostRow, m_addressRow}) row->status->setText(text);
+    m_problem->setText(IsProblem(m_status) ? QString::fromWCharArray(StatusText(m_status)) : m_notice);
+    KeepFocus([this] { m_clients->Refresh(); });
+}
+
+void Window::MeasurePing()
+{
+    if (m_isHost) m_clients->MeasurePing();
+    else m_ping = m_bridge.TakePing();
+    ShowComputers();
 }
 
 void Window::OnStatus(Status status)
 {
     // Reported before Stop, but arrived after it.
-    if (!m_running) return;
-    m_ping->clear();
-    if (status == Status::Connected) m_pingTimer.start();
-    else m_pingTimer.stop();
-    ShowStatus(QString::fromWCharArray(StatusText(status)));
+    if (m_running) ShowStatus(status);
 }
 
 void Window::ClientsChanged()
 {
     SaveClients(m_store, m_bridge.Host().List());
     m_updater.TakeNews();
-    m_clients->Refresh();
+    ShowComputers();
     ShowUpdate();
 }
 
 void Window::ShowUpdate()
 {
     const UpdateView view = m_updater.View();
+    setWindowTitle(FromWide(TitleText(view.test)));
+    // In the place of the hint.
+    m_hint->setVisible(view.text.empty());
     m_updateText->setVisible(!view.text.empty());
     m_updateText->setText(FromWide(view.text));
-    m_updateButton->setVisible(!view.button.empty());
     m_updateButton->setText(FromWide(view.button));
-    m_updateButton->setEnabled(view.enabled);
-    m_updateClients->setVisible(view.clients);
-    m_updateClients->setEnabled(view.clientsEnabled);
+    KeepFocus(
+        [&]
+        {
+            m_updateButton->setVisible(!view.button.empty());
+            m_updateButton->setEnabled(view.enabled);
+            m_updateClients->setVisible(view.clients);
+            m_updateClients->setEnabled(view.clientsEnabled);
+        });
 }
 
 void Window::Toggle()
 {
     if (!m_running) return Start();
     Halt();
-    ShowStatus(QString::fromWCharArray(StatusText(Status::Stopped)));
+    ShowStatus(Status::Stopped);
 }
 
 void Window::Start()
 {
     Settings s = LoadSettings(m_store);
-    s.isHost = HostSelected();
+    s.isHost = m_isHost;
     s.code = m_code->text().toStdWString();
     s.address = m_address->text().trimmed().toStdWString();
     if (const Missing missing = FindMissing(s); missing != Missing::Nothing)
@@ -445,7 +505,7 @@ void Window::AskSystem(const Key256& master)
 {
     m_running = true;
     UpdateControls();
-    ShowStatus(QStringLiteral("Allow InputHop to use the mouse and keyboard: the system is asking."));
+    ShowStatus(Status::Stopped, QStringLiteral("Allow InputHop to use the mouse and keyboard: the system is asking."));
 
     const int run = ++m_run;
     // The capture calls these on its own thread.
@@ -470,10 +530,11 @@ void Window::AskSystem(const Key256& master)
     const auto giveUp = [this]
     {
         Halt();
-        ShowStatus(QStringLiteral("The system does not let InputHop use the mouse and keyboard. Press %1 to try again.")
-                       .arg(m_startButton->text()));
+        ShowStatus(Status::Stopped,
+                   QStringLiteral("The system does not let InputHop use the mouse and keyboard. Press %1 to try again.")
+                       .arg(QString::fromWCharArray(StartText(m_isHost, false))));
     };
-    if (HostSelected()) return m_capture.Open(onReady, here(giveUp));
+    if (m_isHost) return m_capture.Open(onReady, here(giveUp));
     m_remote.Open(onReady, here(
                                [this, master, giveUp](PortalEnd end)
                                {
@@ -495,7 +556,7 @@ bool Window::Recover(const Key256& master)
     Halt();
     m_running = true;
     UpdateControls();
-    ShowStatus(QStringLiteral("The system has stopped taking input from InputHop. Trying again..."));
+    ShowStatus(Status::Stopped, QStringLiteral("The system has stopped taking input from InputHop. Trying again..."));
     QTimer::singleShot(RetryPauseMs, this,
                        [this, master, run = m_run]
                        {
@@ -521,7 +582,6 @@ void Window::Halt()
     m_remote.Close();
     m_running = false;
     m_pingTimer.stop();
-    m_ping->clear();
     UpdateControls();
 }
 
@@ -531,39 +591,34 @@ void Window::EditSettings()
     QDialog dialog(this);
     dialog.setWindowTitle(QStringLiteral("InputHop settings"));
     auto* speed = new QLineEdit(QString::number(s.speedPercent));
-    auto* swap = new QCheckBox(QStringLiteral("Swap Ctrl and Win"));
-    swap->setChecked(s.swapCtrlAndWin);
     auto* autostart = new QCheckBox(QStringLiteral("Start at login"));
     autostart->setChecked(AutostartEnabled());
-    // They matter only on the client.
-    speed->setEnabled(!HostSelected());
-    swap->setEnabled(!HostSelected());
+    // It matters only on the client.
+    speed->setEnabled(!m_isHost);
     auto* updates = new QCheckBox(QString::fromWCharArray(CheckUpdatesText));
     updates->setChecked(s.checkUpdates);
-    auto* test = new QCheckBox(QString::fromWCharArray(HostSelected() ? TestChannelText : TestChannelClientText));
-    test->setChecked(s.testChannel);
-    test->setEnabled(HostSelected());
+    auto* channel = new QComboBox;
+    for (const wchar_t* name : ChannelNames) channel->addItem(QString::fromWCharArray(name));
+    channel->setCurrentIndex(s.testChannel);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto* form = new QFormLayout(&dialog);
     form->addRow(QStringLiteral("Cursor speed, %:"), speed);
-    form->addRow(swap);
     form->addRow(autostart);
     form->addRow(updates);
-    form->addRow(test);
+    form->addRow(QString::fromWCharArray(ChannelText), channel);
     form->addRow(buttons);
     if (dialog.exec() != QDialog::Accepted) return;
 
     // Read again: Start may have been pressed in the tray menu.
     s = LoadSettings(m_store);
     s.speedPercent = ParseSpeed(speed->text().toStdWString(), s.speedPercent);
-    s.swapCtrlAndWin = swap->isChecked();
     s.checkUpdates = updates->isChecked();
     SaveSettings(m_store, s);
     m_bridge.Update(s);
-    if (HostSelected()) m_updater.SetChannel(test->isChecked());
+    m_updater.SetChannel(channel->currentIndex() == 1);
     m_updater.Look();
     if (autostart->isChecked() != AutostartEnabled()) SetAutostart(autostart->isChecked());
 }

@@ -12,16 +12,6 @@ constexpr long LookEveryMs = 50;
 // Whoever does not know the code cannot open more threads than this.
 constexpr size_t MaxGreetings = 8;
 constexpr std::chrono::seconds CaptureRetry{2};
-
-// install: what the client has to install now, or 0.
-Msg ChannelMsg(bool test, Version install)
-{
-    Msg msg;
-    msg.type = MsgType::Channel;
-    msg.a = test;
-    msg.x = static_cast<int32_t>(install);
-    return msg;
-}
 }
 
 struct HostServer::Connection
@@ -166,22 +156,21 @@ void HostServer::Meet(const ConnectionPtr& connection)
     }
     m_online.push_back(connection);
     m_list.Meet(connection->client, m_side);
-    connection->link.Post(ChannelMsg(m_testChannel, 0));
 }
 
 void HostServer::GiveClients()
 {
     std::vector<HostInput::Client> clients;
-    std::vector<std::pair<uint32_t, std::optional<Side>>> given;
+    std::vector<Given> given;
     {
         const std::scoped_lock lock(m_mutex);
         for (const KnownClient& known : m_list.All())
         {
             const ConnectionPtr connection = FindOnline(known.id);
             if (!connection || known.stopped) continue;
-            clients.push_back(
-                {connection->number, known.side, [connection](const Msg& msg) { connection->link.Post(msg); }, known.id});
-            given.emplace_back(connection->number, known.side);
+            clients.push_back({connection->number, known.side, [connection](const Msg& msg) { connection->link.Post(msg); },
+                               known.id, known.swapCtrlAndWin});
+            given.emplace_back(connection->number, known.side, known.swapCtrlAndWin);
         }
     }
 
@@ -263,6 +252,13 @@ std::vector<ClientState> HostServer::Clients() const
             state.address = connection->address;
             state.version = connection->version;
             if (m_wanted && state.version != m_wanted) state.update = connection->update;
+            // The client does not say which version has failed. If it was another one, this one has not been tried yet.
+            // An order that the client has carried out says nothing.
+            const auto ordered = m_ordered.find(known.id);
+            if (state.update == UpdateState::Failed && ordered != m_ordered.end() && ordered->second != m_wanted
+                && ordered->second != state.version)
+                state.update = UpdateState::Ready;
+            state.test = IsTest(state.version, m_released);
         }
         out.push_back(std::move(state));
     }
@@ -277,6 +273,11 @@ void HostServer::Place(const ClientId& id, std::optional<Side> side)
 void HostServer::SetStopped(const ClientId& id, bool stopped)
 {
     Change([&](ClientList& list) { list.SetStopped(id, stopped); });
+}
+
+void HostServer::SetSwap(const ClientId& id, bool swapCtrlAndWin)
+{
+    Change([&](ClientList& list) { list.SetSwap(id, swapCtrlAndWin); });
 }
 
 bool HostServer::Forget(const ClientId& id)
@@ -305,17 +306,26 @@ PingStats HostServer::TakePing(const ClientId& id)
     return connection ? connection->link.TakePing() : PingStats{};
 }
 
-void HostServer::SetWanted(bool testChannel, Version version)
+void HostServer::SetWanted(Version version, bool testChannel)
 {
     const std::scoped_lock lock(m_mutex);
     m_wanted = version;
-    if (std::exchange(m_testChannel, testChannel) == testChannel) return;
-    for (const ConnectionPtr& connection : m_online) connection->link.Post(ChannelMsg(testChannel, 0));
+    m_wantedTest = testChannel;
+}
+
+void HostServer::SetReleased(Version version)
+{
+    const std::scoped_lock lock(m_mutex);
+    m_released = version;
 }
 
 void HostServer::UpdateClients()
 {
     const std::scoped_lock lock(m_mutex);
+    Msg order;
+    order.type = MsgType::Channel;
+    order.a = m_wantedTest;
+    order.x = static_cast<int32_t>(m_wanted);
     for (const ConnectionPtr& connection : m_online)
     {
         const UpdateState state = connection->update;
@@ -323,6 +333,7 @@ void HostServer::UpdateClients()
         if (state == UpdateState::ByHand || state == UpdateState::Working) continue;
         // It will say so itself, but the button must not work twice until then.
         connection->update = UpdateState::Working;
-        connection->link.Post(ChannelMsg(m_testChannel, m_wanted));
+        m_ordered[connection->client.id] = m_wanted;
+        connection->link.Post(order);
     }
 }

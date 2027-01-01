@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "HookedInput.h"
+#include "Screen.h"
 #include "WindowsDesktop.h"
 
 namespace
@@ -38,7 +39,6 @@ bool g_takesTasks = false; // Between Start and Stop.
 
 // Everything below belongs to the hook thread only.
 HookedInput g_input{g_windows};
-bool g_switchKeys = false; // Ctrl+Alt+Page Up and Page Down are registered.
 HWND g_cover = nullptr;
 
 LRESULT CALLBACK MouseHook(int code, WPARAM wParam, LPARAM lParam)
@@ -95,22 +95,6 @@ void Register(Shortcut shortcut, UINT vk)
 
 void Unregister(Shortcut shortcut) { UnregisterHotKey(nullptr, static_cast<int>(shortcut)); }
 
-// Other programs keep Page Up and Page Down while there is no client that needs them.
-void UpdateSwitchKeys(bool needed)
-{
-    if (needed == std::exchange(g_switchKeys, needed)) return;
-    if (needed)
-    {
-        Register(Shortcut::Next, VK_NEXT);
-        Register(Shortcut::Previous, VK_PRIOR);
-    }
-    else
-    {
-        Unregister(Shortcut::Next);
-        Unregister(Shortcut::Previous);
-    }
-}
-
 void ThreadMain(std::promise<bool> ready)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -122,7 +106,8 @@ void ThreadMain(std::promise<bool> ready)
     g_cover = CreateCover();
     timeBeginPeriod(1);
     Register(Shortcut::Toggle, VK_HOME);
-    UpdateSwitchKeys(g_host->HasManual());
+    Register(Shortcut::Next, VK_NEXT);
+    Register(Shortcut::Previous, VK_PRIOR);
     const HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, MouseHook, GetModuleHandleW(nullptr), 0);
     const HHOOK keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardHook, GetModuleHandleW(nullptr), 0);
     const bool hooked = hook && keyboardHook;
@@ -155,8 +140,7 @@ void ThreadMain(std::promise<bool> ready)
     if (hook) UnhookWindowsHookEx(hook);
     if (keyboardHook) UnhookWindowsHookEx(keyboardHook);
     g_host->Reset();
-    Unregister(Shortcut::Toggle);
-    UpdateSwitchKeys(false);
+    for (const Shortcut shortcut : {Shortcut::Toggle, Shortcut::Next, Shortcut::Previous}) Unregister(shortcut);
     timeEndPeriod(1);
     if (g_cover) DestroyWindow(g_cover);
     g_cover = nullptr;
@@ -188,11 +172,7 @@ void WindowsCapture::Stop()
     g_tasks.clear();
 }
 
-void WindowsCapture::SetSides(const std::vector<Side>& /*sides*/)
-{
-    // Before Start there is no such thread yet, and it looks for itself when it begins.
-    if (GetCurrentThreadId() == g_threadId) UpdateSwitchKeys(g_host->HasManual());
-}
+void WindowsCapture::SetSides(const std::vector<Side>& /*sides*/) {}
 
 void WindowsCapture::Run(std::function<void()> task)
 {
@@ -224,8 +204,8 @@ bool WindowsCapture::CursorIsCaptured() const
 
 void WindowsCapture::Hold()
 {
-    const ScreenRect m = g_desktop.MonitorRect({0, 0});
-    g_input.Hold({(m.left + m.right) / 2, (m.top + m.bottom) / 2});
+    const ScreenPoint middle = MiddleOfScreen(g_desktop);
+    g_input.Hold({middle.x, middle.y});
     PostThreadMessageW(g_threadId, MsgEnter, 0, 0);
 }
 

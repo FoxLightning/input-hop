@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <numeric>
 
 #include "Desktop.h"
 
@@ -20,6 +21,13 @@ inline bool IsHorizontal(Side s) { return s == Side::Right || s == Side::Left; }
 inline ScreenPoint ClampTo(ScreenPoint p, const ScreenRect& r)
 {
     return {std::clamp(p.x, r.left, r.right - 1), std::clamp(p.y, r.top, r.bottom - 1)};
+}
+
+// Of the main monitor: on Windows and on a Mac it begins at 0,0. Always the same place, so that the eye finds the cursor.
+inline ScreenPoint MiddleOfScreen(const Desktop& desktop)
+{
+    const ScreenRect m = desktop.MonitorRect({0, 0});
+    return {std::midpoint(m.left, m.right), std::midpoint(m.top, m.bottom)};
 }
 
 inline int32_t EdgeRatio(const Desktop& desktop, ScreenPoint p, Side side)

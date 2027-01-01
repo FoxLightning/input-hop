@@ -51,7 +51,7 @@ The PC with the mouse also refuses connections from public internet addresses.
 
 ## Updates
 
-InputHop reads a small file from GitHub over HTTPS at the start and every hour. It names a version and the hashes of its packages. GitHub sees your internet address, as with any page that you open there. InputHop sends nothing else about you.
+InputHop reads a small file from GitHub over HTTPS at the start and every hour, or two in the test channel. It names a version and the hashes of its packages. GitHub sees your internet address, as with any page that you open there. InputHop sends nothing else about you.
 
 - **The file is signed** with a key that is not on GitHub. The app knows the public half and ignores every other file. So someone who takes over the GitHub account cannot give an installed InputHop another program.
 - **The package has to match the hash** in that file before it is opened.

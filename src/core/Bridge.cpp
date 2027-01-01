@@ -50,11 +50,7 @@ void Bridge::Stop()
     m_onStatus(Status::Stopped);
 }
 
-void Bridge::Update(const Settings& settings)
-{
-    m_speedPercent = settings.speedPercent;
-    m_swapCtrlAndWin = settings.swapCtrlAndWin;
-}
+void Bridge::Update(const Settings& settings) { m_speedPercent = settings.speedPercent; }
 
 void Bridge::TellHost(Version version, UpdateState state)
 {
@@ -102,7 +98,7 @@ void Bridge::GuestLoop()
             continue;
         }
 
-        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent, m_swapCtrlAndWin);
+        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent);
         const LinkResult result = m_link.Run(
             s, m_master, false, me,
             [&]
@@ -117,9 +113,11 @@ void Bridge::GuestLoop()
             [&](const Msg& msg)
             {
                 if (msg.type != MsgType::Channel) return input.Handle(msg);
+                // A host with 4.1.0 or 4.1.1 wants to choose the channel for this computer.
+                if (!msg.x) return;
                 {
                     const std::scoped_lock lock(m_newsMutex);
-                    m_order = {.test = msg.a == 1, .update = static_cast<Version>(msg.x)};
+                    m_order = {.update = static_cast<Version>(msg.x), .test = msg.a == 1};
                 }
                 m_onNews();
             });

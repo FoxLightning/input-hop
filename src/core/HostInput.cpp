@@ -16,11 +16,6 @@ const HostInput::Client* HostInput::Find(uint32_t connection) const
     return it == m_clients.end() ? nullptr : &*it;
 }
 
-bool HostInput::HasManual() const
-{
-    return std::ranges::any_of(m_clients, [](const Client& client) { return !client.side; });
-}
-
 void HostInput::SetClients(std::vector<Client> clients)
 {
     if (std::ranges::find(clients, m_last, &Client::connection) == clients.end()) Reset();
@@ -55,7 +50,7 @@ bool HostInput::Enter(Side side, int32_t ratio)
 }
 
 // From this computer or from another client.
-void HostInput::Go(const Client& client, int32_t ratio)
+void HostInput::Go(const Client& client, std::optional<int32_t> ratio)
 {
     if (m_remote)
     {
@@ -65,18 +60,20 @@ void HostInput::Go(const Client& client, int32_t ratio)
     {
         m_heldKeys.clear();
         m_shortcutKey = NoKey;
-        if (client.side) m_left = EdgePoint(m_desktop, *client.side, ratio);
+        if (ratio) m_left = EdgePoint(m_desktop, *client.side, *ratio);
         else m_desktop.ReadCursor(m_left);
         m_capture.Hold();
     }
     m_remote = true;
     m_last = client.connection;
     m_lastId = client.id;
+    m_swapping = client.swapCtrlAndWin;
 
     Msg msg;
     msg.type = MsgType::Enter;
     msg.a = client.side ? static_cast<uint8_t>(*client.side) : NoSide;
-    msg.x = ratio;
+    msg.b = ratio ? 0 : 1;
+    msg.x = ratio.value_or(EdgeScale / 2);
     Send(msg);
     m_onActive(m_last);
 }
@@ -104,30 +101,30 @@ void HostInput::Reset()
     Return(m_left);
 }
 
+// By a shortcut.
+void HostInput::ComeBack()
+{
+    SendLeave();
+    Return(MiddleOfScreen(m_desktop));
+}
+
 void HostInput::Toggle()
 {
-    if (m_remote) return Reset();
+    if (m_remote) return ComeBack();
     if (m_clients.empty() || m_capture.AnyButtonDown()) return;
     const auto last = std::ranges::find(m_clients, m_lastId, &Client::id);
-    Go(last != m_clients.end() ? *last : m_clients.front(), EdgeScale / 2);
+    Go(last != m_clients.end() ? *last : m_clients.front(), {});
 }
 
 void HostInput::Switch(bool forward)
 {
-    std::vector<const Client*> manual;
-    for (const Client& client : m_clients)
-        if (!client.side) manual.push_back(&client);
-    if (manual.empty() || (!m_remote && m_capture.AnyButtonDown())) return;
-
-    const auto current = std::ranges::find(manual, m_last, &Client::connection);
-    size_t next = forward ? 0 : manual.size() - 1;
-    if (m_remote && current != manual.end())
-    {
-        if (manual.size() == 1) return;
-        const size_t step = forward ? 1 : manual.size() - 1;
-        next = (static_cast<size_t>(current - manual.begin()) + step) % manual.size();
-    }
-    Go(*manual[next], EdgeScale / 2);
+    if (m_clients.empty() || (!m_remote && m_capture.AnyButtonDown())) return;
+    // 0 is this computer, 1 the first client.
+    const size_t count = m_clients.size() + 1;
+    const size_t now = m_remote ? static_cast<size_t>(Find(m_last) - m_clients.data()) + 1 : 0;
+    const size_t next = (now + (forward ? 1 : count - 1)) % count;
+    if (next) Go(m_clients[next - 1], {});
+    else ComeBack();
 }
 
 void HostInput::Do(Shortcut shortcut)
@@ -194,10 +191,10 @@ Shortcut HostInput::Key(KeyUsage key, bool down)
     if (!IsPossibleKey(key)) return Shortcut::None;
     if (down && (Held(KeyLeftCtrl) || Held(KeyRightCtrl)) && (Held(KeyLeftAlt) || Held(KeyRightAlt)))
     {
-        const Shortcut shortcut = key == KeyHome                    ? Shortcut::Toggle
-                                : key == KeyPageDown && HasManual() ? Shortcut::Next
-                                : key == KeyPageUp && HasManual()   ? Shortcut::Previous
-                                                                    : Shortcut::None;
+        const Shortcut shortcut = key == KeyHome     ? Shortcut::Toggle
+                                : key == KeyPageDown ? Shortcut::Next
+                                : key == KeyPageUp   ? Shortcut::Previous
+                                                     : Shortcut::None;
         if (shortcut != Shortcut::None)
         {
             // Not again for the auto-repeat.
@@ -210,7 +207,7 @@ Shortcut HostInput::Key(KeyUsage key, bool down)
     Msg msg;
     msg.type = MsgType::Key;
     msg.b = down ? 1 : 0;
-    msg.x = static_cast<int32_t>(key);
+    msg.x = static_cast<int32_t>(m_swapping ? SwapCtrlAndWin(key) : key);
     Send(msg);
     return Shortcut::None;
 }

@@ -8,7 +8,7 @@ public:
     bool Start(HostInput& host) override;
     void Stop() override;
     void Run(std::function<void()> task) override;
-    // The hooks see every movement, and HostInput knows the sides itself. Only the shortcuts may have to change.
+    // Does nothing: the hooks see every movement, and HostInput knows the sides itself.
     void SetSides(const std::vector<Side>& sides) override;
 
     [[nodiscard]] bool AnyButtonDown() const override;

@@ -15,9 +15,10 @@ All computers need the same protocol, so a new version has to reach every one of
 3. **A version is only X.Y.Z.** X is the protocol, see [001](001_ProtocolVersion.md).
 4. **Two channels, test and release.** Each is one small file, `test.json` and `release.json`, in the branch `updates`. It names one version. The channel only decides which file the app reads. The app offers what is there whenever it is not its own version, also an older one: this is how a bad version is taken back.
 5. **The app looks at the start and every hour.** This can be turned off. Nothing is installed without a click.
-6. **The host decides for its clients.** Its channel applies to all of them, also to those that connect later. **Update clients** updates all that are connected.
+6. **Every computer has its own channel.** In 4.1.0 and 4.1.1 the channel of the host applied to all clients. **Update clients** on the host gives all that are connected the version from the channel of the host, also if theirs is another one. They keep their channel, and so they may offer another version afterwards.
 7. **Linux is only told** that there is another version. Its package needs the administrator password.
-8. **Another X: first the clients, then the host.** The old host can still tell them to update. Afterwards they wait for the new host. The window says so, and the host asks before it goes on.
+8. **The title says Test** while the version is newer than the one in `release.json`. The host shows the same next to the version of a client. The same file goes from one channel into the other, so the app itself cannot know it. In the test channel the app therefore reads both files. A released version that was taken back says Test too. Without the check for updates nothing is marked.
+9. **Another X: first the clients, then the host.** The old host can still tell them to update. Afterwards they wait for the new host. The window says so, and the host asks before it goes on.
 
 ## How it works
 
@@ -37,7 +38,11 @@ Two messages of protocol 4 are new. 4.0.0 ignores both, and the host shows it as
 | Message | From | Content |
 |---|---|---|
 | `Version` | client | its version, and whether it is ready, working, has failed or is updated by hand |
-| `Channel` | host | test or release, and the version to install now, or 0 |
+| `Channel` | host | the version to install now, and the channel that has it: test or release |
+
+4.1.0 and 4.1.1 also send `Channel` without a version, after every connect, to choose the channel of the client. Later versions ignore that. A client with 4.1.0 or 4.1.1 still takes over the channel that comes with a version.
+
+`Version` does not say which version has failed. So the host remembers what it has asked each client for, and shows **Update failed** only while it still offers that version.
 
 **Windows.** The app downloads the MSI, starts a hidden `cmd.exe` and ends. That one waits for `msiexec` and starts InputHop again, also if the installation has failed. Bringing the old version back then is the job of the MSI. Only an installed InputHop updates itself: for an exe in another folder there is **Download...**.
 
@@ -76,7 +81,7 @@ Installed versions look for these. Whoever changes one cuts them off from update
 - In `win/InputHop.wxs`: `UpgradeCode`, the Guid of the component and the folder.
 - The identifier of the Mac app, `io.github.foxlightning.inputhop`.
 - The numbers and the meaning of the messages `Version` and `Channel`, as long as the protocol stays.
-- The names in the store: `updates`, `channel`, `issueTest`, `issueRelease`, `updating`.
+- The names in the store: `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`.
 
 ## Why not something else
 

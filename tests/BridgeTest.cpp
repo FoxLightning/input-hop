@@ -105,8 +105,8 @@ TEST_F(BridgeTest, TakesOverNewSettingsWhileConnected)
     ASSERT_TRUE(WaitForSide(Side::Right));
     Settings changed;
     changed.speedPercent = 200;
-    changed.swapCtrlAndWin = true;
     guest.Update(changed);
+    host.Host().SetSwap({1}, true);
     host.Host().Place({1}, Side::Left);
     ASSERT_TRUE(WaitForSide(Side::Left));
 

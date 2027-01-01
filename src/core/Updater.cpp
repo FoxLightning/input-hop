@@ -7,15 +7,32 @@
 #include "Texts.h"
 #include "Version.h"
 
+namespace
+{
+Version ReadVersion(const SettingsStore& store, const wchar_t* name)
+{
+    const std::wstring text = store.Read(name);
+    return ParseVersion(std::string(text.begin(), text.end()));
+}
+
+void WriteVersion(SettingsStore& store, const wchar_t* name, Version version)
+{
+    const std::string text = ToText(version);
+    store.Write(name, {text.begin(), text.end()});
+}
+
+const char* ChannelFile(bool test) { return test ? "test" : "release"; }
+}
+
 Version Updater::OwnVersion() { return ParseVersion(INPUTHOP_VERSION); }
 
 Updater::Updater(Bridge& bridge, SettingsStore& store, UpdateSystem& system, std::function<void()> onChange, Version own,
                  const Key256& publicKey)
     : m_bridge(bridge), m_store(store), m_system(system), m_onChange(std::move(onChange)), m_own(own), m_publicKey(publicKey),
-      m_package(system.Package()), m_test(LoadSettings(store).testChannel)
+      m_package(system.Package()), m_test(LoadSettings(store).testChannel), m_released(ReadVersion(store, Released)),
+      m_orderedTest(m_test)
 {
-    const std::wstring updating = store.Read(Updating);
-    const Version tried = ParseVersion(std::string(updating.begin(), updating.end()));
+    const Version tried = ReadVersion(store, Updating);
     // If it is this one, Works is for later: on a Mac the version before still waits for it.
     if (tried != own)
     {
@@ -29,13 +46,15 @@ UpdateState Updater::State() const
 {
     if (m_package.empty()) return UpdateState::ByHand;
     if (m_ordered) return UpdateState::Working;
-    // When the channel offers another one, the failure is old.
-    return m_failed && (!Offers() || m_release.version == m_failed) ? UpdateState::Failed : UpdateState::Ready;
+    // When its channel offers another one, the failure is old.
+    const bool old = m_orderedTest == m_test && Offers() && m_release.version != m_failed;
+    return m_failed && !old ? UpdateState::Failed : UpdateState::Ready;
 }
 
 void Updater::Changed()
 {
-    m_bridge.Host().SetWanted(m_test, m_release.version);
+    m_bridge.Host().SetWanted(m_release.version, m_test);
+    m_bridge.Host().SetReleased(m_released);
     m_bridge.TellHost(m_own, State());
     m_onChange();
 }
@@ -47,9 +66,14 @@ void Updater::Works()
 
 void Updater::Look()
 {
-    if (LoadSettings(m_store).checkUpdates) return Check();
+    if (LoadSettings(m_store).checkUpdates)
+    {
+        if (m_test) LookAtRelease();
+        return Check();
+    }
     if (m_ordered) return; // What was clicked is still installed.
     m_release = {};
+    m_released = 0;
     Changed();
 }
 
@@ -59,6 +83,8 @@ void Updater::SetChannel(bool test)
     Settings settings = LoadSettings(m_store);
     settings.testChannel = test;
     SaveSettings(m_store, settings);
+    // What is being installed is from the channel before. It ends with a failure.
+    m_orderedTest = test;
     m_release = {};
     Changed();
     Look();
@@ -66,17 +92,15 @@ void Updater::SetChannel(bool test)
 
 void Updater::TakeNews()
 {
-    const auto order = m_bridge.TakeOrder();
-    if (!order) return;
-    SetChannel(order->test);
-    if (order->update) Order(order->update);
+    if (const auto order = m_bridge.TakeOrder()) Order(order->update, order->test);
 }
 
 // Also after a click the channel is read first: what the window shows may be an hour old.
-void Updater::Order(Version version)
+void Updater::Order(Version version, bool test)
 {
     if (m_package.empty() || m_ordered) return;
     m_ordered = version;
+    m_orderedTest = test;
     Changed();
     Check();
 }
@@ -84,28 +108,48 @@ void Updater::Order(Version version)
 void Updater::Check()
 {
     if (std::exchange(m_busy, true)) return;
-    const char* const channel = m_test ? "test" : "release";
-    m_system.Fetch(ChannelUrl(channel),
-                   [this, channel, test = m_test](const std::string& file)
+    const bool test = TestIsNext();
+    m_system.Fetch(ChannelUrl(ChannelFile(test)),
+                   [this, test](const std::string& file)
                    {
                        m_busy = false;
                        // It was turned off in the meantime.
                        if (!m_ordered && !m_orderedForClients && !LoadSettings(m_store).checkUpdates) return;
-                       // It was changed in the meantime.
-                       if (test != m_test) return Check();
-                       const wchar_t* const name = test ? L"issueTest" : L"issueRelease";
-                       const uint64_t last = std::wcstoull(m_store.Read(name).c_str(), nullptr, 10);
-                       const auto release = ReadRelease(file, channel, m_package, m_publicKey);
-                       // An older one: GitHub keeps old files for some minutes, or somebody wants to bring a bad version back.
-                       if (release && release->issue >= last)
-                       {
-                           if (release->issue > last) m_store.Write(name, std::to_wstring(release->issue));
-                           m_release = *release;
-                       }
+                       // In the meantime it was changed, or the host wants a version from the other one.
+                       if (test != TestIsNext()) return Check();
+                       if (const auto release = Take(file, test)) m_release = *release;
                        OrderClients();
                        if (m_ordered) Install();
                        else Changed();
                    });
+}
+
+// The file of the test channel does not say whether this version is released by now.
+void Updater::LookAtRelease()
+{
+    m_system.Fetch(ChannelUrl(ChannelFile(false)),
+                   [this](const std::string& file)
+                   {
+                       // It was turned off in the meantime.
+                       if (LoadSettings(m_store).checkUpdates && Take(file, false)) Changed();
+                   });
+}
+
+// What a channel has. None if the file is not good or older than the last one: GitHub keeps old files for some minutes, or
+// somebody wants to bring a bad version back.
+std::optional<Release> Updater::Take(const std::string& file, bool test)
+{
+    const wchar_t* const name = test ? L"issueTest" : L"issueRelease";
+    const uint64_t last = std::wcstoull(m_store.Read(name).c_str(), nullptr, 10);
+    const auto release = ReadRelease(file, ChannelFile(test), m_package, m_publicKey);
+    if (!release || release->issue < last) return {};
+    if (release->issue > last) m_store.Write(name, std::to_wstring(release->issue));
+    if (!test)
+    {
+        m_released = release->version;
+        if (ReadVersion(m_store, Released) != m_released) WriteVersion(m_store, Released, m_released);
+    }
+    return release;
 }
 
 void Updater::Install()
@@ -119,8 +163,7 @@ void Updater::Install()
                        m_busy = false;
                        // Without a version: the channel was changed in the meantime.
                        if (m_release.version != m_ordered || package.empty() || HashOf(package) != hash) return Fail();
-                       const std::string version = ToText(m_ordered);
-                       m_store.Write(Updating, {version.begin(), version.end()});
+                       WriteVersion(m_store, Updating, m_ordered);
                        if (m_system.Install(package)) return;
                        Works();
                        Fail();
@@ -130,14 +173,17 @@ void Updater::Install()
 void Updater::Fail()
 {
     m_failed = std::exchange(m_ordered, 0);
+    // The host has a version from another channel. Here the own one counts again.
+    if (m_orderedTest != m_test) m_release = {};
     Changed();
-    // Another channel was chosen during the download.
+    // That, or another channel was chosen during the download.
     if (!m_release.version) Look();
 }
 
 UpdateView Updater::View() const
 {
     UpdateView view;
+    view.test = IsTest(m_own, m_released);
     for (const ClientState& client : m_bridge.Host().Clients())
     {
         if (!client.update || client.update == UpdateState::ByHand) continue;
@@ -153,7 +199,10 @@ UpdateView Updater::View() const
         view.enabled = state != UpdateState::Working;
         view.newProtocol = Offers() && Major(m_release.version) != Major(m_own);
     }
-    if (view.clients || !view.button.empty()) view.text = UpdateText(m_release.version, m_own, state);
+    // A version that only the host wanted is not the one that is offered here.
+    const bool other = state == UpdateState::Failed && m_release.version != m_failed;
+    if (view.clients || !view.button.empty())
+        view.text = UpdateText(m_release.version, m_own, other ? UpdateState::Ready : state);
     return view;
 }
 
@@ -161,7 +210,7 @@ void Updater::Press()
 {
     if (!View().enabled) return;
     if (m_package.empty()) m_system.OpenPage(PageUrl(m_release.version));
-    else Order(m_release.version);
+    else Order(m_release.version, m_test);
 }
 
 // As in Order: a client takes only what the channel has now, so an old order would do nothing there.
@@ -178,6 +227,6 @@ void Updater::OrderClients()
     const Version ordered = std::exchange(m_orderedForClients, 0);
     // If the channel has something else by now, the window shows that, and the user decides again.
     if (!ordered || ordered != m_release.version) return;
-    m_bridge.Host().SetWanted(m_test, m_release.version);
+    m_bridge.Host().SetWanted(m_release.version, m_test);
     m_bridge.Host().UpdateClients();
 }

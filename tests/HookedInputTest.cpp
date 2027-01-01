@@ -42,7 +42,7 @@ struct HookedKey
 {
     DWORD virtualCode, scan, flags = 0;
 };
-constexpr HookedKey A{'A', 0x1E}, Home{VK_HOME, 0x47, LLKHF_EXTENDED};
+constexpr HookedKey A{'A', 0x1E}, Home{VK_HOME, 0x47, LLKHF_EXTENDED}, PageDown{VK_NEXT, 0x51, LLKHF_EXTENDED};
 constexpr HookedKey LeftCtrl{VK_LCONTROL, 0x1D}, RightCtrl{VK_RCONTROL, 0x1D, LLKHF_EXTENDED};
 constexpr HookedKey LeftAlt{VK_LMENU, 0x38}, RightAlt{VK_RMENU, 0x38, LLKHF_EXTENDED};
 
@@ -326,6 +326,130 @@ TEST_F(HookedInputTest, TheShortcutLeadsThereAndBack)
         EXPECT_FALSE(Release(ctrl));
         EXPECT_FALSE(Release(alt));
     }
+}
+
+// Ctrl and Alt were pressed on the client, so Windows does not know that they are held, and RegisterHotKey does not work.
+TEST_F(HookedInputTest, TheRingGoesOnHereWhileCtrlAndAltStayHeld)
+{
+    Leave();
+    EXPECT_TRUE(Press(LeftCtrl));
+    EXPECT_TRUE(Press(RightAlt));
+    for (int round = 1; round <= 3; ++round)
+    {
+        EXPECT_TRUE(Press(PageDown));
+        ASSERT_EQ(shortcut, Shortcut::Next) << round;
+        input.Do(shortcut);
+        EXPECT_FALSE(host.Remote());
+        EXPECT_TRUE(Press(PageDown)) << "the auto-repeat";
+        EXPECT_EQ(shortcut, Shortcut::None);
+        EXPECT_FALSE(Release(PageDown));
+        TakeSent();
+
+        EXPECT_TRUE(Press(PageDown));
+        ASSERT_EQ(shortcut, Shortcut::Next) << round;
+        input.Do(shortcut);
+        EXPECT_TRUE(host.Remote());
+        EXPECT_THAT(TakeSent(), ElementsAre("Enter b1 x32767")) << "the client does not get Ctrl and Alt";
+        EXPECT_TRUE(Release(PageDown));
+    }
+}
+
+// Whoever holds Page Down a little longer must not go past a computer.
+TEST_F(HookedInputTest, TheAutoRepeatOfAShortcutFromHereDoesNotGoOn)
+{
+    Leave();
+    for (const HookedKey& key : {LeftCtrl, LeftAlt, PageDown}) Press(key);
+    input.Do(shortcut);
+    ASSERT_FALSE(host.Remote());
+    Release(PageDown);
+    Press(PageDown);
+    ASSERT_EQ(shortcut, Shortcut::Next);
+    input.Do(shortcut);
+    ASSERT_TRUE(host.Remote());
+    TakeSent();
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_TRUE(Press(PageDown));
+        EXPECT_EQ(shortcut, Shortcut::None);
+    }
+    EXPECT_THAT(sent, IsEmpty());
+    EXPECT_TRUE(Release(PageDown));
+    EXPECT_TRUE(Press(PageDown));
+    EXPECT_EQ(shortcut, Shortcut::Next) << "a new press counts";
+}
+
+TEST_F(HookedInputTest, CtrlAndAltThatAreReleasedHereDoNotCount)
+{
+    for (const HookedKey& released : {LeftCtrl, LeftAlt})
+    {
+        Leave();
+        for (const HookedKey& key : {LeftCtrl, LeftAlt, PageDown}) Press(key);
+        input.Do(shortcut);
+        ASSERT_FALSE(host.Remote());
+        EXPECT_FALSE(Release(PageDown));
+        EXPECT_FALSE(Release(released));
+        EXPECT_FALSE(Press(PageDown));
+        EXPECT_EQ(shortcut, Shortcut::None);
+        for (const HookedKey& key : {LeftCtrl, LeftAlt, PageDown}) EXPECT_FALSE(Release(key));
+        TakeSent();
+    }
+}
+
+// The lock screen does not tell the hook about a release.
+TEST_F(HookedInputTest, TypingHereEndsAShortcutWhoseReleaseWasMissed)
+{
+    Leave();
+    for (const HookedKey& key : {LeftCtrl, LeftAlt, Home}) Press(key);
+    input.Do(shortcut);
+    EXPECT_FALSE(Release(Home));
+    EXPECT_FALSE(Press(A));
+    EXPECT_FALSE(Release(A));
+    EXPECT_FALSE(Press(PageDown));
+    EXPECT_EQ(shortcut, Shortcut::None);
+}
+
+// Ctrl+Alt+Del on a client: the hook does not see that Ctrl and Alt are released on the secure screen.
+TEST_F(HookedInputTest, AfterAnEdgeAMissedReleaseMakesNoShortcut)
+{
+    for (const HookedKey& key : {Home, PageDown})
+    {
+        Leave();
+        EXPECT_TRUE(Press(LeftCtrl));
+        EXPECT_TRUE(Press(LeftAlt));
+        host.Leave(1, 30'000);
+        ASSERT_FALSE(host.Remote());
+        EXPECT_FALSE(Press(key));
+        EXPECT_EQ(shortcut, Shortcut::None);
+        EXPECT_FALSE(Release(key));
+        TakeSent();
+        windows.now += 1000;
+    }
+}
+
+// Windows sees the auto-repeat of a Ctrl that was pressed on the client, so on the next visit there it gets the release.
+TEST_F(HookedInputTest, AReleaseThatWindowsGetsCountsToo)
+{
+    Leave();
+    for (const HookedKey& key : {LeftAlt, LeftCtrl, Home}) Press(key);
+    input.Do(shortcut);
+    ASSERT_FALSE(host.Remote());
+    Release(Home);
+    Release(LeftAlt);
+    EXPECT_FALSE(Press(LeftCtrl));
+    input.Do(Shortcut::Toggle);
+    ASSERT_TRUE(host.Remote());
+    EXPECT_FALSE(Release(LeftCtrl));
+
+    // There and back with the right Ctrl.
+    for (const HookedKey& key : {RightCtrl, LeftAlt, Home}) Press(key);
+    ASSERT_EQ(shortcut, Shortcut::Toggle);
+    input.Do(shortcut);
+    for (const HookedKey& key : {Home, LeftAlt, RightCtrl}) Release(key);
+    input.Do(Shortcut::Toggle);
+    ASSERT_TRUE(host.Remote());
+    EXPECT_TRUE(Press(LeftAlt));
+    EXPECT_TRUE(Press(Home));
+    EXPECT_EQ(shortcut, Shortcut::None) << "nobody holds Ctrl";
 }
 
 TEST_F(HookedInputTest, TheClientGetsCtrlAndAltThatWerePressedThere)
