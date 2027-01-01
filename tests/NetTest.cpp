@@ -3,6 +3,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <future>
+#include <thread>
+
 #include "Loopback.h"
 
 namespace
@@ -40,6 +44,26 @@ TEST_F(NetTest, WaitReadableSeesDataAndClose)
     EXPECT_EQ(c, 'x');
     Close(a);
     EXPECT_TRUE(WaitReadable(b, 1000));
+    Close(b);
+}
+
+TEST_F(NetTest, ShutdownWakesAThreadThatWaitsForData)
+{
+    using namespace std::chrono_literals;
+    Socket a = NoSocket, b = NoSocket;
+    ASSERT_NO_FATAL_FAILURE(MakePair(a, b));
+    PrepareForInput(b, 3000);
+    auto received = std::async(std::launch::async,
+                               [b]
+                               {
+                                   char c = 0;
+                                   return ReceiveAll(b, &c, 1);
+                               });
+    std::this_thread::sleep_for(100ms);
+    Shutdown(b);
+    EXPECT_EQ(received.wait_for(1s), std::future_status::ready);
+    EXPECT_FALSE(received.get());
+    Close(a);
     Close(b);
 }
 

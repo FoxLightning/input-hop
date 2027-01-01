@@ -129,6 +129,11 @@ bool WaitReadable(Socket s, long ms)
     return select(0, &set, nullptr, nullptr, &tv) > 0;
 }
 
-void Shutdown(Socket s) { shutdown(s, SD_BOTH); }
+void Shutdown(Socket s)
+{
+    shutdown(s, SD_BOTH);
+    // shutdown does not wake a recv that is already waiting.
+    CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
+}
 
 void Close(Socket s) { closesocket(s); }
