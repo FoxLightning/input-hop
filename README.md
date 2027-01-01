@@ -64,7 +64,7 @@ Works as either computer. Tried with KDE Plasma 6.6 on Wayland. Other desktops a
 sudo apt install ./InputHop-linux.deb
 ```
 
-2. Open **InputHop** from the application menu. PC with the mouse: leave **Host** selected, press **Start**. Second PC: choose **Client**, type the code and the ID or IP from the host, press **Connect**.
+2. Open **InputHop** from the application menu. PC with the mouse: it is the **Host** already, press **Start**. Second PC: press **Switch to client**, type the code and the ID or IP from the host, press **Connect**.
 3. KDE asks whether InputHop may use the mouse and keyboard: allow it. The second computer asks only once. The computer with the mouse asks after every **Start**, because KDE cannot remember this answer yet.
 
 <details>
@@ -200,7 +200,7 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
   - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
 - `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `WindowsUpdates`: downloads and starts the installer. `main.cpp`: window and tray.
 - `src/mac`: the same for a Mac, but only as the second computer. `MacUpdates`: replaces the app. `src/posix`: what the Mac shares with Linux.
-- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window. `main.cpp`: window and tray.
+- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window, `ComputerRow`: one row of it. `main.cpp`: window and tray.
 - `win/InputHop.wxs`: the installer for Windows. `tools/channel.cpp`: signs the files of the channels.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.

@@ -53,17 +53,21 @@ const wchar_t* MissingText(Missing missing)
     }
 }
 
+const wchar_t* RoleText(bool isHost) { return isHost ? L"Host" : L"Client"; }
+
+const wchar_t* RoleHintText(bool isHost)
+{
+    return isHost ? L"The mouse and keyboard are connected here" : L"Controlled from the host";
+}
+
+const wchar_t* SwitchRoleText(bool isHost) { return isHost ? L"Switch to client" : L"Switch to host"; }
+
+const wchar_t* HostLabelText(bool isHost) { return isHost ? L"Host:" : L"Host ID or IP:"; }
+
 const wchar_t* StartText(bool isHost, bool running)
 {
     if (isHost) return running ? L"Stop" : L"Start";
     return running ? L"Disconnect" : L"Connect";
-}
-
-std::wstring PingText(const PingStats& ping)
-{
-    if (!ping.count) return L"Ping: no reply in the last second";
-    return L"Ping: " + Milliseconds(ping.lastUs) + L" ms. Last second: average " + Milliseconds(ping.averageUs) + L", maximum "
-         + Milliseconds(ping.maxUs);
 }
 
 std::wstring HostText(Status status, bool active)
@@ -124,13 +128,6 @@ const wchar_t* PositionText(const std::optional<Side>& side)
     case Side::Top: return L"Above";
     default: return L"Below";
     }
-}
-
-std::wstring PlaceText(const ClientState& client)
-{
-    std::wstring text = PositionText(client.client.side);
-    if (client.version) text += L", " + VersionText(client.version) + TestMark(client.test);
-    return text;
 }
 
 std::wstring UpdateText(Version offer, Version own, UpdateState state)

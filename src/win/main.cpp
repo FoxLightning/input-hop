@@ -70,9 +70,9 @@ const ControlDef Controls[] = {
     {IdRoleHint, Anchor::Window, L"STATIC", L"", 0, 16, 31, 430, 18, 0},
     {IdSwitchRole, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 464, 16, 120, 28, 0},
 
-    {IdCodeLabel, Anchor::Window, L"STATIC", L"Pairing code (the same on all computers):", 0, 16, 64, 568, 18, 0},
+    {IdCodeLabel, Anchor::Window, L"STATIC", CodeLabelText, 0, 16, 64, 568, 18, 0},
     {IdCode, Anchor::Window, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 84, 262, 24, 0},
-    {IdNewCode, Anchor::Window, L"BUTTON", L"Generate new code", WS_TABSTOP, 286, 83, 138, 26, 1},
+    {IdNewCode, Anchor::Window, L"BUTTON", NewCodeText, WS_TABSTOP, 286, 83, 138, 26, 1},
 
     {IdHostLabel, Anchor::Window, L"STATIC", L"", 0, 16, 126, 568, 18, 0},
     {IdAddress, Anchor::HostRow, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 7, 262, 24, 2},
@@ -82,8 +82,8 @@ const ControlDef Controls[] = {
 
     {IdName, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 2, 178, 17, 0},
     {IdIp, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 19, 178, 17, 0},
-    {IdThisPc, Anchor::OwnRow, L"STATIC", L"This PC", 0, 200, 11, 84, 18, 1},
-    {IdSettings, Anchor::OwnRow, L"BUTTON", L"Settings...", WS_TABSTOP, 510, 5, 74, 28, 0},
+    {IdThisPc, Anchor::OwnRow, L"STATIC", ThisPcText, 0, 200, 11, 84, 18, 1},
+    {IdSettings, Anchor::OwnRow, L"BUTTON", SettingsText, WS_TABSTOP, 510, 5, 74, 28, 0},
 
     {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 212, 568, 18, 0},
     {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 568, 36, 0},
@@ -100,7 +100,7 @@ const ControlDef RowControls[RowParts] = {
     {RowPosition, Anchor::Window, L"STATIC", L"", 0, 200, 11, 84, 18, 1},
     {RowStatus, Anchor::Window, L"STATIC", L"", 0, 290, 11, 126, 18, 1},
     {RowPause, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 420, 5, 84, 28, 1},
-    {RowSettings, Anchor::Window, L"BUTTON", L"Settings...", WS_TABSTOP, 510, 5, 74, 28, 1},
+    {RowSettings, Anchor::Window, L"BUTTON", SettingsText, WS_TABSTOP, 510, 5, 74, 28, 1},
 };
 // clang-format on
 constexpr int HostRowTop = 146, ListTop = 232, RowHeight = 40;
@@ -305,7 +305,7 @@ void ShowHost(const std::vector<ClientState>& clients)
 
     SetText(IdHint, g_isHost ? L"Ctrl+Alt+Home: to the last client and back\r\n"
                                L"Ctrl+Alt+Page Up, Ctrl+Alt+Page Down: round this computer and all clients"
-                             : L"Ctrl+Alt+Home on the host brings the cursor back.");
+                             : ClientHintText);
 }
 
 void ShowClients()
@@ -331,7 +331,7 @@ void ShowClients()
         SetText(RowId(i, RowPause), PauseText(c.client.stopped));
         for (const auto& part : RowControls) ShowWindow(Ctl(RowId(i, part.id)), g_isHost ? SW_SHOW : SW_HIDE);
     }
-    SetText(IdListLabel, g_isHost ? ClientsTitle(clients.empty()) : L"This PC:");
+    SetText(IdListLabel, g_isHost ? ClientsTitle(clients.empty()) : ThisPcLabelText);
     if (before == clients.size()) return;
     // The focus was on a button that is gone. In no other case: the next Space would stop the host.
     if (focused && !IsChild(g_window, GetFocus())) SetFocus(Ctl(IdStart));
@@ -399,10 +399,10 @@ void UpdateControls()
     const bool running = g_bridge->Running();
     for (const auto& c : Controls)
         if (c.role) ShowWindow(Ctl(c.id), (c.role == 1) == g_isHost ? SW_SHOW : SW_HIDE);
-    SetText(IdRole, g_isHost ? L"Host" : L"Client");
-    SetText(IdRoleHint, g_isHost ? L"The mouse and keyboard are connected here" : L"Controlled from the host");
-    SetText(IdSwitchRole, g_isHost ? L"Switch to client" : L"Switch to host");
-    SetText(IdHostLabel, g_isHost ? L"Host:" : L"Host ID or IP:");
+    SetText(IdRole, RoleText(g_isHost));
+    SetText(IdRoleHint, RoleHintText(g_isHost));
+    SetText(IdSwitchRole, SwitchRoleText(g_isHost));
+    SetText(IdHostLabel, HostLabelText(g_isHost));
     for (const int id : {IdCodeLabel, IdCode, IdNewCode, IdAddress}) EnableWindow(Ctl(id), !running);
     SendMessageW(Ctl(IdCode), EM_SETREADONLY, g_isHost, 0);
     if (g_isHost) EnableWindow(Ctl(IdCode), TRUE);

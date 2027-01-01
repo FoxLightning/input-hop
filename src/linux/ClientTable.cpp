@@ -5,7 +5,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
-#include <QGridLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -16,11 +15,12 @@
 #include <array>
 #include <optional>
 
+#include "ComputerRow.h"
 #include "Texts.h"
 
 namespace
 {
-constexpr int NameWidth = 170, MaxHeight = 360;
+constexpr int MaxHeight = 360;
 constexpr std::array<std::optional<Side>, 5> Positions{Side::Right, Side::Left, Side::Top, Side::Bottom, std::nullopt};
 
 QString NameOf(const KnownClient& client)
@@ -29,21 +29,13 @@ QString NameOf(const KnownClient& client)
 }
 
 QString Position(const std::optional<Side>& side) { return QString::fromWCharArray(PositionText(side)); }
-
-// The name comes from another computer: it must not be read as HTML.
-QLabel* PlainLabel()
-{
-    auto* label = new QLabel;
-    label->setTextFormat(Qt::PlainText);
-    return label;
-}
 }
 
 ClientTable::ClientTable(HostServer& host)
-    : m_host(host), m_title(new QLabel), m_scroll(new QScrollArea), m_inner(new QWidget), m_grid(new QGridLayout(m_inner))
+    : m_host(host), m_title(new QLabel), m_scroll(new QScrollArea), m_inner(new QWidget), m_list(new QVBoxLayout(m_inner))
 {
-    m_grid->setContentsMargins(0, 0, 0, 0);
-    m_grid->setColumnStretch(1, 1);
+    m_list->setContentsMargins(0, 0, 0, 0);
+    m_list->setSpacing(0);
     m_title->setWordWrap(true);
     m_scroll->setWidget(m_inner);
     m_scroll->setWidgetResizable(true);
@@ -59,46 +51,28 @@ ClientTable::ClientTable(HostServer& host)
 void ClientTable::AddRow()
 {
     const size_t index = m_rows.size();
-    Row row;
-    row.name = PlainLabel();
-    row.status = PlainLabel();
-    row.stop = new QPushButton;
-    row.settings = new QPushButton;
-    row.name->setFixedWidth(NameWidth);
-    // The longest one, so that the window does not change its size.
-    row.status->setMinimumWidth(row.status->fontMetrics().horizontalAdvance(QStringLiteral("Connected, out of reach")));
-    row.settings->setText(QStringLiteral("Settings..."));
-    // Enter belongs to the button that starts the host.
-    row.stop->setAutoDefault(false);
-    row.settings->setAutoDefault(false);
-    connect(row.stop, &QPushButton::clicked, this,
+    auto* view = new ComputerRow;
+    connect(view->action, &QPushButton::clicked, this,
             [this, index]
             {
                 const ClientId id = m_rows[index].id;
                 for (const ClientState& c : m_host.Clients())
                     if (c.client.id == id) return m_host.SetStopped(id, !c.client.stopped);
             });
-    connect(row.settings, &QPushButton::clicked, this, [this, index] { Edit(ClientId{m_rows[index].id}); });
-    int column = 0;
-    for (QWidget* w : std::initializer_list<QWidget*>{row.name, row.status, row.stop, row.settings})
-    {
-        m_grid->addWidget(w, static_cast<int>(index), column++);
-        // At once: otherwise the size of the list does not count it yet.
-        w->show();
-    }
-    m_rows.push_back(row);
+    connect(view->settings, &QPushButton::clicked, this, [this, index] { Edit(ClientId{m_rows[index].id}); });
+    m_list->addWidget(view);
+    // At once: otherwise the size of the list does not count it yet.
+    view->show();
+    m_rows.emplace_back().view = view;
 }
 
 void ClientTable::RemoveRow()
 {
-    const Row& row = m_rows.back();
-    for (QWidget* w : std::initializer_list<QWidget*>{row.name, row.status, row.stop, row.settings})
-    {
-        m_grid->removeWidget(w);
-        // It may be the button that was just pressed.
-        w->hide();
-        w->deleteLater();
-    }
+    ComputerRow* const view = m_rows.back().view;
+    m_list->removeWidget(view);
+    // It may have the button that was just pressed.
+    view->hide();
+    view->deleteLater();
     m_rows.pop_back();
 }
 
@@ -119,13 +93,13 @@ void ClientTable::Refresh()
         if (row.id != c.client.id) row.ping = {};
         row.id = c.client.id;
         const QString name = NameOf(c.client);
-        row.name->setText(row.name->fontMetrics().elidedText(name, Qt::ElideRight, NameWidth) + u'\n'
-                          + QString::fromStdWString(PlaceText(c)));
-        row.name->setToolTip(name.toHtmlEscaped());
-        row.status->setText(QString::fromStdWString(ClientText(c, row.ping, anyEdge || c.client.side)));
-        row.stop->setText(QString::fromWCharArray(PauseText(c.client.stopped)));
-        row.stop->setAccessibleName(row.stop->text() + u' ' + name);
-        row.settings->setAccessibleName(QStringLiteral("Settings of ") + name);
+        ComputerRow& view = *row.view;
+        view.SetName(name);
+        view.ip->setText(QString::fromStdWString(AddressText(c)));
+        view.place->setText(Position(c.client.side));
+        view.status->setText(QString::fromStdWString(ClientText(c, row.ping, anyEdge || c.client.side)));
+        view.action->setText(QString::fromWCharArray(PauseText(c.client.stopped)));
+        view.action->setAccessibleName(view.action->text() + u' ' + name);
     }
     m_title->setText(QString::fromWCharArray(ClientsTitle(clients.empty())));
     m_scroll->setVisible(!clients.empty());
@@ -138,7 +112,6 @@ void ClientTable::Refresh()
 void ClientTable::MeasurePing()
 {
     for (Row& row : m_rows) row.ping = m_host.TakePing(row.id);
-    Refresh();
 }
 
 void ClientTable::Edit(const ClientId& id)

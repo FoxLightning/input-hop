@@ -12,12 +12,24 @@
 std::wstring TitleText(bool test);
 const wchar_t* StatusText(Status status);
 const wchar_t* MissingText(Missing missing);
+// The top of the window: the role, what it means, and the button for the other one.
+const wchar_t* RoleText(bool isHost);
+const wchar_t* RoleHintText(bool isHost);
+const wchar_t* SwitchRoleText(bool isHost);
+const wchar_t* HostLabelText(bool isHost); // Above the row of the host.
+constexpr const wchar_t* CodeLabelText = L"Pairing code (the same on all computers):";
+constexpr const wchar_t* NewCodeText = L"Generate new code";
+constexpr const wchar_t* ThisPcText = L"This PC";
+constexpr const wchar_t* ThisPcLabelText = L"This PC:"; // Above the row of the client on the client itself.
+constexpr const wchar_t* SettingsText = L"Settings...";
+constexpr const wchar_t* ClientHintText = L"Ctrl+Alt+Home on the host brings the cursor back.";
 const wchar_t* StartText(bool isHost, bool running); // For the button that starts and stops.
-std::wstring PingText(const PingStats& ping);
 // Short, for one row. active: the cursor is on the host.
 std::wstring HostText(Status status, bool active);
 // The same on the client: its connection to the host.
 std::wstring ConnectionText(Status status, const PingStats& ping);
+// In place of these two, while the system has not allowed the mouse and keyboard.
+constexpr const wchar_t* NotAllowedText = L"Not allowed yet";
 // Needs more words than fit in a row: then the window shows StatusText too.
 bool IsProblem(Status status);
 std::wstring AddressText(Ip4 address);
@@ -27,8 +39,6 @@ std::wstring AddressText(const ClientState& client);
 // The list of the clients on the host.
 const wchar_t* ClientsTitle(bool empty);
 const wchar_t* PositionText(const std::optional<Side>& side);
-// Its position, and its version if that is known.
-std::wstring PlaceText(const ClientState& client);
 // What is with a client. reachable: something leads there, an edge or a shortcut.
 std::wstring ClientText(const ClientState& client, const PingStats& ping, bool reachable);
 const wchar_t* PauseText(bool paused); // For the button that keeps the cursor away from a client.

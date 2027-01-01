@@ -60,14 +60,15 @@ What both windows share:
 | | Where |
 |---|---|
 | Loading, saving, limits, what has to be entered before Start | `src/core/Settings`, over a small `SettingsStore` |
-| Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
+| The words of the window, status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
+| The layout: the role, the code, one row for every computer, the shortcuts or the update | `Controls` in `src/win/main.cpp`, `ComputerRow` and `Window` in `src/linux`, `buildWindow` in `src/mac/main.mm`. Change all three together |
 | Speed | in the settings window of both, a change works while connected |
 | Swapped Ctrl and Win | on the host, in the settings of each client. `HostInput` swaps them |
 | The texts for the list of the clients | `src/core/Texts` |
 
 The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal. `ctrlAsCommand` was used up to 4.1.1, do not give this name another meaning.
 
-The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
+On a Mac the window is the one of a client, and **Switch to host** is gray: see step 6.
 
 Open question for the owner: should both systems connect by themselves after a restart if they were running before? Now the Mac does. Windows and Linux connect only when started with `--tray`, as "Start with Windows" and "Start at login" do.
 
@@ -104,7 +105,7 @@ Put off. It is possible: an experiment showed it, and the results are in [ADR 00
 3. Watch `AXIsProcessTrusted()` and remove the tap as soon as it is false. Otherwise the input may hang.
 4. Turn the tap on again after `kCGEventTapDisabledByTimeout`.
 5. Add the way back to `MacKeys`, from Mac codes to USB HID. Some Mac codes stand for two keys, like F13 and Print Screen: choose one.
-6. Add the role, the side, the IP, the ID and "Generate new code" to the window.
+6. Turn on **Switch to host** in the window, and add "Generate new code" and the list of the clients.
 
 Not known: which macOS version the experiment ran on. [Reports about macOS 27.3](https://developer.apple.com/forums/thread/857997) say that active taps did not work in its test versions, so try the released one first.
 
@@ -123,7 +124,6 @@ Step 1 was built and tested on Linux and on Windows. On Windows the real hooks a
 1. On Windows look at the dialog of a client and at another screen scale.
 2. With a real mouse and keyboard, on a Windows host and on a Linux host: cross and return, `Ctrl+Alt+Home`, `Ctrl+Alt+Page Up` and `Page Down` round all computers while Ctrl and Alt stay held, another side while connected, disconnect while the cursor is on the client.
 3. Two clients at once: each at its own edge, one goes while the cursor is on the other, **Pause**, a swap of the sides, Manual, and the sides stay after a restart.
-4. Give Linux and the Mac the rows that the window on Windows has, see [ADR 005](ADR/005_SeveralClients.md). The texts are in `src/core/Texts`.
 
 ## Step 8. Installers and updates
 

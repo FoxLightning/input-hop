@@ -108,6 +108,6 @@ This comes from its source code.
 
 On a Linux host a row says "Connected, out of reach" when no connected client has a side: then nothing leads to the Manual ones.
 
-**The window on Windows was changed on 2027-01-01:** one row for every computer, the host too, with its name, IP, place and status. The host tells the window the IP of a client, the protocol stays the same. A client does not see the other clients and cannot pause them: it would need a new protocol, and every client could control the others. The windows on Linux and the Mac still look as before.
+**The window on Windows was changed on 2027-01-01:** one row for every computer, the host too, with its name, IP, place and status. The host tells the window the IP of a client, the protocol stays the same. A client does not see the other clients and cannot pause them: it would need a new protocol, and every client could control the others. Since the same day the windows on Linux and the Mac look the same. Three things differ. On Linux the shortcuts work only from a client, and the window says so. A Mac cannot be the host yet, so **Switch to host** is gray there. And what the system has to allow first stands below the row of the host, with the status "Not allowed yet".
 
 On Windows the list shows eight clients, because the window has to fit on the screen. The others appear when one of these is forgotten. On Linux the list scrolls.
