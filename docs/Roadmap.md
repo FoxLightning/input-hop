@@ -165,7 +165,7 @@ A program that somebody has built from the source only shows the notice. It neve
 ### What the owner does by hand
 
 - Two signing codes: one in the password manager, the spare one on paper. Both public keys have to be in the first release.
-- In the fork: turn on immutable releases, and two-factor login for the account.
+- In the repository: turn on immutable releases, and two-factor login for the account.
 - The permanent certificate for the Mac, with a copy in a second place. With another one everybody has to give the permissions again.
 - The first version with the updater has to be installed by hand on every computer.
 
@@ -240,7 +240,7 @@ On Windows this was tried with small test programs on 2027-01-01. For the Mac an
 ## How to work here
 
 - **Keep the app small.** Leave to the system what it can do, and offer the smallest solution first. A Wi-Fi hotspot, Wi-Fi Direct and a proxy were removed on purpose.
-- **Repositories.** `FoxLightning/input-hop` is where the work goes. `Eamirus/input-hop` is the original, and `gh` may choose it by itself: always pass `-R FoxLightning/input-hop`.
+- **Repository.** `FoxLightning/input-hop`. Until 2027-01-01 it was a fork of `Eamirus/input-hop`. The first eight pull requests are also in [PullRequests.md](PullRequests.md).
 - **Commit, push and merge only when the owner asks.**
 - **Texts** in the app, the code and the documents are in simple English.
 
