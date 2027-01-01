@@ -1,6 +1,11 @@
 #include "Link.h"
 
 #include <gtest/gtest.h>
+#ifndef _WIN32
+#include <netinet/in.h>
+#include <netinet/ip.h>
+#include <sys/socket.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -224,6 +229,32 @@ TEST_F(LinkTest, MeasuresPing)
     EXPECT_LE(stats.averageUs, stats.maxUs);
     EXPECT_LT(stats.maxUs, 1'000'000U);
 }
+
+#ifndef _WIN32
+// Only that the system has taken the wish. Whether the network grants it, nobody says.
+TEST_F(LinkTest, AsksForPriority)
+{
+#ifdef SO_NET_SERVICE_TYPE
+    constexpr int Level = SOL_SOCKET, Option = SO_NET_SERVICE_TYPE, Voice = NET_SERVICE_TYPE_VO;
+#else
+    constexpr int Level = IPPROTO_IP, Option = IP_TOS, Voice = IPTOS_DSCP_EF;
+#endif
+    auto result = RunHost();
+    auto guestResult =
+        std::async(std::launch::async, [&] { return guest.Run(guestSocket, master, false, me, [] {}, [](const Msg&) {}); });
+    int value = -1;
+    for (int i = 0; i < 300 && value != Voice; ++i)
+    {
+        std::this_thread::sleep_for(10ms);
+        socklen_t size = sizeof(value);
+        getsockopt(static_cast<int>(hostSocket), Level, Option, &value, &size);
+    }
+    host.Interrupt();
+    result.get();
+    guestResult.get();
+    EXPECT_EQ(value, Voice);
+}
+#endif
 
 TEST_F(LinkTest, DropsMessagesPostedBeforeTheConnection)
 {

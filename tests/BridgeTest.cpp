@@ -30,6 +30,17 @@ protected:
         ADD_FAILURE() << "the client does not come";
         return NoSocket;
     }
+    // The host stops after the client was connected for long enough.
+    void LoseAFineConnection()
+    {
+        StartHost();
+        // Otherwise the client may be faster, and its first attempt fails.
+        ASSERT_TRUE(WaitFor([&] { return hostStatus.Has(Status::Waiting); }));
+        StartGuest(master);
+        ASSERT_TRUE(WaitFor([&] { return guestStatus.Has(Status::Connected); }));
+        std::this_thread::sleep_for(2500ms);
+        host.Stop();
+    }
     // The test is a host that ends the connection after this time. True if the client comes again within a second.
     bool ComesBackAfter(std::chrono::milliseconds time)
     {
@@ -227,15 +238,30 @@ TEST_F(BridgeTest, ComesBackAtOnceAfterALostConnection) { EXPECT_TRUE(ComesBackA
 // For example after an update. Nothing is wrong, so the window must not say so.
 TEST_F(BridgeTest, WaitsQuietlyWhileTheHostStartsAgain)
 {
-    StartHost();
-    StartGuest(master);
-    ASSERT_TRUE(WaitFor([&] { return guestStatus.Has(Status::Connected); }));
-    std::this_thread::sleep_for(2500ms);
-    host.Stop();
+    ASSERT_NO_FATAL_FAILURE(LoseAFineConnection());
     std::this_thread::sleep_for(300ms);
     StartHost();
     EXPECT_TRUE(WaitFor([&] { return guestStatus.Count(Status::Connected) == 2; }));
     EXPECT_FALSE(guestStatus.Has(Status::Unreachable));
+}
+
+TEST_F(BridgeTest, SaysSoWhenTheHostStaysAway)
+{
+    ASSERT_NO_FATAL_FAILURE(LoseAFineConnection());
+    const auto said = [&] { return guestStatus.Has(Status::Unreachable); };
+    EXPECT_TRUE(WaitFor(said) || WaitFor(said));
+}
+
+TEST_F(BridgeTest, PausesBetweenTheAttemptsWhileTheHostIsAway)
+{
+    ASSERT_NO_FATAL_FAILURE(LoseAFineConnection());
+    const auto lost = std::chrono::steady_clock::now();
+    // The first attempt finds nobody, and the next one comes half a second after it.
+    std::this_thread::sleep_for(400ms);
+    const Socket listener = Listen(port, ThisComputer);
+    EXPECT_TRUE(WaitReadable(listener, 4000));
+    EXPECT_GE(std::chrono::steady_clock::now() - lost, 450ms);
+    Close(listener);
 }
 
 TEST_F(BridgeTest, DoesNotComeBackAtOnceIfItWasThrownOut) { EXPECT_FALSE(ComesBackAfter(0ms)); }

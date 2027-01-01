@@ -104,7 +104,6 @@ void ThreadMain(std::promise<bool> ready)
     PeekMessageW(&m, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
 
     g_cover = CreateCover();
-    timeBeginPeriod(1);
     Register(Shortcut::Toggle, VK_HOME);
     Register(Shortcut::Next, VK_NEXT);
     Register(Shortcut::Previous, VK_PRIOR);
@@ -141,7 +140,6 @@ void ThreadMain(std::promise<bool> ready)
     if (keyboardHook) UnhookWindowsHookEx(keyboardHook);
     g_host->Reset();
     for (const Shortcut shortcut : {Shortcut::Toggle, Shortcut::Next, Shortcut::Previous}) Unregister(shortcut);
-    timeEndPeriod(1);
     if (g_cover) DestroyWindow(g_cover);
     g_cover = nullptr;
 }
@@ -204,6 +202,8 @@ bool WindowsCapture::CursorIsCaptured() const
 
 void WindowsCapture::Hold()
 {
+    // For the pause of 4 ms in Link. Only while the cursor is on a client, because it costs battery.
+    timeBeginPeriod(1);
     const ScreenPoint middle = MiddleOfScreen(g_desktop);
     g_input.Hold({middle.x, middle.y});
     PostThreadMessageW(g_threadId, MsgEnter, 0, 0);
@@ -211,6 +211,7 @@ void WindowsCapture::Hold()
 
 void WindowsCapture::Release(ScreenPoint p)
 {
+    timeEndPeriod(1);
     ShowWindow(g_cover, SW_HIDE);
     g_input.Release({p.x, p.y});
     SetCursorPos(p.x, p.y);
