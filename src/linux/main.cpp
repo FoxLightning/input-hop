@@ -41,7 +41,7 @@
 namespace
 {
 // Also the name of the .desktop file: this is how the desktop finds the name and the icon for its questions.
-const QString AppId = QStringLiteral("io.github.eamirus.inputhop");
+const QString AppId = QStringLiteral("io.github.foxlightning.inputhop");
 const QString AppName = QStringLiteral("InputHop");
 constexpr int FieldWidth = 400;
 // How often and for how long to try again after a failure in the desktop.
@@ -136,7 +136,7 @@ QString ComputerName()
 class Window final : public QWidget
 {
     Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "io.github.eamirus.inputhop")
+    Q_CLASSINFO("D-Bus Interface", "io.github.foxlightning.inputhop")
 public:
     Window();
     ~Window() override { Halt(); }
@@ -504,7 +504,7 @@ int main(int argc, char** argv)
     QApplication::setDesktopFileName(AppId);
     const QApplication app(argc, argv);
     QApplication::setQuitOnLastWindowClosed(false);
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/linux/io.github.eamirus.inputhop.png")));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/linux/io.github.foxlightning.inputhop.png")));
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())

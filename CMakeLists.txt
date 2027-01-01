@@ -92,10 +92,10 @@ else()
         # Otherwise every build would take the permission away from the installed InputHop.
         if(CMAKE_BUILD_TYPE STREQUAL "Debug")
             set(MACOSX_BUNDLE_BUNDLE_NAME "InputHop Dev")
-            set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.eamirus.inputhop.dev)
+            set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.foxlightning.inputhop.dev)
         else()
             set(MACOSX_BUNDLE_BUNDLE_NAME InputHop)
-            set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.eamirus.inputhop)
+            set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.foxlightning.inputhop)
         endif()
         set(MACOSX_BUNDLE_BUNDLE_VERSION "${version}")
         add_executable(InputHop MACOSX_BUNDLE src/mac/main.mm)
@@ -120,14 +120,14 @@ else()
             src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
         target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Widgets)
-        qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.eamirus.inputhop.png)
+        qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.foxlightning.inputhop.png)
         include(GNUInstallDirs)
         # With the whole path: the portals do not accept the file if they cannot find the program.
-        configure_file(linux/io.github.eamirus.inputhop.desktop.in io.github.eamirus.inputhop.desktop @ONLY)
+        configure_file(linux/io.github.foxlightning.inputhop.desktop.in io.github.foxlightning.inputhop.desktop @ONLY)
         install(TARGETS InputHop)
-        install(FILES "${PROJECT_BINARY_DIR}/io.github.eamirus.inputhop.desktop"
+        install(FILES "${PROJECT_BINARY_DIR}/io.github.foxlightning.inputhop.desktop"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
-        install(FILES linux/io.github.eamirus.inputhop.png
+        install(FILES linux/io.github.foxlightning.inputhop.png
             DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
 
         # The package. CMAKE_INSTALL_PREFIX must be /usr, as in the preset: the .desktop file has the whole path.
