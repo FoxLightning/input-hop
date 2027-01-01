@@ -13,23 +13,12 @@
 #include "FakeCapture.h"
 #include "FakeDesktop.h"
 #include "KeyNames.h"
+#include "MessageText.h"
 
 namespace
 {
 using testing::ElementsAre;
 using testing::IsEmpty;
-
-// The type and the fields that are not zero.
-std::string Text(const Msg& msg)
-{
-    static constexpr const char* Names[] = {"?", "Hello", "Ping", "Enter", "Leave", "Move", "Button", "Wheel", "Pong", "Key"};
-    std::string out = Names[static_cast<size_t>(msg.type)];
-    if (msg.a) out += " a" + std::to_string(msg.a);
-    if (msg.b) out += " b" + std::to_string(msg.b);
-    if (msg.x) out += " x" + std::to_string(msg.x);
-    if (msg.y) out += " y" + std::to_string(msg.y);
-    return out;
-}
 
 // One client, on the right.
 class HostInputTest : public testing::Test
@@ -246,10 +235,7 @@ protected:
     std::vector<std::string> again;
     HostInput input{desktop, capture, [this](uint32_t connection) { active.push_back(connection); }};
 
-    void Add(uint32_t connection, std::optional<Side> side)
-    {
-        Add(connection, side, {static_cast<uint8_t>(connection)});
-    }
+    void Add(uint32_t connection, std::optional<Side> side) { Add(connection, side, {static_cast<uint8_t>(connection)}); }
     void Add(uint32_t connection, std::optional<Side> side, const ClientId& id)
     {
         m_clients.push_back(

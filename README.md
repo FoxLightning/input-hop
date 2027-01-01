@@ -174,7 +174,7 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
   - `HostServer`, `ClientList`: the host's connections to all clients, and who stands where.
   - `Settings`, `Texts`: what the windows of all systems share.
   - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
-- `src/win`: the same for Windows. `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.
+- `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `main.cpp`: window and tray.
 - `src/mac`: the same for a Mac, but only as the second computer. `src/posix`: what the Mac shares with Linux.
 - `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window. `main.cpp`: window and tray.
 - `tests/`: everything that works without a real mouse and keyboard.

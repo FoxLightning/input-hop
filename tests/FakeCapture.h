@@ -19,7 +19,8 @@ public:
     bool cursorCaptured = false;
     std::atomic<HostInput*> host{nullptr};
     std::vector<Side> sides;
-    std::function<void()> beforeStart = [] {};
+    std::function<void()> beforeStart = [] {}, onHold = [] {};
+    std::function<void(ScreenPoint)> onRelease = [](ScreenPoint) {};
 
     std::vector<std::string> Take() { return std::exchange(m_log, {}); }
     // Does what has come from the other threads.
@@ -56,8 +57,16 @@ public:
 
     [[nodiscard]] bool AnyButtonDown() const override { return buttonDown; }
     [[nodiscard]] bool CursorIsCaptured() const override { return cursorCaptured; }
-    void Hold() override { m_log.emplace_back("hold"); }
-    void Release(ScreenPoint p) override { m_log.push_back("release " + std::to_string(p.x) + "," + std::to_string(p.y)); }
+    void Hold() override
+    {
+        m_log.emplace_back("hold");
+        onHold();
+    }
+    void Release(ScreenPoint p) override
+    {
+        m_log.push_back("release " + std::to_string(p.x) + "," + std::to_string(p.y));
+        onRelease(p);
+    }
 
 private:
     std::mutex m_mutex;

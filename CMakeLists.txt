@@ -60,7 +60,8 @@ endif()
 
 if(WIN32)
     target_sources(InputHopCore PRIVATE
-        src/win/Net.cpp src/win/System.cpp src/win/WindowsCapture.cpp src/win/WindowsDesktop.cpp src/win/WindowsKeys.cpp)
+        src/win/HookedInput.cpp src/win/Net.cpp src/win/System.cpp src/win/WindowsCapture.cpp src/win/WindowsDesktop.cpp
+        src/win/WindowsKeys.cpp)
     target_include_directories(InputHopCore PUBLIC src/win)
     target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
         _WIN32_WINNT=0x0A00 WINVER=0x0A00)

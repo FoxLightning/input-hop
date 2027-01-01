@@ -11,7 +11,7 @@ add_executable(InputHopTests
     BridgeTest.cpp ClientListTest.cpp CryptoTest.cpp GuestInputTest.cpp HostInputTest.cpp HostServerTest.cpp LinkTest.cpp NetTest.cpp ScreenTest.cpp
     SettingsTest.cpp TextsTest.cpp)
 if(WIN32)
-    target_sources(InputHopTests PRIVATE WindowsDesktopTest.cpp WindowsKeysTest.cpp)
+    target_sources(InputHopTests PRIVATE HookedInputTest.cpp WindowsDesktopTest.cpp WindowsKeysTest.cpp)
 elseif(APPLE)
     target_sources(InputHopTests PRIVATE MacDesktopTest.mm)
 else()
