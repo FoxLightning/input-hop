@@ -125,30 +125,42 @@ INSTANTIATE_TEST_SUITE_P(Link, UrgentTest, testing::Values(MsgType::Button, MsgT
 TEST_P(UrgentTest, DoesNotWaitWithTheMovements)
 {
     constexpr size_t Count = 61;
-    auto result = RunHost([&] { host.Post(Message(MsgType::Move, 1)); });
-    const auto start = Clock::now();
-    std::vector<Clock::duration> waits;
+    std::vector<Clock::duration> moveWaits, waits;
     Clock::time_point posted;
+    const auto post = [&](MsgType type)
+    {
+        posted = Clock::now();
+        host.Post(Message(type, 1));
+    };
+    auto result = RunHost([&] { post(MsgType::Move); });
     guest.Run(
         guestSocket, master, false, me, [] {},
         [&](const Msg& msg)
         {
+            if (msg.type == MsgType::Wheel) return;
             if (msg.type == MsgType::Move)
             {
-                posted = Clock::now();
-                return host.Post(Message(GetParam()));
+                moveWaits.push_back(Clock::now() - posted);
+                // This one waits for the end of the pause, and the sender with it.
+                host.Post(Message(MsgType::Wheel, 1));
+                for (const auto start = Clock::now(); Clock::now() - start < 500us;)
+                {
+                }
+                return post(GetParam());
             }
             waits.push_back(Clock::now() - posted);
             if (waits.size() == Count) guest.Interrupt();
-            else host.Post(Message(MsgType::Move, 1));
+            else post(MsgType::Move);
         });
     result.get();
     ASSERT_EQ(waits.size(), Count);
-    // Not the middle one, because the computer may be busy. And not the best: on a busy computer one is fast by chance, if the
-    // movement before it comes so late that the pause is over.
-    std::ranges::nth_element(waits, waits.begin() + 2);
-    EXPECT_LT(waits[2], 1ms);
-    EXPECT_LT(Clock::now() - start, 2500ms) << "a movement alone must not wait for the next Ping";
+    ASSERT_EQ(moveWaits.size(), Count);
+    // Not the middle one, because the computer may be busy. And not the best: on a busy computer some are fast by chance, if the
+    // sender wakes up so late that the pause is over.
+    std::ranges::nth_element(waits, waits.begin() + 10);
+    EXPECT_LT(waits[10], 1ms);
+    std::ranges::nth_element(moveWaits, moveWaits.begin() + 4);
+    EXPECT_LT(moveWaits[4], 90ms) << "a movement alone must not wait for the next Ping";
 }
 
 TEST_F(LinkTest, TheClientIntroducesItself)
@@ -292,6 +304,7 @@ protected:
             {
                 if (msg.type == MsgType::Version) return end.set_value();
                 got.emplace_back(msg.type, msg.x);
+                if (msg.type == MsgType::Move) down += msg.y;
             });
 
         uint8_t mine[20] = {'M', 'B', 'R', '4', 1, 2, 3}, theirs[20];
@@ -349,6 +362,7 @@ protected:
     // These belong to the host until there is a result.
     bool ready = false;
     std::vector<std::pair<MsgType, int32_t>> got; // What it is and x.
+    int32_t down = 0; // All movements together.
     std::promise<void> end; // A Version has come: here it is the last message.
 };
 
@@ -380,7 +394,7 @@ protected:
     }
 
     using Plain = std::array<uint8_t, 12>;
-    static Plain Move(uint8_t dx) { return {5, 0, 0, 0, dx}; }
+    static Plain Move(uint8_t dx, uint8_t dy = 0) { return {5, 0, 0, 0, dx, 0, 0, 0, dy}; }
     static Plain Button(uint8_t down) { return {6, 0, down}; }
     static constexpr Plain Enter{3}, Leave{4}, End{10};
 
@@ -421,8 +435,9 @@ using Got = std::vector<std::pair<MsgType, int32_t>>;
 
 TEST_F(WireTest, MergesLateMovements)
 {
-    Deliver({Move(1), Move(2), {2}, Move(3), Button(1), Button(0), Move(4), Move(5)});
+    Deliver({Move(1), Move(2), {2}, Move(3), Button(1), Button(0), Move(4, 10), Move(5, 20)});
     EXPECT_EQ(got, (Got{{MsgType::Move, 6}, {MsgType::Button, 0}, {MsgType::Button, 0}, {MsgType::Move, 9}}));
+    EXPECT_EQ(down, 30);
 }
 
 // Somebody is drawing: a straight line to the end would be wrong.

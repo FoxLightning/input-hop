@@ -87,6 +87,7 @@ void Bridge::GuestLoop()
     const auto fail = [&](Status status, int pauseMs)
     {
         if (lostAt && std::chrono::steady_clock::now() - *lostAt < ComesBackWithin) return Pause(500);
+        lostAt.reset();
         m_onStatus(status);
         Pause(pauseMs);
     };
@@ -99,9 +100,11 @@ void Bridge::GuestLoop()
             fail(Status::HostNotFound, 3000);
             continue;
         }
+        // A host that is only starting again may not answer at all. Then ask again soon, otherwise give a slow network time.
+        const uint64_t timeoutMs = lostAt ? 500 : 3000;
         Socket s = NoSocket;
         for (const Ip4 address : addresses)
-            if (s == NoSocket && !m_stop) s = Connect(address, m_port, 3000, m_stop);
+            if (s == NoSocket && !m_stop) s = Connect(address, m_port, timeoutMs, m_stop);
         if (s == NoSocket)
         {
             fail(Status::Unreachable, 2000);

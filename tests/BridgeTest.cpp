@@ -248,8 +248,10 @@ TEST_F(BridgeTest, WaitsQuietlyWhileTheHostStartsAgain)
 TEST_F(BridgeTest, SaysSoWhenTheHostStaysAway)
 {
     ASSERT_NO_FATAL_FAILURE(LoseAFineConnection());
+    const auto lost = std::chrono::steady_clock::now();
     const auto said = [&] { return guestStatus.Has(Status::Unreachable); };
     EXPECT_TRUE(WaitFor(said) || WaitFor(said));
+    EXPECT_GE(std::chrono::steady_clock::now() - lost, 4500ms) << "an update of the host takes a few seconds";
 }
 
 TEST_F(BridgeTest, PausesBetweenTheAttemptsWhileTheHostIsAway)
