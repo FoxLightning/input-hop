@@ -25,7 +25,7 @@ In InputHop 2 it did not. A Mac could only be the second computer. The connectio
 
 ## Can a Mac have the mouse?
 
-It can, but it is put off for now. The results are kept here for later. In an experiment on a real Mac (branch `mac-host-check`), a program in the background caught the mouse and ordinary typing and hid them from other programs. It could also freeze the cursor and hide it.
+It can, but it is put off for now. The results are kept here for later. In an experiment on a real Mac (its code was not kept), a program in the background caught the mouse and ordinary typing and hid them from other programs. It could also freeze the cursor and hide it.
 
 It also showed what the Mac app will have to do:
 

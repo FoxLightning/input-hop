@@ -96,7 +96,7 @@ When KDE gets version 2 of the InputCapture portal, `LinuxCapture` can use `Crea
 
 ## Step 6. Mac as the host
 
-Put off. It is possible: the branch `mac-host-check` has the experiment (`mac/HostCheck`), and the results are in [ADR 002](ADR/002_SharedCore.md). When it is asked for:
+Put off. It is possible: an experiment showed it, and the results are in [ADR 002](ADR/002_SharedCore.md). The code of the experiment was not kept. When it is asked for:
 
 1. Write `MacCapture` in place of `NoCapture`: an active `CGEventTap` on its own thread, `CGAssociateMouseAndMouseCursorPosition(false)` to hold the cursor, `CGDisplayHideCursor` with the undocumented `SetsCursorInBackground` to hide it.
 2. Do not cross while `IsSecureEventInputEnabled()` is true, and return the cursor if it becomes true. Say why in the window.
