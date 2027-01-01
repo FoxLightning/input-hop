@@ -1,5 +1,6 @@
 #include "ClientTable.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -161,6 +162,8 @@ void ClientTable::Edit(const ClientId& id)
     auto* hint = new QLabel(QString::fromWCharArray(ManualText)
                             + QStringLiteral(" On a Linux host they work only while the cursor is on a client."));
     hint->setWordWrap(true);
+    auto* swap = new QCheckBox(QString::fromWCharArray(SwapText));
+    swap->setChecked(client->client.swapCtrlAndWin);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     const QPushButton* forget = buttons->addButton(QStringLiteral("Forget"), QDialogButtonBox::DestructiveRole);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -174,6 +177,9 @@ void ClientTable::Edit(const ClientId& id)
     auto* form = new QFormLayout(&dialog);
     form->addRow(QStringLiteral("Position:"), position);
     form->addRow(hint);
+    form->addRow(swap);
     form->addRow(buttons);
-    if (dialog.exec() == QDialog::Accepted) m_host.Place(id, Positions[static_cast<size_t>(position->currentIndex())]);
+    if (dialog.exec() != QDialog::Accepted) return;
+    m_host.Place(id, Positions[static_cast<size_t>(position->currentIndex())]);
+    m_host.SetSwap(id, swap->isChecked());
 }

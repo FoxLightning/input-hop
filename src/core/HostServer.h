@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -46,6 +47,8 @@ public:
     void Place(const ClientId& id, std::optional<Side> side);
     // The cursor does not go there, but the client stays connected.
     void SetStopped(const ClientId& id, bool stopped);
+    // Counts from the next time that the cursor goes there.
+    void SetSwap(const ClientId& id, bool swapCtrlAndWin);
     // False if the client is connected: it would come back at once.
     bool Forget(const ClientId& id);
     // For new clients, if it is free.
@@ -62,6 +65,8 @@ public:
 private:
     struct Connection;
     using ConnectionPtr = std::shared_ptr<Connection>;
+    // What HostInput has: the connection, its side, and whether Ctrl and Win are swapped.
+    using Given = std::tuple<uint32_t, std::optional<Side>, bool>;
 
     void Accept(Socket socket, Ip4 address, const Key256& master);
     void TakeNews();
@@ -90,7 +95,7 @@ private:
     // Only for the thread in Run.
     uint32_t m_lastNumber = 0;
     std::vector<ConnectionPtr> m_connections;
-    std::vector<std::pair<uint32_t, std::optional<Side>>> m_given; // What HostInput has.
+    std::vector<Given> m_given;
     bool m_capturing = false;
     bool m_captureFailed = false;
     std::chrono::steady_clock::time_point m_nextTry;

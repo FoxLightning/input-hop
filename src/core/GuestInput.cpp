@@ -90,9 +90,6 @@ void GuestInput::Button(uint8_t index, bool down)
 void GuestInput::Key(KeyUsage key, bool down)
 {
     if (!IsPossibleKey(key)) return;
-    // Not while a key is held: it has to be released as the same key.
-    if (m_heldKeys.empty()) m_swapping = m_swapCtrlAndWin;
-    if (m_swapping) key = SwapCtrlAndWin(key);
     const auto held = std::ranges::find(m_heldKeys, key);
     if (down && held == m_heldKeys.end()) m_heldKeys.push_back(key);
     if (!down)

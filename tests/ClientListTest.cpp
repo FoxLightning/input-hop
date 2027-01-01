@@ -50,8 +50,8 @@ TEST(ClientListTest, AKnownClientKeepsItsPlace)
     list.Meet(Client(2), Side::Right);
     list.SetStopped(Id(1), true);
     list.Meet({Id(1), "New name"}, Side::Top);
-    EXPECT_THAT(list.All(), ElementsAre(KnownClient{Id(1), "New name", Side::Right, true},
-                                        KnownClient{Id(2), "PC-2", Side::Left, false}));
+    EXPECT_THAT(list.All(),
+                ElementsAre(KnownClient{Id(1), "New name", Side::Right, true}, KnownClient{Id(2), "PC-2", Side::Left, false}));
 }
 
 TEST(ClientListTest, WhoeverStandsThereTakesTheOldSide)
@@ -86,6 +86,8 @@ TEST(ClientListTest, LoadsWhatWasSaved)
     list.Meet({Id(2), "\xD0\x91\xD0\xBE\xD0\xB3 100% \"PC\""}, Side::Right); // Two Cyrillic letters and more.
     list.Meet({Id(3), ""}, Side::Right);
     list.SetStopped(Id(2), true);
+    list.SetSwap(Id(2), true);
+    list.SetSwap(Id(3), true);
     list.Place(Id(3), {});
     FakeStore store;
     SaveClients(store, list);
@@ -100,10 +102,15 @@ TEST(ClientListTest, KeepsTheFormat)
     list.Meet(Client(2), Side::Right);
     list.SetStopped(Id(2), true);
     list.Place(Id(2), {});
+    for (const uint8_t n : {3, 4}) list.Meet(Client(n), Side::Right);
+    for (const uint8_t n : {3, 4}) list.SetSwap(Id(n), true);
+    list.SetStopped(Id(4), true);
     FakeStore store;
     SaveClients(store, list);
     EXPECT_THAT(store.texts, ElementsAre(Pair(L"client1", L"01ab0000000000000000000000000000 3 0 PC%20%c3%a9"),
-                                         Pair(L"client2", L"00000000000000000000000000000002 4 1 PC-2")));
+                                         Pair(L"client2", L"00000000000000000000000000000002 4 1 PC-2"),
+                                         Pair(L"client3", L"00000000000000000000000000000003 0 2 PC-3"),
+                                         Pair(L"client4", L"00000000000000000000000000000004 1 3 PC-4")));
 }
 
 // The settings file of Windows is read in pieces of 255 characters.

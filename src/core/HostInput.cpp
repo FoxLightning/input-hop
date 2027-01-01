@@ -67,6 +67,7 @@ void HostInput::Go(const Client& client, std::optional<int32_t> ratio)
     m_remote = true;
     m_last = client.connection;
     m_lastId = client.id;
+    m_swapping = client.swapCtrlAndWin;
 
     Msg msg;
     msg.type = MsgType::Enter;
@@ -206,7 +207,7 @@ Shortcut HostInput::Key(KeyUsage key, bool down)
     Msg msg;
     msg.type = MsgType::Key;
     msg.b = down ? 1 : 0;
-    msg.x = static_cast<int32_t>(key);
+    msg.x = static_cast<int32_t>(m_swapping ? SwapCtrlAndWin(key) : key);
     Send(msg);
     return Shortcut::None;
 }

@@ -32,7 +32,7 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
    | Paused | the host does not let the cursor go there |
 
 5. **Pause closes the edge and keeps the connection.** A client connects again by itself, so without this it would be back in a moment. If the cursor is there, it comes back. **Stop** of the whole host still ends everything.
-6. **The settings of a client on the host** are its position (right, left, above, below, Manual) and **Forget**. The speed and the swapped Ctrl and Win stay on the client: they are used there.
+6. **The settings of a client on the host** are its position (right, left, above, below, Manual), **Swap Ctrl and Win** and **Forget**. The host swaps the keys before it sends them, so this works with a client of any version. Up to 4.1.1 every client had this setting itself. If an older client still swaps too, the two cancel each other out. The speed stays on the client: it is used there.
 7. **One pairing code for all clients.**
 8. **A client introduces itself** with a random number that it keeps, and its computer name. This needs protocol 4.
 
@@ -40,7 +40,7 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
 
 | Part | What it does |
 |---|---|
-| `ClientList`, new | the known clients: number, name, position, stopped or not. No threads |
+| `ClientList`, new | the known clients: number, name, position, stopped or not, swapped Ctrl and Win or not. No threads |
 | `HostServer`, new, from `Bridge::HostLoop` | accepts connections. Every client has its own `Link` and thread, so a slow one does not stop the others. Decides which clients `HostInput` gets |
 | `HostInput` | one for all clients. Gets the whole list at once, knows who has the cursor, and sends the input only there |
 | `Capture::Run` | does something on the thread of the events |
@@ -67,7 +67,7 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
 
 **Protocol 4** adds one encrypted message: after its Hello the client sends its number, 16 bytes, and its name, 64 bytes of UTF-8. The host removes control characters from the name.
 
-**The list is stored** as `client1`, `client2` and so on: number, side, stopped or not, name. The number of a client itself is `id`.
+**The list is stored** as `client1`, `client2` and so on: number, side, a digit, name. The digit is 1 for stopped, 2 for swapped Ctrl and Win, 3 for both. 4.1.1 and older know only 0 and 1, and take the others as not stopped. The number of a client itself is `id`.
 
 ## What KDE 6.6 does
 

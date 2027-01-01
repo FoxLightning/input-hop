@@ -50,11 +50,7 @@ void Bridge::Stop()
     m_onStatus(Status::Stopped);
 }
 
-void Bridge::Update(const Settings& settings)
-{
-    m_speedPercent = settings.speedPercent;
-    m_swapCtrlAndWin = settings.swapCtrlAndWin;
-}
+void Bridge::Update(const Settings& settings) { m_speedPercent = settings.speedPercent; }
 
 void Bridge::TellHost(Version version, UpdateState state)
 {
@@ -102,7 +98,7 @@ void Bridge::GuestLoop()
             continue;
         }
 
-        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent, m_swapCtrlAndWin);
+        GuestInput input(m_desktop, [this](const Msg& msg) { m_link.Post(msg); }, m_speedPercent);
         const LinkResult result = m_link.Run(
             s, m_master, false, me,
             [&]

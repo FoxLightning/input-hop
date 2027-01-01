@@ -34,9 +34,9 @@ protected:
     HostInput input{desktop, capture};
 
     std::vector<std::string> TakeSent() { return std::exchange(sent, {}); }
-    void Place(Side side)
+    void Place(Side side, bool swapCtrlAndWin = false)
     {
-        input.SetClients({{Client, side, [this](const Msg& msg) { sent.push_back(Text(msg)); }}});
+        input.SetClients({{Client, side, [this](const Msg& msg) { sent.push_back(Text(msg)); }, {}, swapCtrlAndWin}});
     }
 
     void EnterRight()
@@ -168,6 +168,46 @@ TEST_F(HostInputTest, SendsKeys)
     EXPECT_EQ(input.Key(UsageRightCtrl, true), Shortcut::None);
     EXPECT_EQ(input.Key(NoKey, true), Shortcut::None);
     EXPECT_THAT(sent, ElementsAre("Key b1 x458756", "Key x458756", "Key b1 x458980"));
+}
+
+TEST_F(HostInputTest, SwapsCtrlAndWin)
+{
+    Place(Side::Right, true);
+    EnterRight();
+    for (const KeyUsage key : {UsageLeftCtrl, UsageRightCtrl, UsageLeftWin, UsageA})
+        EXPECT_EQ(input.Key(key, true), Shortcut::None);
+    EXPECT_THAT(TakeSent(), ElementsAre("Key b1 x458979", "Key b1 x458983", "Key b1 x458976", "Key b1 x458756"));
+
+    Place(Side::Right);
+    EXPECT_EQ(input.Key(UsageLeftCtrl, false), Shortcut::None);
+    EXPECT_THAT(TakeSent(), ElementsAre("Key x458979")) << "a key has to be released as the same key";
+    input.Reset();
+    EnterRight();
+    EXPECT_EQ(input.Key(UsageLeftCtrl, true), Shortcut::None);
+    EXPECT_THAT(TakeSent(), ElementsAre("Key b1 x458976"));
+}
+
+TEST_F(HostInputTest, TheShortcutsStayWhereTheyAreOnTheKeyboard)
+{
+    Place(Side::Right, true);
+    EnterRight();
+    for (const KeyUsage key : {UsageLeftWin, UsageLeftAlt, UsageHome}) EXPECT_EQ(input.Key(key, true), Shortcut::None);
+    EXPECT_EQ(input.Key(UsageHome, false), Shortcut::None);
+    EXPECT_EQ(input.Key(UsageLeftCtrl, true), Shortcut::None);
+    EXPECT_EQ(input.Key(UsageHome, true), Shortcut::Toggle);
+}
+
+TEST_F(HostInputTest, EveryClientHasItsOwnCtrlAndWin)
+{
+    const auto post = [this](const Msg& msg) { sent.push_back(Text(msg)); };
+    input.SetClients({{1, Side::Right, post, {1}, true}, {2, Side::Top, post, {2}, false}});
+    for (const char* expected : {"Key b1 x458979", "Key b1 x458976"})
+    {
+        input.Do(Shortcut::Next);
+        TakeSent();
+        EXPECT_EQ(input.Key(UsageLeftCtrl, true), Shortcut::None);
+        EXPECT_THAT(TakeSent(), ElementsAre(expected));
+    }
 }
 
 TEST_F(HostInputTest, RecognizesCtrlAltHome)

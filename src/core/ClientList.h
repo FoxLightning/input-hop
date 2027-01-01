@@ -13,6 +13,7 @@ struct KnownClient
     std::string name; // UTF-8.
     std::optional<Side> side; // None: Manual, only the keyboard leads there.
     bool stopped = false; // The user does not want the cursor to go there.
+    bool swapCtrlAndWin = false; // Ctrl works there as Win (Command on a Mac) and the other way round.
     bool operator==(const KnownClient&) const = default;
 };
 
@@ -29,6 +30,7 @@ public:
     // Whoever stands there takes the old side.
     void Place(const ClientId& id, std::optional<Side> side);
     void SetStopped(const ClientId& id, bool stopped);
+    void SetSwap(const ClientId& id, bool swapCtrlAndWin);
     void Forget(const ClientId& id);
     bool operator==(const ClientList&) const = default;
 

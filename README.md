@@ -28,7 +28,7 @@ Connect each one the same way, with the same code. The PC with the mouse shows t
 
 - **Active** is the one that has the cursor now.
 - **Pause** keeps the cursor away from a computer without disconnecting it.
-- **Settings** is where you choose its side: right, left, above, below or **Manual**. If the side is taken, the two computers swap. **Forget** removes a computer that is not connected.
+- **Settings** is where you choose its side: right, left, above, below or **Manual**. If the side is taken, the two computers swap. **Swap Ctrl and Win** changes the two keys only for this computer. **Forget** removes a computer that is not connected.
 
 `Ctrl+Alt+Page Down` and `Ctrl+Alt+Page Up` go round all computers: the PC with the mouse, then the others in the order of the list. `Ctrl+Alt+Home` brings the cursor back, and then to the last one again. After these keys the cursor is in the middle of the main screen.
 
@@ -50,7 +50,7 @@ The mouse and keyboard stay on the Windows PC. For these first steps the Mac sti
 | Alt | Option |
 | Ctrl | Control |
 
-**Want `Ctrl+C` to copy?** Tick **Use Ctrl as Command** in **Settings**. Win then becomes Control.
+**Want `Ctrl+C` to copy?** On the PC with the mouse, press **Settings** next to the name of the Mac and tick **Swap Ctrl and Win**. Win then becomes Control. Was **Use Ctrl as Command** ticked on a Mac with 4.1.1 or older? Update the Mac, and tick it here instead.
 
 InputHop stays in the menu bar and reconnects by itself. In **Settings** you can also change the cursor speed and start it at login.
 
@@ -143,7 +143,7 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <summary><b>Mac: good to know</b></summary>
 
 - **The cursor does not move after you installed your own build?** macOS ignores the old permission. Remove InputHop from the Accessibility list and allow it again. Updates from inside the app keep the permission.
-- `Win+L` locks the Windows PC. For `Cmd+L`, tick **Use Ctrl as Command** in **Settings** and press `Ctrl+L`.
+- `Win+L` locks the Windows PC. For `Cmd+L`, tick **Swap Ctrl and Win** in the settings of the Mac and press `Ctrl+L`.
 - The keyboard layout is the Mac's own. The Mac's keypad has no Num Lock: it always types digits.
 - The app is not signed with a certificate from Apple, so macOS warns before the first start. It does not ask again after an update.
 - InputHop updates itself only if it is in a folder that you can change, like Applications. Otherwise it shows **Download...**.

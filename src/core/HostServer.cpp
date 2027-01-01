@@ -161,16 +161,16 @@ void HostServer::Meet(const ConnectionPtr& connection)
 void HostServer::GiveClients()
 {
     std::vector<HostInput::Client> clients;
-    std::vector<std::pair<uint32_t, std::optional<Side>>> given;
+    std::vector<Given> given;
     {
         const std::scoped_lock lock(m_mutex);
         for (const KnownClient& known : m_list.All())
         {
             const ConnectionPtr connection = FindOnline(known.id);
             if (!connection || known.stopped) continue;
-            clients.push_back(
-                {connection->number, known.side, [connection](const Msg& msg) { connection->link.Post(msg); }, known.id});
-            given.emplace_back(connection->number, known.side);
+            clients.push_back({connection->number, known.side, [connection](const Msg& msg) { connection->link.Post(msg); },
+                               known.id, known.swapCtrlAndWin});
+            given.emplace_back(connection->number, known.side, known.swapCtrlAndWin);
         }
     }
 
@@ -267,6 +267,11 @@ void HostServer::Place(const ClientId& id, std::optional<Side> side)
 void HostServer::SetStopped(const ClientId& id, bool stopped)
 {
     Change([&](ClientList& list) { list.SetStopped(id, stopped); });
+}
+
+void HostServer::SetSwap(const ClientId& id, bool swapCtrlAndWin)
+{
+    Change([&](ClientList& list) { list.SetSwap(id, swapCtrlAndWin); });
 }
 
 bool HostServer::Forget(const ClientId& id)

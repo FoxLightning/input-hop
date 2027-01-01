@@ -36,8 +36,7 @@ protected:
     FakeDesktop desktop;
     std::vector<Msg> sent;
     std::atomic<int> speed{100};
-    std::atomic<bool> swap{false};
-    GuestInput input{desktop, [this](const Msg& msg) { sent.push_back(msg); }, speed, swap};
+    GuestInput input{desktop, [this](const Msg& msg) { sent.push_back(msg); }, speed};
 
     void Enter(Side side = Side::Right, int32_t ratio = Middle)
     {
@@ -240,31 +239,6 @@ TEST_F(GuestInputTest, Keys)
     Key(UsageVolumeUp, false);
     EXPECT_THAT(desktop.Take(),
                 ElementsAre("key 70004 down", "key 70004 down", "key 70004 up", "key C00E9 down", "key C00E9 up"));
-}
-
-TEST_F(GuestInputTest, SwapsCtrlAndWin)
-{
-    swap = true;
-    Enter();
-    for (const KeyUsage key : {UsageLeftCtrl, UsageRightCtrl, UsageLeftWin, UsageA}) Key(key, true);
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 700E3 down", "key 700E7 down", "key 700E0 down", "key 70004 down"));
-    input.ReleaseAll();
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 70004 up", "key 700E0 up", "key 700E7 up", "key 700E3 up"));
-}
-
-TEST_F(GuestInputTest, SwapsCtrlAndWinWithoutReconnecting)
-{
-    Enter();
-    Key(UsageLeftCtrl, true);
-    swap = true;
-    Key(UsageA, true);
-    Key(UsageA, false);
-    Key(UsageLeftCtrl, false);
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 700E0 down", "key 70004 down", "key 70004 up", "key 700E0 up"))
-        << "a held key must not change";
-    Key(UsageLeftCtrl, true);
-    Key(UsageLeftCtrl, false);
-    EXPECT_THAT(desktop.Take(), ElementsAre("key 700E3 down", "key 700E3 up"));
 }
 
 TEST_F(GuestInputTest, IgnoresImpossibleKeys)

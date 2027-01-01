@@ -58,6 +58,7 @@ public:
         std::optional<Side> side;
         std::function<void(const Msg&)> post; // Sends a message to the client.
         ClientId id{};
+        bool swapCtrlAndWin = false; // Ctrl works there as Win and the other way round.
     };
 
     // onActive: the cursor has gone to this connection, or came back: 0. Must not wait.
@@ -115,4 +116,5 @@ private:
     ScreenPoint m_left{}; // Where the cursor was when it left this computer.
     std::vector<KeyUsage> m_heldKeys; // On the client.
     KeyUsage m_shortcutKey = NoKey; // Still held.
+    bool m_swapping = false; // For the client with the cursor, until it leaves: a key has to be released as the same key.
 };

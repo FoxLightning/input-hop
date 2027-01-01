@@ -535,13 +535,10 @@ void Window::EditSettings()
     QDialog dialog(this);
     dialog.setWindowTitle(QStringLiteral("InputHop settings"));
     auto* speed = new QLineEdit(QString::number(s.speedPercent));
-    auto* swap = new QCheckBox(QStringLiteral("Swap Ctrl and Win"));
-    swap->setChecked(s.swapCtrlAndWin);
     auto* autostart = new QCheckBox(QStringLiteral("Start at login"));
     autostart->setChecked(AutostartEnabled());
-    // They matter only on the client.
+    // It matters only on the client.
     speed->setEnabled(!HostSelected());
-    swap->setEnabled(!HostSelected());
     auto* updates = new QCheckBox(QString::fromWCharArray(CheckUpdatesText));
     updates->setChecked(s.checkUpdates);
     auto* channel = new QComboBox;
@@ -553,7 +550,6 @@ void Window::EditSettings()
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto* form = new QFormLayout(&dialog);
     form->addRow(QStringLiteral("Cursor speed, %:"), speed);
-    form->addRow(swap);
     form->addRow(autostart);
     form->addRow(updates);
     form->addRow(QString::fromWCharArray(ChannelText), channel);
@@ -563,7 +559,6 @@ void Window::EditSettings()
     // Read again: Start may have been pressed in the tray menu.
     s = LoadSettings(m_store);
     s.speedPercent = ParseSpeed(speed->text().toStdWString(), s.speedPercent);
-    s.swapCtrlAndWin = swap->isChecked();
     s.checkUpdates = updates->isChecked();
     SaveSettings(m_store, s);
     m_bridge.Update(s);

@@ -83,7 +83,6 @@ NSString* StatusLine(Status status)
 
     NSWindow* _settingsWindow;
     NSTextField* _speedField;
-    NSButton* _swapBox;
     NSButton* _loginBox;
     NSButton* _updatesBox;
     NSPopUpButton* _channelList;
@@ -277,8 +276,6 @@ NSString* StatusLine(Status status)
     // Not only on Enter, but also when the cursor leaves the field.
     [_speedField.cell setSendsActionOnEndEditing:YES];
     [_speedField.widthAnchor constraintEqualToConstant:60].active = YES;
-    _swapBox = [NSButton checkboxWithTitle:@"Use Ctrl as Command (Ctrl+C copies)" target:self action:@selector(applySettings)];
-    _swapBox.state = settings.swapCtrlAndWin ? NSControlStateValueOn : NSControlStateValueOff;
     _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:self action:@selector(toggleLogin)];
 
     _updatesBox = [NSButton checkboxWithTitle:FromWide(CheckUpdatesText) target:self action:@selector(applySettings)];
@@ -294,7 +291,6 @@ NSString* StatusLine(Status status)
     _settingsWindow = [self windowWithTitle:@"InputHop settings"
                                       views:@[
                                           [NSStackView stackViewWithViews:@[ speedLabel, _speedField ]],
-                                          _swapBox,
                                           _loginBox,
                                           _updatesBox,
                                           [NSStackView stackViewWithViews:@[ channelLabel, _channelList ]],
@@ -371,7 +367,6 @@ NSString* StatusLine(Status status)
 {
     Settings settings = [self settings];
     settings.speedPercent = ParseSpeed(Wide(_speedField.stringValue), settings.speedPercent);
-    settings.swapCtrlAndWin = _swapBox.state == NSControlStateValueOn;
     settings.checkUpdates = _updatesBox.state == NSControlStateValueOn;
     SaveSettings(_store, settings);
     _bridge->Update(settings);

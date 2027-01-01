@@ -12,11 +12,9 @@
 class GuestInput
 {
 public:
-    // post sends a message to the computer with the mouse. The speed and swapCtrlAndWin may change at any moment.
-    // swapCtrlAndWin: Ctrl works as Win (Command on a Mac) and the other way round.
-    GuestInput(Desktop& desktop, std::function<void(const Msg&)> post, const std::atomic<int>& speedPercent,
-               const std::atomic<bool>& swapCtrlAndWin)
-        : m_desktop(desktop), m_post(std::move(post)), m_speedPercent(speedPercent), m_swapCtrlAndWin(swapCtrlAndWin)
+    // post sends a message to the computer with the mouse. The speed may change at any moment.
+    GuestInput(Desktop& desktop, std::function<void(const Msg&)> post, const std::atomic<int>& speedPercent)
+        : m_desktop(desktop), m_post(std::move(post)), m_speedPercent(speedPercent)
     {
     }
 
@@ -32,8 +30,6 @@ private:
     Desktop& m_desktop;
     std::function<void(const Msg&)> m_post;
     const std::atomic<int>& m_speedPercent;
-    const std::atomic<bool>& m_swapCtrlAndWin;
-    bool m_swapping = false;
     double m_restX = 0, m_restY = 0;
     bool m_inside = false;
     std::optional<Side> m_returnSide; // None: no edge returns the cursor.

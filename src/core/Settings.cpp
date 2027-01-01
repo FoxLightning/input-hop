@@ -14,7 +14,6 @@ constexpr const wchar_t* SideNumber = L"side";
 constexpr const wchar_t* Code = L"code";
 constexpr const wchar_t* Address = L"address";
 constexpr const wchar_t* Speed = L"speed";
-constexpr const wchar_t* Swap = L"ctrlAsCommand";
 constexpr const wchar_t* Id = L"id";
 constexpr const wchar_t* Updates = L"updates";
 constexpr const wchar_t* ChannelName = L"channel";
@@ -35,7 +34,6 @@ Settings LoadSettings(const SettingsStore& store)
     s.code = store.Read(Code);
     s.address = store.Read(Address);
     s.speedPercent = ParseSpeed(store.Read(Speed), s.speedPercent);
-    s.swapCtrlAndWin = store.Read(Swap) == L"1";
     if (!FromHex(store.Read(Id), s.id.data(), s.id.size())) RandomBytes(s.id.data(), s.id.size());
     s.checkUpdates = store.Read(Updates) != L"0";
     s.testChannel = store.Read(ChannelName) == L"test";
@@ -49,7 +47,6 @@ void SaveSettings(SettingsStore& store, const Settings& settings)
     store.Write(Code, settings.code);
     store.Write(Address, settings.address);
     store.Write(Speed, std::to_wstring(settings.speedPercent));
-    store.Write(Swap, settings.swapCtrlAndWin ? L"1" : L"0");
     store.Write(Id, ToHex(settings.id.data(), settings.id.size()));
     store.Write(Updates, settings.checkUpdates ? L"1" : L"0");
     store.Write(ChannelName, settings.testChannel ? L"test" : L"release");

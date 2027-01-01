@@ -31,7 +31,7 @@ Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.
 | `src/core/Bridge` | starts and stops the host or the client. The client connects and reconnects |
 | `src/core/HostServer`, `ClientList` | host: the connections of all clients, and who stands where |
 | `src/core/HostInput` | host: when the cursor leaves and to which client, what is sent |
-| `src/core/GuestInput` | guest: replays the input, returns the cursor, swaps Ctrl and Win |
+| `src/core/GuestInput` | guest: replays the input, returns the cursor |
 | `src/core/Link`, `Crypto` | connection and encryption |
 | `src/core/Updater`, `Release` | which version the channel has, and how this computer and the clients get it |
 | `src/core/Settings`, `Texts` | what both windows share: the settings with their limits, and the texts |
@@ -61,10 +61,11 @@ What both windows share:
 |---|---|
 | Loading, saving, limits, what has to be entered before Start | `src/core/Settings`, over a small `SettingsStore` |
 | Status and ping texts | `src/core/Texts`. The Mac adds a line about Local Network in `StatusLine` |
-| Speed, swapped Ctrl and Win | in the settings window of both, a change works while connected |
+| Speed | in the settings window of both, a change works while connected |
+| Swapped Ctrl and Win | on the host, in the settings of each client. `HostInput` swaps them |
 | The texts for the list of the clients | `src/core/Texts` |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `ctrlAsCommand`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal. `ctrlAsCommand` was used up to 4.1.1, do not give this name another meaning.
 
 The role and the side are not shown on a Mac: they matter only on the computer with the mouse.
 

@@ -464,11 +464,9 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
     {
         const Settings s = LoadSettings(g_store);
         SetDlgItemInt(dlg, IDC_SPEED, static_cast<UINT>(s.speedPercent), FALSE);
-        CheckDlgButton(dlg, IDC_SWAP, s.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dlg, IDC_AUTOSTART, AutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
-        // They matter only on the client.
+        // It matters only on the client.
         EnableWindow(GetDlgItem(dlg, IDC_SPEED), !g_isHost);
-        EnableWindow(GetDlgItem(dlg, IDC_SWAP), !g_isHost);
         SetDlgItemTextW(dlg, IDC_UPDATES, CheckUpdatesText);
         CheckDlgButton(dlg, IDC_UPDATES, s.checkUpdates ? BST_CHECKED : BST_UNCHECKED);
         SetDlgItemTextW(dlg, IDC_CHANNEL_LABEL, ChannelText);
@@ -485,7 +483,6 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         GetDlgItemTextW(dlg, IDC_SPEED, speed, ARRAYSIZE(speed));
         Settings s = LoadSettings(g_store);
         s.speedPercent = ParseSpeed(speed, s.speedPercent);
-        s.swapCtrlAndWin = IsDlgButtonChecked(dlg, IDC_SWAP) == BST_CHECKED;
         s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
         SaveSettings(g_store, s);
         g_bridge->Update(s);
@@ -519,12 +516,18 @@ INT_PTR CALLBACK ClientProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM lParam)
             {
                 if (c.client.id == id && c.client.side == Positions[i]) own = true;
                 else if (Positions[i] && c.client.side == Positions[i]) text += L" (swap with " + NameOf(c.client) + L")";
-                if (c.client.id == id) SetWindowTextW(dlg, NameOf(c.client).c_str());
             }
             ComboBox_AddString(position, text.c_str());
             if (own) ComboBox_SetCurSel(position, static_cast<int>(i));
         }
         SetDlgItemTextW(dlg, IDC_MANUAL, ManualText);
+        SetDlgItemTextW(dlg, IDC_SWAP, SwapText);
+        for (const ClientState& c : clients)
+        {
+            if (c.client.id != id) continue;
+            SetWindowTextW(dlg, NameOf(c.client).c_str());
+            CheckDlgButton(dlg, IDC_SWAP, c.client.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
+        }
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -537,6 +540,7 @@ INT_PTR CALLBACK ClientProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM lParam)
     case IDOK:
         if (const int chosen = ComboBox_GetCurSel(position); chosen >= 0)
             g_bridge->Host().Place(id, Positions[static_cast<size_t>(chosen)]);
+        g_bridge->Host().SetSwap(id, IsDlgButtonChecked(dlg, IDC_SWAP) == BST_CHECKED);
         EndDialog(dlg, IDOK);
         return TRUE;
     case IDCANCEL: EndDialog(dlg, IDCANCEL); return TRUE;
