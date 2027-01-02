@@ -52,6 +52,58 @@ TEST(Copy, GettingArrivesAsItWasSent)
     }
 }
 
+TEST(Copy, TheSpeedArrivesAsItWasSent)
+{
+    const CopyState before{.copied = OneText, .giving = OneText, .getting = ThreeFiles, .current = 1, .percent = 5};
+    for (const uint32_t speed : {0U, 1U, 114'688U, static_cast<uint32_t>(INT32_MAX)})
+    {
+        CopyState arrived = before;
+        EXPECT_TRUE(Apply(arrived, SpeedMessage(speed)));
+        EXPECT_EQ(arrived.speed, speed);
+        // The next percent do not take it away.
+        EXPECT_TRUE(Apply(arrived, GettingMessage(before)));
+        EXPECT_EQ(arrived.speed, speed);
+        arrived.speed = 0;
+        EXPECT_EQ(arrived, before);
+    }
+    CopyState state = before;
+    EXPECT_TRUE(Apply(state, SpeedMessage(UINT32_MAX)));
+    EXPECT_EQ(state.speed, static_cast<uint32_t>(INT32_MAX));
+    Msg wrong = SpeedMessage(1);
+    wrong.x = -1;
+    EXPECT_TRUE(Apply(state, wrong));
+    EXPECT_EQ(state.speed, 0U);
+}
+
+TEST(Copy, WithoutATransferThereIsNoSpeed)
+{
+    CopyState state;
+    EXPECT_TRUE(Apply(state, SpeedMessage(5)));
+    EXPECT_EQ(state, CopyState{});
+    for (const CopyState& end : {CopyState{}, CopyState{.getting = ThreeFiles, .broken = true}})
+    {
+        state = {.getting = ThreeFiles, .speed = 5};
+        EXPECT_TRUE(Apply(state, GettingMessage(end)));
+        EXPECT_EQ(state, end);
+        EXPECT_TRUE(Apply(state, SpeedMessage(5)));
+        EXPECT_EQ(state, end);
+    }
+}
+
+TEST(Copy, TheLimitsArriveAsTheyWereSent)
+{
+    for (const CopyLimits& limits : {CopyLimits{}, LargestLimits, CopyLimits{.gigabytes = 1, .files = 1}})
+    {
+        const Msg msg = LimitsMessage(limits);
+        EXPECT_EQ(msg.type, MsgType::Limits);
+        EXPECT_TRUE(IsAboutClipboard(msg.type));
+        EXPECT_EQ(LimitsOf(msg), limits);
+    }
+    EXPECT_EQ(LimitsOf(LimitsMessage({.gigabytes = INT32_MAX, .files = INT32_MAX})), LargestLimits);
+    for (const int nonsense : {0, -1, INT32_MIN})
+        EXPECT_EQ(LimitsOf(LimitsMessage({.gigabytes = nonsense, .files = nonsense})), (CopyLimits{.gigabytes = 1, .files = 1}));
+}
+
 TEST(Copy, GivingArrivesAsItWasSent)
 {
     for (const CopyInfo& info : {CopyInfo{}, OneText, OneFolder, CopyInfo{CopyKind::Files, 65535}})
@@ -131,7 +183,7 @@ TEST(Copy, OtherMessagesAndUnknownProblemsChangeNothing)
     for (int type = 0; type <= UINT8_MAX; ++type)
     {
         msg.type = static_cast<MsgType>(type);
-        if (msg.type == MsgType::Getting || msg.type == MsgType::Giving) continue;
+        if (msg.type == MsgType::Getting || msg.type == MsgType::Giving || msg.type == MsgType::Speed) continue;
         EXPECT_FALSE(Apply(state, msg)) << type;
     }
     msg.type = MsgType::Getting;
@@ -180,6 +232,7 @@ protected:
         uint64_t next = 0; // For the message after it.
         bool hasNext = false;
         std::atomic<uint64_t> granted{0}, offered{0};
+        std::vector<CopyLimits> limits; // Not in all: every computer hears them as soon as it is there.
     };
 
     CopyRouter::Computer Make(uint32_t number, Ip4 address, uint16_t port)
@@ -195,6 +248,13 @@ protected:
     // Has no lock of its own: the router never calls two at once, and tsan would see it.
     void Hear(Ear& ear, const Msg& msg)
     {
+        if (msg.type == MsgType::Limits)
+        {
+            EXPECT_FALSE(ear.hasNext) << "between a ticket and its message";
+            ear.limits.push_back(LimitsOf(msg));
+            return;
+        }
+        EXPECT_FALSE(ear.limits.empty()) << "they come before everything else";
         std::string text;
         switch (msg.type)
         {
@@ -781,6 +841,46 @@ TEST_F(CopyRouterTest, TheWindowShowsATransfer)
     for (const uint32_t number : {Host, First, Second}) EXPECT_THAT(Heard(number), IsEmpty()) << "only the window shows it";
 }
 
+TEST_F(CopyRouterTest, TheWindowShowsHowFastATransferIs)
+{
+    Copy(First, ThreeFiles);
+    GoTo(Second);
+    EXPECT_FALSE(router.Handle(Second, SpeedMessage(500))) << "nothing is coming there";
+    router.Handle(Second, GettingMessage({.copied = {}, .giving = {}, .getting = ThreeFiles, .current = 2, .percent = 90}));
+    EXPECT_TRUE(router.Handle(Second, SpeedMessage(500)));
+    EXPECT_FALSE(router.Handle(Second, SpeedMessage(500))) << "the same once more";
+    EXPECT_EQ(router.StateOf(Second).speed, 500U);
+    EXPECT_EQ(router.StateOf(First).speed, 0U);
+    router.Handle(Second, GettingMessage({}));
+    EXPECT_EQ(router.StateOf(Second).speed, 0U);
+}
+
+TEST_F(CopyRouterTest, EveryComputerKnowsTheLimits)
+{
+    const auto expect = [&](const std::vector<CopyLimits>& limits)
+    {
+        for (const uint32_t number : {Host, First, Second}) EXPECT_EQ(ears[number].limits, limits) << number;
+    };
+    expect({CopyLimits{}});
+    Tell();
+    GoTo(Second);
+    expect({CopyLimits{}});
+
+    constexpr CopyLimits More{.gigabytes = 2000, .files = 500'000};
+    router.SetLimits(More);
+    // Also who is paused now: nobody tells it later.
+    Pause(First);
+    Pause(First, false);
+    expect({CopyLimits{}, More});
+
+    // It has connected again, and this may be another one.
+    Disconnect(Second);
+    computers.push_back(Make(Stranger, SecondAddress, SecondPort));
+    Tell();
+    EXPECT_EQ(ears[Stranger].limits, std::vector{More});
+    EXPECT_EQ(ears[First].limits.size(), 2U);
+}
+
 TEST_F(CopyRouterTest, AnOldTransferIsStillShownAfterANewCopy)
 {
     Copy(First, ThreeFiles);
@@ -863,7 +963,7 @@ TEST_F(CopyRouterTest, AClientCannotPretendToBeTheHost)
     Copy(First, OneText);
     GoTo(Second);
     HeardAll();
-    for (const MsgType type : {MsgType::Ticket, MsgType::Grant, MsgType::Offer, MsgType::Listening, MsgType::Enter})
+    for (const MsgType type : {MsgType::Ticket, MsgType::Grant, MsgType::Offer, MsgType::Limits, MsgType::Listening, MsgType::Enter})
         EXPECT_FALSE(router.Handle(Second, TicketMessage(type, tickets[0])));
     for (const uint32_t number : {Host, First, Second}) EXPECT_THAT(Heard(number), IsEmpty());
     EXPECT_EQ(Shown(First), "copied 1 text");
@@ -874,7 +974,7 @@ TEST_F(CopyRouterTest, NonsenseDoesNotReachTheWindow)
 {
     GoTo(Second);
     constexpr std::array Numbers{INT32_MIN, -1, 0, 65536, INT32_MAX};
-    for (int type = 0; type <= static_cast<int>(MsgType::Call) + 3; ++type)
+    for (int type = 0; type <= static_cast<int>(MsgType::Limits) + 1; ++type)
         for (const int a : {0, 3, 4, 255})
             for (const int b : {0, 9, 10, 255})
                 for (const int32_t x : Numbers)
@@ -891,6 +991,7 @@ TEST_F(CopyRouterTest, NonsenseDoesNotReachTheWindow)
                         for (const CopyInfo& info : {state.copied, state.giving, state.getting})
                             ASSERT_LE(info.kind, CopyKind::Folder);
                         ASSERT_LE(state.percent, 100);
+                        ASSERT_LE(state.speed, static_cast<uint32_t>(INT32_MAX));
                         ASSERT_LE(state.problem, CopyProblem::Cancelled);
                     }
     CheckWhatEverybodyKnows();

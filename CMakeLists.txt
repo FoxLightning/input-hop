@@ -50,8 +50,8 @@ endif()
 add_library(InputHopCore STATIC
     src/core/Bridge.cpp src/core/ClientList.cpp src/core/Copy.cpp src/core/CopyRouter.cpp src/core/Crypto.cpp
     src/core/FileList.cpp src/core/GuestInput.cpp src/core/HostInput.cpp src/core/HostServer.cpp src/core/Link.cpp
-    src/core/Release.cpp src/core/Session.cpp src/core/Settings.cpp src/core/SharedClipboard.cpp src/core/Texts.cpp
-    src/core/Transfer.cpp src/core/Updater.cpp)
+    src/core/Release.cpp src/core/Session.cpp src/core/Settings.cpp src/core/SharedClipboard.cpp src/core/Speed.cpp
+    src/core/Texts.cpp src/core/Transfer.cpp src/core/Updater.cpp)
 target_include_directories(InputHopCore PUBLIC src/core)
 target_link_libraries(InputHopCore PUBLIC monocypher)
 if(MSVC)
@@ -131,16 +131,17 @@ else()
             COMMAND ${waylandScanner} private-code "${protocol}" "${protocolCode}/ext-data-control-v1.c"
             DEPENDS "${protocol}" VERBATIM)
         target_sources(InputHopCore PRIVATE
-            src/linux/Barriers.cpp src/linux/CapturedInput.cpp src/linux/FileMount.cpp src/linux/LinuxClipboard.cpp
-            src/linux/LinuxDesktop.cpp src/linux/LinuxKeys.cpp "${protocolCode}/ext-data-control-v1.c"
-            "${protocolCode}/ext-data-control-v1.h")
+            src/linux/Barriers.cpp src/linux/CapturedInput.cpp src/linux/CopiedData.cpp src/linux/FileMount.cpp
+            src/linux/LinuxClipboard.cpp src/linux/LinuxDesktop.cpp src/linux/LinuxKeys.cpp
+            "${protocolCode}/ext-data-control-v1.c" "${protocolCode}/ext-data-control-v1.h")
         target_include_directories(InputHopCore PUBLIC src/linux PRIVATE "${protocolCode}")
         target_link_libraries(InputHopCore PUBLIC PkgConfig::LIBEI PkgConfig::FUSE PkgConfig::WAYLAND)
 
         find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Network Widgets)
         add_executable(InputHop
-            src/linux/ClientTable.cpp src/linux/ComputerRow.cpp src/linux/Installation.cpp src/linux/LinuxCapture.cpp
-            src/linux/LinuxUpdates.cpp src/linux/main.cpp src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
+            src/linux/Awake.cpp src/linux/ClientTable.cpp src/linux/ComputerRow.cpp src/linux/Installation.cpp
+            src/linux/LinuxCapture.cpp src/linux/LinuxUpdates.cpp src/linux/main.cpp src/linux/PortalSession.cpp
+            src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
         target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Network Qt6::Widgets)
         qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.foxlightning.inputhop.png)

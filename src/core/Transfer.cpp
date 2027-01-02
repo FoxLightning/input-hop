@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <thread>
 #include <utility>
@@ -16,8 +17,9 @@ namespace
 enum class FrameType : uint32_t { Ask = 1, List, Want, Wait, Block, End, Skip, Fail, Part };
 
 constexpr size_t BlockSize = 256 * 1024;
-constexpr size_t MaxListSize = 64 << 20;
-constexpr size_t MaxWantSize = (MaxEntries + 7) / 8;
+// For as many files as anybody can allow, with paths of 240 characters on average.
+constexpr size_t MaxListSize = 128 << 20;
+constexpr size_t MaxWantSize = (LargestLimits.files + 7) / 8;
 constexpr std::chrono::milliseconds NewsInterval{250}, TurnInterval{20}, LookInterval{50};
 // For a program that reads a file while it comes: a piece for it is checked before it gets it. Ahead: so much is asked for before
 // it is needed, but only for what was read last, and not if that much lies in the memory already for all files together.
@@ -142,7 +144,8 @@ struct Range
 };
 
 GiveStep GiveFile(Session& session, const FileEntry& entry, const fs::path& place, const Range& range,
-                  std::vector<uint8_t>& block, const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+                  std::vector<uint8_t>& block, const std::function<void()>& onBlock, const std::function<bool()>& goOn,
+                  KeptHashes* hashes)
 {
     const auto fail = [&](CopyProblem problem) { return RefuseToGive(session, problem) ? GiveEnd::Done : GiveEnd::Silent; };
     std::error_code error;
@@ -155,24 +158,36 @@ GiveStep GiveFile(Session& session, const FileEntry& entry, const fs::path& plac
     }
     // Better now than after ten gigabytes.
     if (StampOf(before) != entry.stamp) return fail(CopyProblem::Changed);
-    Hash hash;
-    uint64_t at = range.whole ? 0 : range.from;
+    const uint64_t last = range.from + range.size;
+    // Only if the hash is that of the file from its start, and the file is large enough.
+    const bool keeps = hashes && (range.whole || !range.from) && last >= hashes->Left(0);
+    // Before anything is read: if the file changes meanwhile, nobody finds what is kept from now on.
+    const KeptHashes::File file{place, entry.size, entry.stamp, keeps ? ChangeTimeOf(place) : 0};
+    KeptHashes::Part done;
+    if (keeps) done = hashes->Find(file, range.from);
+    Hash& hash = done.hash;
+    uint64_t& at = done.size;
+    if (!range.whole) at = range.from;
     if (at) in.seekg(static_cast<std::streamoff>(at));
     auto heard = std::chrono::steady_clock::now();
-    while (at < range.from + range.size)
+    while (at < last)
     {
         if (!goOn()) return StopGiving(session);
         const bool isThere = at < range.from; // Only for the hash.
-        const uint64_t left = (isThere ? range.from : range.from + range.size) - at;
+        uint64_t left = (isThere ? range.from : last) - at;
+        if (keeps) left = std::min(left, hashes->Left(at));
         const auto now = static_cast<size_t>(std::min<uint64_t>(left, BlockSize));
         if (!in.read(reinterpret_cast<char*>(block.data()), static_cast<std::streamsize>(now))) return fail(CopyProblem::Changed);
         hash.Add(block.data(), now);
         at += now;
+        if (keeps) hashes->Add(file, done);
         if (isThere)
         {
             if (std::chrono::steady_clock::now() - heard < PatienceInterval) continue;
             heard = std::chrono::steady_clock::now();
             if (!AskForPatience(session)) return GiveEnd::Broken;
+            // It still gives, also if this takes some minutes.
+            onBlock();
             continue;
         }
         if (!SendFrame(session, FrameType::Block, block.data(), now)) return GiveEnd::Broken;
@@ -194,23 +209,24 @@ bool IsAnySet(const std::vector<uint8_t>& bits)
 }
 
 GiveStep GiveWanted(Session& session, const Given& given, const std::vector<uint8_t>& wanted, std::vector<uint8_t>& block,
-                    const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+                    const std::function<void()>& onBlock, const std::function<bool()>& goOn, KeptHashes* hashes)
 {
     const std::vector<FileEntry>& entries = given.list.entries;
     if (wanted.size() != (entries.size() + 7) / 8) return GiveEnd::Done;
     for (size_t i = 0; i < entries.size(); ++i)
     {
         if (!IsSet(wanted, i) || entries[i].folder) continue;
-        const GiveStep end = given.list.info.kind == CopyKind::Text
-                               ? GiveText(session, given.text, onBlock)
-                               : GiveFile(session, entries[i], given.places[i], {.size = entries[i].size}, block, onBlock, goOn);
+        const GiveStep end =
+            given.list.info.kind == CopyKind::Text
+                ? GiveText(session, given.text, onBlock)
+                : GiveFile(session, entries[i], given.places[i], {.size = entries[i].size}, block, onBlock, goOn, hashes);
         if (end) return end;
     }
     return {};
 }
 
 GiveStep GivePart(Session& session, const Given& given, const std::vector<uint8_t>& data, std::vector<uint8_t>& block,
-                  const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+                  const std::function<void()>& onBlock, const std::function<bool()>& goOn, KeptHashes* hashes)
 {
     PartData part;
     if (data.size() != sizeof(part) || given.list.info.kind == CopyKind::Text) return GiveEnd::Done;
@@ -219,7 +235,7 @@ GiveStep GivePart(Session& session, const Given& given, const std::vector<uint8_
     const FileEntry& entry = given.list.entries[part.entry];
     if (entry.folder || part.from > entry.size || part.size > entry.size - part.from) return GiveEnd::Done;
     const Range range{.from = part.from, .size = part.size, .whole = part.whole == 1};
-    return GiveFile(session, entry, given.places[part.entry], range, block, onBlock, goOn);
+    return GiveFile(session, entry, given.places[part.entry], range, block, onBlock, goOn, hashes);
 }
 
 bool SendPart(Session& session, size_t entry, const Range& range)
@@ -266,10 +282,30 @@ void RefuseToTake(Session& session)
 
 bool AskForPatience(Session& session) { return SendFrame(session, FrameType::Wait); }
 
-GiveEnd Give(Session& session, const Given& given, const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+KeptHashes::Part KeptHashes::Find(const File& file, uint64_t most) const
+{
+    const std::scoped_lock lock(m_mutex);
+    const auto known = m_hashes.find(file);
+    if (known == m_hashes.end()) return {};
+    const auto behind = known->second.upper_bound(most);
+    if (behind == known->second.begin()) return {};
+    const auto& [size, hash] = *std::prev(behind);
+    return {size, hash};
+}
+
+void KeptHashes::Add(const File& file, const Part& part)
+{
+    if (part.size % m_step) return;
+    const std::scoped_lock lock(m_mutex);
+    m_hashes[file].insert_or_assign(part.size, part.hash);
+}
+
+GiveEnd Give(Session& session, const Given& given, const std::function<void()>& onBlock, const std::function<bool()>& goOn,
+             KeptHashes* hashes)
 {
     const std::vector<uint8_t> list = ListToBytes(given.list);
     GiveEnd gone = GiveEnd::Silent;
+    if (list.size() > MaxListSize) return RefuseToGive(session, CopyProblem::TooLarge) ? GiveEnd::Done : gone;
     if (!SendFrame(session, FrameType::List, list.data(), list.size())) return gone;
     std::vector<uint8_t> block(given.list.info.kind == CopyKind::Text ? 0 : BlockSize); // One for all files.
     auto heard = std::chrono::steady_clock::now();
@@ -287,8 +323,8 @@ GiveEnd Give(Session& session, const Given& given, const std::function<void()>& 
         switch (frame.type)
         {
         case FrameType::Wait: break;
-        case FrameType::Want: end = GiveWanted(session, given, frame.data, block, onBlock, goOn); break;
-        case FrameType::Part: end = GivePart(session, given, frame.data, block, onBlock, goOn); break;
+        case FrameType::Want: end = GiveWanted(session, given, frame.data, block, onBlock, goOn, hashes); break;
+        case FrameType::Part: end = GivePart(session, given, frame.data, block, onBlock, goOn, hashes); break;
         default: return GiveEnd::Done; // End, or it does not keep to the rules.
         }
         if (end) return *end;
@@ -297,9 +333,9 @@ GiveEnd Give(Session& session, const Given& given, const std::function<void()>& 
 }
 
 Fetch::Fetch(uint64_t ticket, const CopyInfo& info, fs::path folder, std::shared_ptr<Fetch> old, std::function<void()> onNews,
-             bool everything, bool names, std::function<Room(uint64_t)> roomFor)
+             bool everything, bool names, std::function<Room(uint64_t)> roomFor, const CopyLimits& limits)
     : m_ticket(ticket), m_isText(info.kind == CopyKind::Text), m_hasNames(names), m_folder(std::move(folder)),
-      m_onNews(std::move(onNews)), m_roomFor(std::move(roomFor)), m_info(info), m_old(LastWithFiles(old))
+      m_onNews(std::move(onNews)), m_roomFor(std::move(roomFor)), m_limits(limits), m_info(info), m_old(LastWithFiles(old))
 {
     if (everything) m_begun = m_madeAt;
 }
@@ -331,6 +367,23 @@ void Fetch::Abandon()
     Cancel();
 }
 
+void Fetch::StopForNow()
+{
+    {
+        const std::scoped_lock lock(m_mutex);
+        // After Cancel there is nothing any more.
+        if (m_state == State_::Done || m_state == State_::Failed) return;
+        m_stoppedForNow = true;
+    }
+    Cancel();
+}
+
+bool Fetch::IsStoppedForNow() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_stoppedForNow;
+}
+
 // After a broken connection the files that were complete are still good. After Cancel there are none, but the one before it may
 // have some.
 std::shared_ptr<Fetch> Fetch::LastWithFiles(const std::shared_ptr<Fetch>& fetch)
@@ -354,6 +407,7 @@ bool Fetch::Receive(Session& session, const std::function<bool()>& myTurn)
         {
             m_socket = session.socket;
             m_isConnected = true;
+            m_speed = {};
         }
         if (!ended && !again) m_firstNumber = session.number;
     }
@@ -440,7 +494,10 @@ uint64_t Fetch::FirstNumber() const
 }
 
 // Nothing of it is kept then, not even what was complete. Needs m_mutex.
-bool Fetch::IsDeleted() const { return m_dropped || m_problem == CopyProblem::Cancelled || m_problem == CopyProblem::NoSpace; }
+bool Fetch::IsDeleted() const
+{
+    return m_dropped || (m_problem == CopyProblem::Cancelled && !m_stoppedForNow) || m_problem == CopyProblem::NoSpace;
+}
 
 bool Fetch::Drop(std::chrono::milliseconds unused)
 {
@@ -449,6 +506,12 @@ bool Fetch::Drop(std::chrono::milliseconds unused)
     if (!over || m_holds || Clock::now() - std::max(m_endedAt, m_heldAt) < unused || !CountBytes()) return false;
     m_dropped = true;
     return true;
+}
+
+bool Fetch::Has(const fs::path& top) const
+{
+    std::error_code error;
+    return !IsText() && fs::equivalent(m_folder, top.parent_path(), error);
 }
 
 bool Fetch::IsDropped() const
@@ -539,7 +602,7 @@ bool Fetch::TakeList(Session& session, std::vector<uint8_t>& wanted)
     std::vector<bool> takes;
     // What was offered as files must not turn out to be text, and the other way round: the system was told already.
     const ListProblem problem =
-        (list.info.kind == CopyKind::Text) == IsText() ? CheckList(list, OwnNameRules, takes) : ListProblem::Refused;
+        (list.info.kind == CopyKind::Text) == IsText() ? CheckList(list, OwnNameRules, takes, m_limits) : ListProblem::Refused;
     if (problem != ListProblem::None)
     {
         Fail(problem == ListProblem::TooLarge ? CopyProblem::TooLarge : CopyProblem::Refused);
@@ -668,6 +731,7 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
         m_lost.assign(m_entries.size(), false);
         m_leftOut = leftOut;
         m_state = State_::Listed;
+        m_listedAt = Clock::now();
     }
     TellWaiting();
     return true;
@@ -831,14 +895,14 @@ struct Fetch::Piece
 };
 
 // Needs m_mutex. True: the files were read, as far as somebody wanted them.
-bool Fetch::NobodyReads() const
+bool Fetch::NobodyReads()
 {
     if (!m_readers.empty()) return false;
     if (!m_users || m_isEnough) return true;
-    for (size_t i = 0; i < m_entries.size(); ++i)
-        if (!m_there[i] && !m_lost[i])
-            return Clock::now() - std::max(m_lastReader, m_begun.value_or(m_madeAt)) > (m_holds ? LongestQuestion : ReadersPause);
-    return true;
+    // Not from the beginning: this comes after every file.
+    while (m_firstMissing < m_entries.size() && (m_there[m_firstMissing] || m_lost[m_firstMissing])) ++m_firstMissing;
+    return m_firstMissing == m_entries.size()
+        || Clock::now() - std::max(m_lastReader, m_begun.value_or(m_madeAt)) > (m_holds ? LongestQuestion : ReadersPause);
 }
 
 // Needs m_mutex. One for each in turn, so that none has to wait for all the others.
@@ -952,6 +1016,7 @@ bool Fetch::TakePiece(Session& session, const Piece& piece)
         const uint64_t read = skipped ? whole : end;
         if (read > m_read[piece.entry]) m_bytes += read - std::exchange(m_read[piece.entry], read);
         if (!skipped && end == whole) m_there[piece.entry] = true;
+        if (!skipped) m_speed.Add(Clock::now(), piece.size);
         const auto reader = m_readers.find(piece.reader);
         if (!skipped && reader != m_readers.end() && reader->second->m_jumps == piece.jumps)
         {
@@ -1065,6 +1130,7 @@ void Fetch::Advance(uint64_t bytes)
         m_bytes += bytes;
         m_currentBytes += bytes;
         const auto now = Clock::now();
+        m_speed.Add(now, bytes);
         news = now - m_toldAt > NewsInterval;
         if (news) m_toldAt = now;
     }
@@ -1289,6 +1355,7 @@ CopyState Fetch::State() const
     state.current = m_topOf[std::min(m_current, m_topOf.size() - 1)];
     state.percent = static_cast<uint8_t>(m_total ? m_bytes * 100 / m_total : 100);
     state.broken = m_state == State_::Listed && m_brokenSince && !m_isConnected;
+    if (m_state == State_::Listed && m_isConnected) state.speed = m_speed.Get(Clock::now());
     return state;
 }
 
@@ -1303,6 +1370,12 @@ uint64_t Fetch::RoomForTheRest() const
     const std::scoped_lock lock(m_mutex);
     if (m_state != State_::Listed || !m_begun || IsText()) return 0;
     return (m_total - std::min(m_bytes, m_total)) * (m_direct ? 1 : 2);
+}
+
+Fetch::Clock::time_point Fetch::ListedAt() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_listedAt.value_or(Clock::now());
 }
 
 Fetch::Clock::time_point Fetch::EndedAt() const

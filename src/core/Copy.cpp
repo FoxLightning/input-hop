@@ -16,6 +16,11 @@ CopyKind ToCopyKind(uint8_t number)
     return number <= static_cast<uint8_t>(CopyKind::Folder) ? static_cast<CopyKind>(number) : CopyKind::None;
 }
 
+bool IsGoingOn(const CopyState& state)
+{
+    return state.getting.kind != CopyKind::None || state.giving.kind != CopyKind::None;
+}
+
 Msg GettingMessage(const CopyState& state)
 {
     Msg msg;
@@ -25,6 +30,14 @@ Msg GettingMessage(const CopyState& state)
     msg.reserved = state.waiting;
     msg.x = Pair(state.current, state.getting.count);
     msg.y = state.percent;
+    return msg;
+}
+
+Msg SpeedMessage(uint32_t speed)
+{
+    Msg msg;
+    msg.type = MsgType::Speed;
+    msg.x = static_cast<int32_t>(std::min<uint32_t>(speed, INT32_MAX));
     return msg;
 }
 
@@ -45,6 +58,12 @@ bool Apply(CopyState& state, const Msg& msg)
         state.giving = {ToCopyKind(msg.a), static_cast<uint16_t>(Low(x))};
         return true;
     }
+    const auto isComing = [&] { return state.getting.kind != CopyKind::None && !state.broken; };
+    if (msg.type == MsgType::Speed)
+    {
+        state.speed = isComing() ? static_cast<uint32_t>(std::max(msg.x, 0)) : 0;
+        return true;
+    }
     if (msg.type != MsgType::Getting || msg.b > static_cast<uint8_t>(CopyProblem::Cancelled)) return false;
     state.getting = {ToCopyKind(msg.a & ~BrokenBit), static_cast<uint16_t>(Low(x))};
     state.broken = msg.a & BrokenBit;
@@ -52,6 +71,7 @@ bool Apply(CopyState& state, const Msg& msg)
     state.percent = static_cast<uint8_t>(std::clamp(msg.y, 0, 100));
     state.waiting = msg.reserved;
     state.problem = static_cast<CopyProblem>(msg.b);
+    if (!isComing()) state.speed = 0;
     return true;
 }
 
@@ -85,4 +105,18 @@ CopyInfo OfferedCopy(const Msg& msg) { return {ToCopyKind(msg.a), static_cast<ui
 Place OfferedPlace(const Msg& msg)
 {
     return {static_cast<uint32_t>(msg.x), static_cast<uint16_t>(Low(static_cast<uint32_t>(msg.y)))};
+}
+
+Msg LimitsMessage(const CopyLimits& limits)
+{
+    Msg msg;
+    msg.type = MsgType::Limits;
+    msg.x = limits.gigabytes;
+    msg.y = limits.files;
+    return msg;
+}
+
+CopyLimits LimitsOf(const Msg& msg)
+{
+    return {.gigabytes = std::clamp(msg.x, 1, LargestLimits.gigabytes), .files = std::clamp(msg.y, 1, LargestLimits.files)};
 }

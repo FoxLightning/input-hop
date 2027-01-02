@@ -70,6 +70,9 @@ public:
     [[nodiscard]] Progress Now() const;
     // Ends the transfer that Now shows. The next one begins.
     void Cancel();
+    // To be called again and again, and must not wait. If nothing comes any more, the speed changes without any news. A client does
+    // it by itself.
+    void Refresh();
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -119,6 +122,7 @@ private:
     [[nodiscard]] Room RoomFor(uint64_t size) const;
     void DeleteLeftovers();
     void DropFiles(std::chrono::milliseconds unused);
+    [[nodiscard]] std::unique_ptr<Fetch::Hold> HoldReceived(const Given& given) const;
     void KeepClean(const TimePtr& time);
     bool GetDirectly(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch, Place& last);
     void GetByCall(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch);
@@ -163,6 +167,7 @@ private:
     Ip4 m_host = 0; // 0 while a client is not connected.
     uint32_t m_connections = 0; // Grows with every Connected.
     uint64_t m_nextTicket = 0; // For the message after it.
+    CopyLimits m_limits; // From the host. 5.0.0 and the published 5.0.1 do not tell them.
     // What was copied here last.
     CopyInfo m_own;
     int32_t m_ownNumber = 0;
@@ -176,7 +181,8 @@ private:
     struct Kept
     {
         uint64_t ticket = 0;
-        std::shared_ptr<const Given> given;
+        std::shared_ptr<const Given> given; // Made anew for every connection, if it can be.
+        std::shared_ptr<KeptHashes> hashes; // For all of them.
         int running = 0;
         Clock::time_point until; // If nobody comes back.
     };
@@ -207,6 +213,7 @@ private:
 
     std::mutex
         m_promiseMutex; // Held while the system gets a promise or loses it, so that none comes after the end. Before m_mutex.
+    std::atomic<int64_t> m_refreshedAt{0}; // As Clock counts.
     std::mutex m_tellMutex; // Held while telling, so that the order is right. Before m_mutex.
     CopyState m_told;
 };

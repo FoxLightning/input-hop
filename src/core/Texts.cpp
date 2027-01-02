@@ -47,7 +47,16 @@ std::wstring GettingText(const CopyState& state)
     return L"Inserting " + (several ? std::to_wstring(state.current) + L"/" : L"") + CountText(state.getting);
 }
 
-std::wstring PercentText(const CopyState& state) { return L" " + std::to_wstring(state.percent) + L"%"; }
+std::wstring PercentText(const CopyState& state) { return std::to_wstring(state.percent) + L"%"; }
+
+// speed: KB per second.
+std::wstring SpeedText(uint32_t speed)
+{
+    if (speed < 1024) return std::to_wstring(speed) + L" KB/s";
+    const uint64_t tenths = (uint64_t{speed} * 10 + 512) / 1024;
+    if (tenths < 100) return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10) + L" MB/s";
+    return std::to_wstring((uint64_t{speed} + 512) / 1024) + L" MB/s";
+}
 }
 
 std::wstring TitleText(bool test) { return std::wstring(L"InputHop " INPUTHOP_VERSION) + TestMark(test); }
@@ -189,11 +198,16 @@ std::wstring ClientText(const ClientState& client, const PingStats& ping, bool r
 
 const wchar_t* PauseText(bool paused) { return paused ? L"Resume" : L"Pause"; }
 
+std::wstring AmountText(const CopyState& state)
+{
+    return PercentText(state) + (state.speed ? L", " + SpeedText(state.speed) : L"");
+}
+
 std::wstring CopyText(const CopyState& state)
 {
-    if (state.getting.kind != CopyKind::None && state.broken) return L"Connection lost," + PercentText(state);
+    if (state.getting.kind != CopyKind::None && state.broken) return L"Connection lost, " + PercentText(state);
     if (state.getting.kind != CopyKind::None)
-        return GettingText(state) + PercentText(state) + (state.waiting ? L", +" + std::to_wstring(state.waiting) : L"");
+        return GettingText(state) + L" " + AmountText(state) + (state.waiting ? L", +" + std::to_wstring(state.waiting) : L"");
     if (state.giving.kind != CopyKind::None) return L"Copying " + CountText(state.giving);
     if (state.problem != CopyProblem::None && state.problem != CopyProblem::LeftOut && state.problem != CopyProblem::Cancelled)
         return L"Not inserted";
@@ -210,7 +224,7 @@ std::wstring CopyProblemText(CopyProblem problem)
         return L"Not inserted: the two computers cannot connect to each other. Allow InputHop in the firewall of one of them.";
     case CopyProblem::Gone: return L"Not inserted: the other computer does not have it any more.";
     case CopyProblem::Lost: return L"Not inserted: the connection to the other computer has ended.";
-    case CopyProblem::TooLarge: return L"Not inserted: it is too large.";
+    case CopyProblem::TooLarge: return L"Not inserted: it is too large. The limit for files is in the settings of the host.";
     case CopyProblem::NoSpace: return L"Not inserted: there is not enough free space. How much stays free is in the settings.";
     case CopyProblem::Changed: return L"Not inserted: a file has changed in the meantime. Copy it again.";
     case CopyProblem::Disk: return L"Not inserted: the files cannot be written.";
@@ -245,6 +259,13 @@ std::wstring ProgressText(const CopyState& state, const std::wstring& from)
 {
     if (state.broken) return L"Connection lost. Trying again...";
     return GettingText(state) + (from.empty() ? L"" : L" from " + from);
+}
+
+std::wstring ReadyText(const CopyInfo& info, const std::wstring& from, bool isInClipboard)
+{
+    const std::wstring what = CountText(info) + (from.empty() ? L"" : L" from " + from);
+    if (isInClipboard) return L"Here now: " + what + L". Paste once more.";
+    return L"Here now, but not in the clipboard any more: " + what + L". Press " + PutBackText + L", then paste once more.";
 }
 
 std::wstring WaitingText(const CopyState& state)

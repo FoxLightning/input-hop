@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Clipboard.h"
+#include "CopiedData.h"
 
 class Fetch;
 struct wl_display;
@@ -42,6 +43,7 @@ public:
     void Unwatch() override;
     std::optional<std::string> ReadText() override;
     std::vector<std::filesystem::path> ReadFiles() override;
+    CopyProblem ReadProblem() override;
     void Offer(const CopyInfo& info, GetCopy get) override;
     void Withdraw() override;
     // Programs see them through FileMount.
@@ -73,7 +75,7 @@ private:
     void PutAnew(const PromisePtr& promise);
     void TidyUp();
     void TakeSelection(Content content);
-    [[nodiscard]] std::string Read(const Content& content, const char* type) const;
+    [[nodiscard]] PipeData Read(const Content& content, const char* type, size_t most, std::chrono::milliseconds patience) const;
     void Answer(const PromisePtr& promise, const std::string& type, int pipe);
     void AnswerText(const PromisePtr& promise, Pipe& pipe);
     void AnswerFiles(const PromisePtr& promise, Pipe& pipe);
@@ -115,9 +117,7 @@ private:
     std::shared_ptr<Gate> m_gate; // For the promises since Watch.
     uint32_t m_mountNumber = 0;
     // What somebody has copied here. Read at once: on Wayland it is gone when its program ends.
-    CopyInfo m_own;
-    std::string m_text;
-    std::vector<std::filesystem::path> m_files;
+    CopiedData m_own;
     bool m_secret = false; // From a password manager.
 
     std::mutex m_copyMutex; // Held while m_onCopy is called, so that it is not called after Unwatch.

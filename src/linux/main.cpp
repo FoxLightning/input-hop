@@ -17,6 +17,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSettings>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QTimer>
@@ -37,6 +38,7 @@
 #include <utility>
 #include <vector>
 
+#include "Awake.h"
 #include "Bridge.h"
 #include "ClientTable.h"
 #include "ComputerRow.h"
@@ -207,6 +209,7 @@ private:
     QAction* m_menuStart = nullptr;
     QSystemTrayIcon m_tray;
     uint32_t m_lateTexts = 0; // Of which the user has heard.
+    Awake m_awake;
     std::optional<QStringList> m_next;
 };
 
@@ -441,6 +444,7 @@ void Window::ClientsChanged()
     ShowComputers();
     ShowLateText();
     ShowUpdate();
+    m_awake.Set(IsGoingOn(m_bridge.Clipboard().Now().state));
 }
 
 void Window::ShowUpdate()
@@ -617,8 +621,18 @@ void Window::EditSettings()
     ahead->setChecked(s.textAhead);
     auto* aheadHint = new QLabel(QString::fromWCharArray(TextAheadHintText));
     aheadHint->setWordWrap(true);
-    // And this only on the host.
-    for (QWidget* part : {static_cast<QWidget*>(ahead), static_cast<QWidget*>(aheadHint)}) part->setEnabled(m_isHost);
+    // Only digits: in a text, 200 000 would be 200.
+    const auto number = [](int value, int most)
+    {
+        auto* field = new QSpinBox;
+        field->setRange(1, most);
+        field->setValue(value);
+        return field;
+    };
+    auto* gigabytes = number(s.limits.gigabytes, LargestLimits.gigabytes);
+    auto* files = number(s.limits.files, LargestLimits.files);
+    // And these only on the host.
+    for (QWidget* part : std::initializer_list<QWidget*>{ahead, aheadHint, gigabytes, files}) part->setEnabled(m_isHost);
     auto* keep = new QLineEdit(QString::number(s.keepMinutes));
     auto* leaveFree = new QLineEdit(QString::number(s.leaveFreeGb));
     auto* received = new QLabel(QString::fromStdWString(ReceivedFilesText(m_bridge.Clipboard().SizeOfFiles())));
@@ -644,6 +658,8 @@ void Window::EditSettings()
     form->addRow(clipboard);
     form->addRow(ahead);
     form->addRow(aheadHint);
+    form->addRow(QString::fromWCharArray(LimitGigabytesText), gigabytes);
+    form->addRow(QString::fromWCharArray(LimitFilesText), files);
     form->addRow(QString::fromWCharArray(KeepFilesText), keep);
     form->addRow(QString::fromWCharArray(LeaveFreeText), leaveFree);
     form->addRow(received, clean);
@@ -658,6 +674,7 @@ void Window::EditSettings()
     s.checkUpdates = updates->isChecked();
     s.shareClipboard = clipboard->isChecked();
     s.textAhead = ahead->isChecked();
+    s.limits = {.gigabytes = gigabytes->value(), .files = files->value()};
     s.keepMinutes = ParseKeepMinutes(keep->text().toStdWString(), s.keepMinutes);
     s.leaveFreeGb = ParseLeaveFree(leaveFree->text().toStdWString(), s.leaveFreeGb);
     SaveSettings(m_store, s);

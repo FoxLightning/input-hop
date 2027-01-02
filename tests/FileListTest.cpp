@@ -266,18 +266,33 @@ TEST_F(FindFilesTest, AsksNoMoreAfterTheFirstNo)
 TEST_F(FindFilesTest, StopsWhenThereAreTooMany)
 {
     Write(files / "a", "");
+    constexpr size_t Most = CopyLimits{}.files;
     int asked = 0;
-    const CopyList list = FindFiles(std::vector(MaxEntries + 1000, files / "a"), places,
+    const CopyList list = FindFiles(std::vector(Most + 1000, files / "a"), places,
                                     [&]
                                     {
                                         ++asked;
                                         return true;
                                     });
-    EXPECT_EQ(list.entries.size(), MaxEntries + 1) << "one too many, so that the caller sees it";
+    EXPECT_EQ(list.entries.size(), Most + 1) << "one too many, so that the caller sees it";
     EXPECT_EQ(places.size(), list.entries.size());
-    EXPECT_EQ(asked, static_cast<int>(MaxEntries + 1));
+    EXPECT_EQ(asked, static_cast<int>(Most + 1));
     EXPECT_EQ(list.info.count, 0xFFFF);
     EXPECT_EQ(Check(list), ListProblem::TooLarge);
+}
+
+TEST_F(FindFilesTest, StopsAtTheLimitOfTheUser)
+{
+    for (const char* name : {"a", "b", "c"}) Write(files / name);
+    const std::vector<fs::path> copied{files / "a", files / "b", files / "c"};
+    const auto count = [&](int most)
+    {
+        std::vector<fs::path> found;
+        return FindFiles(copied, found, [] { return true; }, most).entries.size();
+    };
+    EXPECT_EQ(count(1), 2U) << "one too many, so that the caller sees it";
+    EXPECT_EQ(count(2), 3U);
+    EXPECT_EQ(count(3), 3U);
 }
 
 // On Windows only an administrator may make links.
@@ -453,8 +468,10 @@ TEST(CheckListTest, RefusesAListOfNothing)
 
 TEST(CheckListTest, RefusesTooLargeFiles)
 {
-    EXPECT_EQ(Check(Files({File("a", MaxFilesSize)})), ListProblem::None);
-    EXPECT_EQ(Check(Files({File("a", MaxFilesSize), File("b", 1)})), ListProblem::TooLarge);
+    constexpr uint64_t Most = uint64_t{256} << 30;
+    EXPECT_EQ(CopyLimits{}.Bytes(), Most);
+    EXPECT_EQ(Check(Files({File("a", Most)})), ListProblem::None);
+    EXPECT_EQ(Check(Files({File("a", Most), File("b", 1)})), ListProblem::TooLarge);
     // A sum that overflows would be 0, 4 and 1.
     EXPECT_EQ(Check(Files({File("a", UINT64_MAX), File("b", 1)})), ListProblem::TooLarge);
     EXPECT_EQ(Check(Files({File("a", UINT64_MAX), File("b", 5)})), ListProblem::TooLarge);
@@ -463,13 +480,35 @@ TEST(CheckListTest, RefusesTooLargeFiles)
     EXPECT_EQ(TotalSize({}), 0U);
 }
 
+TEST(CheckListTest, TheUserCanChangeTheLimits)
+{
+    const auto check = [](const CopyList& list, const CopyLimits& limits)
+    {
+        std::vector<bool> takes;
+        return CheckList(list, {}, takes, limits);
+    };
+    constexpr uint64_t Gb = uint64_t{1} << 30;
+    const CopyList large = Files({File("a", 300 * Gb), File("b", 200 * Gb)});
+    EXPECT_EQ(check(large, {}), ListProblem::TooLarge);
+    EXPECT_EQ(check(large, {.gigabytes = 499}), ListProblem::TooLarge);
+    EXPECT_EQ(check(large, {.gigabytes = 500}), ListProblem::None);
+    EXPECT_EQ(check(large, {.gigabytes = 500, .files = 2}), ListProblem::None);
+    EXPECT_EQ(check(large, {.gigabytes = 500, .files = 1}), ListProblem::TooLarge);
+    EXPECT_EQ(check(Files({File("a", 10'000 * Gb)}), LargestLimits), ListProblem::None);
+    EXPECT_EQ(check(Files({File("a", 10'000 * Gb + 1)}), LargestLimits), ListProblem::TooLarge);
+    // A program stands still while it waits for a text, so nobody can change that.
+    EXPECT_EQ(check(Text({File("", MaxTextSize + 1)}), LargestLimits), ListProblem::TooLarge);
+    EXPECT_EQ(check(Text({File("", MaxTextSize)}), {.gigabytes = 1, .files = 1}), ListProblem::None);
+}
+
 TEST(CheckListTest, RefusesTooManyFiles)
 {
+    constexpr size_t Most = CopyLimits{}.files;
     std::vector<FileEntry> entries;
-    entries.reserve(MaxEntries + 1);
-    for (size_t i = 0; i < MaxEntries; ++i) entries.push_back(File(std::to_string(i), 0));
+    entries.reserve(Most + 1);
+    for (size_t i = 0; i < Most; ++i) entries.push_back(File(std::to_string(i), 0));
     CopyList list = Files(std::move(entries));
-    EXPECT_EQ(Takes(list), std::vector<bool>(MaxEntries, true));
+    EXPECT_EQ(Takes(list), std::vector<bool>(Most, true));
     list.entries.push_back(File("one more", 0));
     EXPECT_EQ(Check(list), ListProblem::TooLarge);
 }

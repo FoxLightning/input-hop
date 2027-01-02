@@ -451,8 +451,8 @@ bool FileMount::Take(const Read& read, std::vector<char>& bytes)
     return true;
 }
 
-// Somebody opens a file again after a failure or Cancel: that is another paste, or Retry in the window of Dolphin. Or what had
-// come was deleted since then. Only while a file is open.
+// Somebody opens a file again after a failure or Cancel: that is another paste, or Retry in the window of Dolphin. Or the next file
+// after a long question. Or what had come was deleted since then. Only while a file is open.
 void FileMount::TryAgain()
 {
     const std::scoped_lock lock(m_mutex);
@@ -470,7 +470,7 @@ void FileMount::Tick()
 {
     std::vector<Read> old;
     std::shared_ptr<Fetch> unwanted;
-    bool outdated = false;
+    bool outdated = false, early = false;
     {
         const std::scoped_lock lock(m_mutex);
         const auto now = Clock::now();
@@ -482,14 +482,17 @@ void FileMount::Tick()
                           old.push_back(read);
                           return true;
                       });
-        const auto patience = m_early ? m_times.afterCancel : m_times.afterAll;
+        early = m_early;
+        const auto patience = early ? m_times.afterCancel : m_times.afterAll;
         if (!m_opened && m_fetch->Begun() && !m_fetch->Ended() && now - m_closedAt > patience) unwanted = m_fetch;
         outdated = m_outdated
                 || (m_fetch->Failed() && m_fetch->Problem() == CopyProblem::Changed
                     && now - m_fetch->EndedAt() > m_times.afterFailure);
     }
     for (const Read& read : old) fuse_reply_err(read.request, EINTR);
-    if (unwanted) unwanted->Cancel();
+    if (unwanted && early) unwanted->Cancel();
+    // Or Dolphin is still asking. When it opens the next file, TryAgain goes on with what is there.
+    else if (unwanted) unwanted->StopForNow();
     if (outdated && m_onOutdated) std::exchange(m_onOutdated, nullptr)();
 }
 

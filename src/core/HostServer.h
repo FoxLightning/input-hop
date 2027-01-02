@@ -75,6 +75,8 @@ public:
         m_clipboardOn = on;
     }
     void SetTextAhead(bool ahead) { m_router.SetTextAhead(ahead); }
+    // For all computers.
+    void SetLimits(const CopyLimits& limits) { m_router.SetLimits(limits); }
     // From the clipboard of this computer.
     void HandleClipboard(const Msg& msg);
     // What is with the clipboard of this computer.

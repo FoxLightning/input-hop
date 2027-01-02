@@ -16,6 +16,7 @@
 #include "Copy.h"
 #include "FileList.h"
 #include "Session.h"
+#include "Speed.h"
 
 // One transfer over its own connection, and the computer that connects begins:
 //
@@ -31,7 +32,7 @@
 //
 // If the connection breaks, the one that has made it makes another one, and the list comes again. Then only what is missing is
 // wanted, and of the file that was on its way the rest. The hash at its end is that of the whole file all the same, so what came
-// before the break is checked too.
+// before the break is checked too. For that the other side does not read a large file from its start again, see KeptHashes.
 //
 // Everything is encrypted. A frame is its type and size, and then that many bytes.
 
@@ -56,6 +57,39 @@ struct Given
     std::vector<std::filesystem::path> places; // For each entry. Empty for text.
     std::string text;
 };
+// While a large file is given, its hash so far is kept after every step. If the connection breaks, the file is read again from the
+// last of them, and not from its start. For several threads at once: several computers may get the same copy.
+class KeptHashes
+{
+public:
+    explicit KeptHashes(uint64_t step = uint64_t{1} << 30) : m_step(step) {}
+
+    // A file before anything was read of it. If something is different later, what was kept of it is not for that one.
+    struct File
+    {
+        std::filesystem::path place;
+        uint64_t size = 0;
+        int64_t stamp = 0;  // See FileEntry. Programs can put this time back.
+        int64_t change = 0; // See ChangeTimeOf.
+        auto operator<=>(const File&) const = default;
+    };
+    struct Part
+    {
+        uint64_t size = 0; // From the start of the file.
+        Hash hash;
+    };
+    // The largest one that is not larger than most. Nothing was kept: an empty one.
+    [[nodiscard]] Part Find(const File& file, uint64_t most) const;
+    // Only what ends with a step is kept.
+    void Add(const File& file, const Part& part);
+    // From here to the end of the step.
+    [[nodiscard]] uint64_t Left(uint64_t at) const { return m_step - at % m_step; }
+
+private:
+    const uint64_t m_step;
+    mutable std::mutex m_mutex;
+    std::map<File, std::map<uint64_t, Hash>> m_hashes;
+};
 enum class GiveEnd {
     Done,   // The other side has everything or does not want it, or it must not go on.
     Broken, // It has gone without a word, and may want the rest with another connection.
@@ -63,9 +97,10 @@ enum class GiveEnd {
 };
 // onBlock: again and again while something is being sent. goOn: is asked again and again, also while the other side wants nothing.
 // False: stop, and the other side hears that nothing more will come.
+// hashes: the same for every connection with this copy. Null: after a broken one every file is read from its start.
 GiveEnd Give(
     Session& session, const Given& given, const std::function<void()>& onBlock,
-    const std::function<bool()>& goOn = [] { return true; });
+    const std::function<bool()>& goOn = [] { return true; }, KeptHashes* hashes = nullptr);
 // False if the other side may not have heard it.
 bool RefuseToGive(Session& session, CopyProblem problem);
 // The same for the computer that gets it: nobody wants it any more. Otherwise the other side would come back.
@@ -82,6 +117,8 @@ constexpr std::chrono::seconds TextPatience{2};
 constexpr std::chrono::seconds PatienceInterval{3};
 // How long a transfer waits for another connection when its own has broken.
 constexpr std::chrono::seconds BrokenTime{120};
+// So long no computer falls asleep after a transfer: its connection may only have broken.
+constexpr std::chrono::seconds AwakeTime{180};
 
 enum class Arrival { Yes, NotYet, Never };
 
@@ -102,8 +139,10 @@ public:
     // everything: the content is wanted at once. Otherwise only the list, until somebody begins.
     // names: the files have their names in the folder, and the folders are there too. Otherwise see SystemClipboard::NeedsNames.
     // roomFor: where files of this size together go. Empty: always to the folder.
+    // limits: a list with more than that is refused.
     Fetch(uint64_t ticket, const CopyInfo& info, std::filesystem::path folder, std::shared_ptr<Fetch> old,
-          std::function<void()> onNews, bool everything = true, bool names = true, std::function<Room(uint64_t)> roomFor = {});
+          std::function<void()> onNews, bool everything = true, bool names = true, std::function<Room(uint64_t)> roomFor = {},
+          const CopyLimits& limits = {});
     ~Fetch();
     Fetch(const Fetch&) = delete;
     Fetch& operator=(const Fetch&) = delete;
@@ -145,12 +184,18 @@ public:
     void Cancel() { Fail(CopyProblem::Cancelled); }
     // The same, but leaves the files until this object goes: with many files it takes a while to delete them.
     void Abandon();
+    // Nobody reads any more, but the program may only be asking its user something. As Cancel, but the files that are complete
+    // stay, and another paste gets only the others.
+    void StopForNow();
+    [[nodiscard]] bool IsStoppedForNow() const;
     // The files are not needed any more: from now on it is as if they were gone, and a later paste has to get them again.
     // DeleteFiles has to follow, and may take a while. False: there are none, they still come, or somebody has a Hold or has had
     // one within this time.
     bool Drop(std::chrono::milliseconds unused);
     [[nodiscard]] bool IsDropped() const;
     void DeleteFiles();
+    // Whether something that was copied lies there.
+    [[nodiscard]] bool Has(const std::filesystem::path& top) const;
     // How many bytes are in the folder.
     [[nodiscard]] uint64_t SizeOnDisk() const;
 
@@ -160,13 +205,15 @@ public:
     // None: it has not failed. LeftOut is no failure.
     [[nodiscard]] CopyProblem Problem() const;
     [[nodiscard]] bool Failed() const;
-    // getting, current, percent and problem.
+    // getting, current, percent, speed and problem.
     [[nodiscard]] CopyState State() const;
     [[nodiscard]] std::string From() const; // The name of the computer with the copy, if it is known already.
     using Clock = std::chrono::steady_clock;
     // Since when the content is wanted. None: only the list.
     [[nodiscard]] std::optional<Clock::time_point> Begun() const;
     [[nodiscard]] Clock::time_point MadeAt() const { return m_madeAt; }
+    // Since when the list is there. Now, if it is still on its way: with very many files that takes a while.
+    [[nodiscard]] Clock::time_point ListedAt() const;
     [[nodiscard]] Clock::time_point EndedAt() const;
     // How much room this computer needs for what still comes, if it has begun: the program that pastes makes a copy of its own.
     [[nodiscard]] uint64_t RoomForTheRest() const;
@@ -200,7 +247,7 @@ private:
     struct Piece;
     std::vector<Piece> NextPieces(size_t most);
     bool TakePiece(Session& session, const Piece& piece);
-    [[nodiscard]] bool NobodyReads() const;
+    [[nodiscard]] bool NobodyReads();
     bool KeepWaiting(Session& session, Clock::time_point& heard);
     // goOn: is asked for every file. False: stop.
     bool MakePlaces(const CopyList& list, const std::vector<bool>& takes, std::vector<uint8_t>& wanted,
@@ -225,6 +272,7 @@ private:
     const std::filesystem::path m_folder;
     const std::function<void()> m_onNews;
     const std::function<Room(uint64_t)> m_roomFor;
+    const CopyLimits m_limits;
     const Clock::time_point m_madeAt = Clock::now();
 
     // Empty before Listed, and do not change afterwards.
@@ -250,6 +298,7 @@ private:
     CopyInfo m_info; // Of the offer, later of the list.
     std::shared_ptr<Fetch> m_old; // What has come there has not to come again. Null when this one is done.
     bool m_abandoned = false;
+    bool m_stoppedForNow = false;
     State_ m_state = State_::Connecting;
     std::string m_from;
     CopyProblem m_problem = CopyProblem::None;
@@ -259,12 +308,15 @@ private:
     bool m_isConnected = false;
     size_t m_current = 0; // The entry that is on its way. Those before it are there.
     uint64_t m_currentBytes = 0, m_bytes = 0;
+    SpeedMeter m_speed; // Of this connection.
     std::vector<bool> m_there, m_lost; // For each entry: complete, or it will never come.
+    size_t m_firstMissing = 0; // All before it are one of the two. Only for NobodyReads.
     uint32_t m_leftOut = 0;
     std::optional<Clock::time_point> m_begun;
     std::optional<Clock::time_point> m_waitedFor; // Since when a program waits for the text.
     bool m_late = false;
     int m_users = 0; // Who could still begin.
+    std::optional<Clock::time_point> m_listedAt;
     Clock::time_point m_toldAt, m_endedAt;
     std::map<uint64_t, Reader*> m_readers;
     uint64_t m_readerNumber = 0, m_lastRead = 0; // The one that has read last.

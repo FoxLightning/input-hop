@@ -23,6 +23,7 @@
 
 #include "GivenCopy.h"
 #include "Loopback.h"
+#include "System.h"
 
 namespace
 {
@@ -33,7 +34,7 @@ using testing::IsEmpty;
 
 using Bytes = std::vector<uint8_t>;
 
-constexpr uint32_t LargestBlock = 256 * 1024, LargestList = 64 << 20;
+constexpr uint32_t LargestBlock = 256 * 1024, LargestList = 128 << 20;
 
 // Every block of it is different, so none can be missing or in the wrong place.
 std::string Content(size_t size)
@@ -236,12 +237,14 @@ protected:
         giving = std::async(std::launch::async,
                             [this, onBlock]
                             {
-                                Give(giver, given,
-                                     [&]
-                                     {
-                                         ++blocks;
-                                         onBlock();
-                                     });
+                                Give(
+                                    giver, given,
+                                    [&]
+                                    {
+                                        ++blocks;
+                                        onBlock();
+                                    },
+                                    [] { return true; }, &hashes);
                                 Shutdown(giver.socket);
                             });
     }
@@ -275,6 +278,7 @@ protected:
     int folders = 0;
     Session giver, getter;
     Given given;
+    KeptHashes hashes{LargestBlock}; // For all connections of a test. InputHop takes much larger steps.
     std::shared_ptr<Fetch> fetch;
     std::function<void()> onNews = [] {};
     std::atomic<bool> turn{true};
@@ -762,6 +766,40 @@ TEST_F(TransferAgainTest, WhatABrokenOneHadIsNotSentAgain)
     ExpectEverything();
 }
 
+// The program has read some files and asks its user something before the next one.
+TEST_F(TransferAgainTest, WhatOneThatStoppedForNowHadIsNotSentAgain)
+{
+    const auto large =
+        static_cast<size_t>(std::ranges::find(given.list.entries, "large", &FileEntry::path) - given.list.entries.begin());
+    EXPECT_FALSE(Paste(nullptr,
+                       [&]
+                       {
+                           // The first block of the last file.
+                           if (blocks != 3) return;
+                           EXPECT_TRUE(fetch->WaitFor(large, 1));
+                           fetch->StopForNow();
+                       }));
+    EXPECT_EQ(fetch->Problem(), CopyProblem::Cancelled) << "the window must not say that something is wrong";
+    EXPECT_EQ(fetch->Look(large, given.list.entries[large].size), Arrival::Never);
+    EXPECT_EQ(fetch->Look(large - 1, 1), Arrival::Yes) << "a file that is complete can still be read";
+    EXPECT_FALSE(fs::exists(folder / "large"));
+    ASSERT_TRUE(Paste(fetch));
+    EXPECT_EQ(blocks, 2) << "only the large file";
+    ExpectEverything();
+}
+
+TEST_F(TransferAgainTest, AfterTheEndItCannotStopForNow)
+{
+    EXPECT_FALSE(Paste(nullptr, [&] { fetch->Cancel(); }));
+    fetch->StopForNow();
+    EXPECT_FALSE(fetch->IsStoppedForNow());
+    ASSERT_TRUE(Paste(fetch));
+    EXPECT_EQ(blocks, 4) << "after Cancel nothing was left";
+    fetch->StopForNow();
+    EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+    ExpectEverything();
+}
+
 TEST_F(TransferAgainTest, WhatWasLeftOutIsAskedForAgain)
 {
     fs::rename(source / "folder" / "a", source / "elsewhere");
@@ -901,6 +939,31 @@ protected:
         return blocks;
     }
     void CopyAgain() { Copy({source / "small", source / "large", source / "last"}); }
+    // Other content with the same size and this time.
+    void ChangeLarge(fs::file_time_type time) const
+    {
+        const int64_t before = ChangeTimeOf(source / "large");
+        // Some systems count this one in steps of a few milliseconds.
+        ASSERT_TRUE(WaitUntil(
+            [&]
+            {
+                WriteAll(source / "large", std::string(Large, 'x'));
+                fs::last_write_time(source / "large", time);
+                return ChangeTimeOf(source / "large") != before;
+            }));
+    }
+    // What was kept of the large file, as it is now.
+    KeptHashes::File LargeFile() const
+    {
+        const fs::path place = source / "large";
+        return {place, Large, StampOf(fs::last_write_time(place)), ChangeTimeOf(place)};
+    }
+    // So that everybody notices whether they are used.
+    void SpoilHashes()
+    {
+        ASSERT_GT(hashes.Find(LargeFile(), Large).size, 0U);
+        for (uint64_t size = LargestBlock; size < Large; size += LargestBlock) hashes.Add(LargeFile(), {size, Hash()});
+    }
     void ExpectEverything()
     {
         EXPECT_EQ(fetch->Problem(), CopyProblem::None);
@@ -950,8 +1013,7 @@ TEST_F(TransferBreaksTest, AFileThatHasChangedMeanwhileIsNotMixed)
 {
     NewFetch();
     BreakAfter(4);
-    WriteAll(source / "large", std::string(Large, 'x'));
-    fs::last_write_time(source / "large", FromSeconds(SomeTime));
+    ChangeLarge(FromSeconds(SomeTime));
     // Found out while it is read, and also if the list is made again.
     for (const bool newList : {false, true})
     {
@@ -985,12 +1047,124 @@ TEST_F(TransferBreaksTest, AFileThatHasChangedWithinTheSameSecondIsNotMixed)
             CopyAgain();
             NewFetch();
             BreakAfter(4);
-            WriteAll(source / "large", std::string(Large, 'x'));
-            fs::last_write_time(source / "large", time + later);
+            ChangeLarge(time + later);
             if (newList) CopyAgain();
             GoOn();
             EXPECT_EQ(fetch->Problem(), CopyProblem::Changed) << later.count() << newList;
         }
+}
+
+TEST_F(TransferBreaksTest, NothingIsReadFromTheStartAgain)
+{
+    NewFetch();
+    BreakAfter(5);
+    const uintmax_t had = fs::file_size(fetch->PathOf(1));
+    ASSERT_GE(had, LargestBlock);
+    EXPECT_EQ(hashes.Find(LargeFile(), had).size, had) << "the break was at the end of a step";
+    SpoilHashes();
+    GoOn();
+    EXPECT_EQ(fetch->Problem(), CopyProblem::Changed) << "it has read the file instead";
+}
+
+// A new name, a tag or a second name for it: that looks like a change, but the content is the same.
+TEST_F(TransferBreaksTest, AFileThatIsNotSurelyTheSameIsReadFromTheStart)
+{
+    NewFetch();
+    BreakAfter(5);
+    SpoilHashes();
+    ASSERT_TRUE(WaitUntil(
+        [this, before = ChangeTimeOf(source / "large")]
+        {
+            fs::rename(source / "large", source / "other");
+            fs::rename(source / "other", source / "large");
+            return ChangeTimeOf(source / "large") != before;
+        }));
+    EXPECT_EQ(hashes.Find(LargeFile(), Large).size, 0U);
+    GoOn();
+    ExpectEverything();
+    EXPECT_GT(hashes.Find(LargeFile(), Large).size, 0U) << "the next break costs less again";
+}
+
+TEST_F(TransferBreaksTest, TheStepsCanEndAnywhere)
+{
+    for (const uint64_t step : {uint64_t{1000}, uint64_t{LargestBlock} + 1000, uint64_t{LargestBlock} * 3, uint64_t{Large}})
+        for (const int most : {2, 5, LargeBlocks + 1})
+        {
+            KeptHashes other(step);
+            const auto give = [&](int until)
+            {
+                ConnectAgain();
+                auto got = Get();
+                int sent = 0;
+                giving = std::async(std::launch::async,
+                                    [&]
+                                    {
+                                        Give(
+                                            giver, given,
+                                            [&]
+                                            {
+                                                if (++sent == until) Shutdown(giver.socket);
+                                            },
+                                            [] { return true; }, &other);
+                                        Shutdown(giver.socket);
+                                    });
+                const bool ended = got.get();
+                EXPECT_TRUE(Ends(giving));
+                return ended;
+            };
+            NewFetch();
+            EXPECT_FALSE(give(most));
+            EXPECT_TRUE(give(0));
+            ExpectEverything();
+            EXPECT_EQ(other.Find(LargeFile(), Large).size, Large / step * step) << step;
+        }
+}
+
+TEST(KeptHashesTest, FindsTheLargestThatIsNotTooLarge)
+{
+    const auto hashOf = [](const std::string& content)
+    {
+        Hash hash;
+        hash.Add(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+        return hash;
+    };
+    const KeptHashes::File file{"a", 35, 1, 2};
+    KeptHashes hashes(10);
+    EXPECT_EQ(hashes.Find(file, 35).size, 0U);
+    for (const uint64_t size : {10, 15, 20, 30}) hashes.Add(file, {size, hashOf(std::string(size, 'a'))});
+    const std::pair<uint64_t, uint64_t> expected[] = {{0, 0}, {9, 0}, {10, 10}, {19, 10}, {20, 20}, {29, 20}, {35, 30}};
+    for (const auto& [most, size] : expected)
+    {
+        KeptHashes::Part part = hashes.Find(file, most);
+        EXPECT_EQ(part.size, size) << most;
+        EXPECT_EQ(part.hash.Finish(), hashOf(std::string(size, 'a')).Finish()) << most;
+    }
+    for (const KeptHashes::File& other : {KeptHashes::File{"b", 35, 1, 2}, KeptHashes::File{"a", 36, 1, 2},
+                                          KeptHashes::File{"a", 35, 2, 2}, KeptHashes::File{"a", 35, 1, 3}})
+        EXPECT_EQ(hashes.Find(other, 35).size, 0U);
+    EXPECT_EQ(hashes.Left(0), 10U);
+    EXPECT_EQ(hashes.Left(13), 7U);
+}
+
+// The time of the last write can be put back, this one cannot.
+TEST_F(TransferTest, TheChangeTimeShowsAChangeThatTheOtherTimeHides)
+{
+    const fs::path place = source / "a";
+    WriteAll(place, "one");
+    const fs::file_time_type time = fs::last_write_time(place);
+    const int64_t before = ChangeTimeOf(place);
+    EXPECT_NE(before, 0);
+    EXPECT_EQ(ReadAll(place), "one");
+    EXPECT_EQ(ChangeTimeOf(place), before) << "reading is no change";
+    EXPECT_TRUE(WaitUntil(
+        [&]
+        {
+            WriteAll(place, "two");
+            fs::last_write_time(place, time);
+            return ChangeTimeOf(place) != before;
+        }));
+    EXPECT_TRUE(fs::last_write_time(place) == time);
+    EXPECT_EQ(ChangeTimeOf(source / "nothing"), 0);
 }
 
 // Finder writes into every folder that somebody opens.
@@ -1312,6 +1486,26 @@ TEST_F(DirectTest, NothingComesToTheDisk)
     EXPECT_FALSE(fetch->Drop(0ms)) << "there is nothing to delete";
     EXPECT_TRUE(Ends(giving));
 }
+
+#ifndef _WIN32
+// All numbers have to be large enough for it. The file is mostly a hole, so it needs no room. On Windows it would.
+TEST_F(DirectTest, TheEndOfAVeryLargeFileArrives)
+{
+    constexpr uint64_t Size = (uint64_t{250} << 30) + 123;
+    const std::string last = Content(100'000);
+    {
+        std::ofstream out(source / "large", std::ios::binary);
+        out.seekp(static_cast<std::streamoff>(Size - last.size()));
+        out << last;
+        ASSERT_TRUE(out.good());
+    }
+    Copy({source / "large"});
+    ASSERT_NO_FATAL_FAILURE(Begin());
+    EXPECT_EQ(asked, Size);
+    EXPECT_EQ(user->Entries().at(0).size, Size);
+    EXPECT_TRUE(ReadAllOf(0, Size - last.size()) == last);
+}
+#endif
 
 // Explorer stands still: somebody has pressed Pause, or it asks something.
 TEST_F(DirectTest, OnlyALittleComesAhead)
@@ -1949,16 +2143,34 @@ TEST_F(GetterTest, AFrameInTheWrongPlaceIsRefused)
 
 TEST_F(GetterTest, TooMuchIsRefusedBeforeItComes)
 {
-    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", MaxFilesSize), FileOf("b", 1)})));
+    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", CopyLimits{}.Bytes()), FileOf("b", 1)})));
     ExpectProblem(CopyProblem::TooLarge);
     ASSERT_NO_FATAL_FAILURE(ConnectAgain());
     ASSERT_NO_FATAL_FAILURE(SendList(TextList(MaxTextSize + 1), CopyKind::Text));
     ExpectProblem(CopyProblem::TooLarge);
 
-    if (fs::space(root).available > MaxFilesSize) return; // Then everything that is allowed has space here.
+    if (fs::space(root).available > CopyLimits{}.Bytes()) return; // Then everything that is allowed has space here.
     ASSERT_NO_FATAL_FAILURE(ConnectAgain());
-    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", MaxFilesSize)})));
+    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", CopyLimits{}.Bytes())})));
     ExpectProblem(CopyProblem::NoSpace);
+}
+
+// The host tells them to every computer, see CopyRouter::SetLimits.
+TEST_F(GetterTest, TheLimitsCanBeOthers)
+{
+    const auto get = [&](const CopyLimits& limits)
+    {
+        ConnectAgain();
+        folder = root / ("limited-" + std::to_string(++folders));
+        fetch = std::make_shared<Fetch>(
+            Ticket, CopyInfo{CopyKind::Files, 1}, folder, nullptr, [] {}, true, true, std::function<Room(uint64_t)>(), limits);
+        StartGetting();
+        return Send(giver, Type::List, ListToBytes(ListOf({FileOf("a", 1), FileOf("b", 1)})));
+    };
+    ASSERT_TRUE(get({.files = 1}));
+    ExpectProblem(CopyProblem::TooLarge);
+    ASSERT_TRUE(get({.files = 2}));
+    EXPECT_EQ(Next(giver).type, Type::Want);
 }
 
 // As long as the other computer is looking for its files.
@@ -2235,6 +2447,35 @@ TEST_F(GetterTest, ThePercentAreThoseOfAllBytes)
     EXPECT_EQ(news.back(), 100);
 }
 
+// Only while something comes: the window shows nothing for a speed of 0.
+TEST_F(GetterTest, SaysHowFastItComes)
+{
+    constexpr int Blocks = 30;
+    const std::string block = Content(50'000);
+    ASSERT_NO_FATAL_FAILURE(Offer(ListOf({FileOf("file", (Blocks + 1) * block.size())})));
+    EXPECT_EQ(fetch->State().speed, 0U) << "nobody knows it yet";
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < Blocks; ++i)
+    {
+        ASSERT_TRUE(SendBlock(block));
+        // It counts from the moment when the first one is there.
+        if (i == 0)
+        {
+            ASSERT_TRUE(fetch->WaitFor(0, block.size()));
+        }
+        std::this_thread::sleep_for(50ms);
+    }
+    ASSERT_TRUE(fetch->WaitFor(0, Blocks * block.size()));
+    // Never more than what was sent since then. How much less, depends on how busy this computer is.
+    const uint32_t speed = fetch->State().speed;
+    EXPECT_GT(speed, 0U);
+    EXPECT_LE(speed, block.size() * 20 / 1024 * 11 / 10);
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 1500ms);
+    Shutdown(giver.socket);
+    ASSERT_TRUE(Ends(getting));
+    EXPECT_EQ(fetch->State().speed, 0U) << "nothing comes any more";
+}
+
 // A real Give, and a getter written here.
 class GiverTest : public TransferTest
 {
@@ -2303,7 +2544,7 @@ TEST_F(GiverTest, GivesNothingForAWrongAnswer)
     // One that would be larger than the answer for the longest list.
     ASSERT_NO_FATAL_FAILURE(ConnectAgain());
     ASSERT_NO_FATAL_FAILURE(TakeList());
-    ASSERT_TRUE(SendHead(getter, Type::Want, MaxEntries / 8 + 1));
+    ASSERT_TRUE(SendHead(getter, Type::Want, LargestLimits.files / 8 + 1));
     EXPECT_EQ(Next(getter).type, Type::None);
     EXPECT_TRUE(Ends(giving));
 }
@@ -2335,6 +2576,8 @@ TEST_F(GiverTest, SaysWhichFileCannotBeRead)
 TEST_F(GiverTest, SaysThatAFileHasChanged)
 {
     WriteAll(given.places[0], "12");
+    // Linux counts only every few milliseconds, and the first content is not older.
+    fs::last_write_time(given.places[0], FromSeconds(SomeTime + 1));
     ASSERT_NO_FATAL_FAILURE(TakeList());
     ASSERT_TRUE(Send(getter, Type::Want, {0b10001}));
     const Frame frame = Next(getter);

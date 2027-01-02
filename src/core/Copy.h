@@ -19,6 +19,17 @@ struct CopyInfo
     bool operator==(const CopyInfo&) const = default;
 };
 
+// How much can be pasted at once. More is refused on both sides. Only for files: a text has a limit of its own, see MaxTextSize.
+struct CopyLimits
+{
+    int gigabytes = 256; // Of 1024 MB, as Windows counts.
+    int files = 100'000; // And folders, together with what is inside them.
+    bool operator==(const CopyLimits&) const = default;
+    [[nodiscard]] constexpr uint64_t Bytes() const { return static_cast<uint64_t>(gigabytes) << 30; }
+};
+// Nobody can set more than this, and no computer believes another one that says so.
+constexpr CopyLimits LargestLimits{.gigabytes = 10'000, .files = 500'000};
+
 // Why something was not inserted. The numbers travel between the computers.
 enum class CopyProblem : uint8_t {
     None,
@@ -44,12 +55,17 @@ struct CopyState
     uint16_t current = 0; // Of getting.count, from 1 on.
     uint8_t percent = 0, waiting = 0;
     bool broken = false; // The connection has ended, and it waits for a new one.
+    uint32_t speed = 0; // Of getting, in KB per second. 0: not known yet, or nothing comes.
     CopyProblem problem = CopyProblem::None; // Of the last thing that was inserted there.
     bool operator==(const CopyState&) const = default;
 };
 
-// The two messages about it that a client sends. Apply: false if the message is another one or has nonsense in it.
-Msg GettingMessage(const CopyState& state);
+// Something comes or goes. It may take hours while the user works on another computer: this one must not fall asleep meanwhile.
+bool IsGoingOn(const CopyState& state);
+
+// The three messages about it that a client sends. Apply: false if the message is another one or has nonsense in it.
+Msg GettingMessage(const CopyState& state); // Everything except the speed.
+Msg SpeedMessage(uint32_t speed);
 Msg GivingMessage(const CopyInfo& info);
 bool Apply(CopyState& state, const Msg& msg);
 
@@ -71,3 +87,6 @@ Msg OfferMessage(const CopyInfo& info, Place place, bool ahead = false);
 bool IsAhead(const Msg& offer);
 CopyInfo OfferedCopy(const Msg& msg);
 Place OfferedPlace(const Msg& msg);
+
+Msg LimitsMessage(const CopyLimits& limits);
+CopyLimits LimitsOf(const Msg& msg); // Never more than LargestLimits, and never nothing.

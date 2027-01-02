@@ -34,7 +34,7 @@ constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr DWORD WindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-constexpr int ClientWidth = 778, ClientHeight = 308; // Without the rows of the list.
+constexpr int ClientWidth = 836, ClientHeight = 308; // Without the rows of the list.
 constexpr int UpdateHeight = 40; // More than without an update.
 constexpr UINT_PTR PingTimer = 1, UpdateTimer = 2;
 
@@ -67,29 +67,29 @@ constexpr DWORD Selectable = ES_READONLY | ES_AUTOHSCROLL;
 
 // clang-format off
 const ControlDef Controls[] = {
-    {IdRole, Anchor::Window, L"STATIC", L"", 0, 16, 12, 608, 18, 0},
-    {IdRoleHint, Anchor::Window, L"STATIC", L"", 0, 16, 31, 608, 18, 0},
-    {IdSwitchRole, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 642, 16, 120, 28, 0},
+    {IdRole, Anchor::Window, L"STATIC", L"", 0, 16, 12, 666, 18, 0},
+    {IdRoleHint, Anchor::Window, L"STATIC", L"", 0, 16, 31, 666, 18, 0},
+    {IdSwitchRole, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 700, 16, 120, 28, 0},
 
-    {IdCodeLabel, Anchor::Window, L"STATIC", CodeLabelText, 0, 16, 64, 746, 18, 0},
+    {IdCodeLabel, Anchor::Window, L"STATIC", CodeLabelText, 0, 16, 64, 804, 18, 0},
     {IdCode, Anchor::Window, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 84, 262, 24, 0},
     {IdNewCode, Anchor::Window, L"BUTTON", NewCodeText, WS_TABSTOP, 286, 83, 138, 26, 1},
 
-    {IdHostLabel, Anchor::Window, L"STATIC", L"", 0, 16, 126, 746, 18, 0},
+    {IdHostLabel, Anchor::Window, L"STATIC", L"", 0, 16, 126, 804, 18, 0},
     {IdAddress, Anchor::HostRow, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 7, 262, 24, 2},
     {IdStatus, Anchor::HostRow, L"STATIC", L"", 0, 290, 11, 126, 18, 0},
-    {IdStart, Anchor::HostRow, L"BUTTON", L"", BS_DEFPUSHBUTTON | WS_TABSTOP, 598, 5, 84, 28, 0},
-    {IdProblem, Anchor::HostRow, L"STATIC", L"", 0, 16, 42, 746, 34, 0},
+    {IdStart, Anchor::HostRow, L"BUTTON", L"", BS_DEFPUSHBUTTON | WS_TABSTOP, 656, 5, 84, 28, 0},
+    {IdProblem, Anchor::HostRow, L"STATIC", L"", 0, 16, 42, 804, 34, 0},
 
     {IdName, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 2, 178, 17, 0},
     {IdIp, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 19, 178, 17, 0},
     {IdThisPc, Anchor::OwnRow, L"STATIC", ThisPcText, 0, 200, 11, 84, 18, 1},
-    {IdCopy, Anchor::OwnRow, L"STATIC", L"", SS_ENDELLIPSIS, 420, 11, 172, 18, 0},
-    {IdSettings, Anchor::OwnRow, L"BUTTON", SettingsText, WS_TABSTOP, 688, 5, 74, 28, 0},
+    {IdCopy, Anchor::OwnRow, L"STATIC", L"", SS_ENDELLIPSIS, 420, 11, 230, 18, 0},
+    {IdSettings, Anchor::OwnRow, L"BUTTON", SettingsText, WS_TABSTOP, 746, 5, 74, 28, 0},
 
-    {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 228, 746, 18, 0},
-    {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 746, 36, 0},
-    {IdUpdateText, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 746, 36, 0},
+    {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 228, 804, 18, 0},
+    {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 804, 36, 0},
+    {IdUpdateText, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 804, 36, 0},
     {IdUpdate, Anchor::BelowList, L"BUTTON", L"", WS_TABSTOP, 16, 56, 130, 28, 0},
     {IdUpdateClients, Anchor::BelowList, L"BUTTON", UpdateClientsText, WS_TABSTOP, 154, 56, 130, 28, 0},
 };
@@ -101,9 +101,9 @@ const ControlDef RowControls[RowParts] = {
     {RowIp, Anchor::Window, L"EDIT", L"", Selectable, 16, 19, 178, 17, 1},
     {RowPosition, Anchor::Window, L"STATIC", L"", 0, 200, 11, 84, 18, 1},
     {RowStatus, Anchor::Window, L"STATIC", L"", 0, 290, 11, 126, 18, 1},
-    {RowCopy, Anchor::Window, L"STATIC", L"", SS_ENDELLIPSIS, 420, 11, 172, 18, 1},
-    {RowPause, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 598, 5, 84, 28, 1},
-    {RowSettings, Anchor::Window, L"BUTTON", SettingsText, WS_TABSTOP, 688, 5, 74, 28, 1},
+    {RowCopy, Anchor::Window, L"STATIC", L"", SS_ENDELLIPSIS, 420, 11, 230, 18, 1},
+    {RowPause, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 656, 5, 84, 28, 1},
+    {RowSettings, Anchor::Window, L"BUTTON", SettingsText, WS_TABSTOP, 746, 5, 74, 28, 1},
 };
 // clang-format on
 constexpr int HostRowTop = 146, ListTop = 248, RowHeight = 40;
@@ -503,8 +503,14 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         SetDlgItemTextW(dlg, IDC_TEXT_AHEAD, TextAheadText);
         SetDlgItemTextW(dlg, IDC_TEXT_AHEAD_HINT, TextAheadHintText);
         CheckDlgButton(dlg, IDC_TEXT_AHEAD, s.textAhead ? BST_CHECKED : BST_UNCHECKED);
-        // And this only on the host.
-        for (const int id : {IDC_TEXT_AHEAD, IDC_TEXT_AHEAD_HINT}) EnableWindow(GetDlgItem(dlg, id), g_isHost);
+        SetDlgItemTextW(dlg, IDC_LIMIT_GB_LABEL, LimitGigabytesText);
+        SetDlgItemInt(dlg, IDC_LIMIT_GB, static_cast<UINT>(s.limits.gigabytes), FALSE);
+        SetDlgItemTextW(dlg, IDC_LIMIT_FILES_LABEL, LimitFilesText);
+        SetDlgItemInt(dlg, IDC_LIMIT_FILES, static_cast<UINT>(s.limits.files), FALSE);
+        // And these only on the host.
+        for (const int id : {IDC_TEXT_AHEAD, IDC_TEXT_AHEAD_HINT, IDC_LIMIT_GB_LABEL, IDC_LIMIT_GB, IDC_LIMIT_FILES_LABEL,
+                             IDC_LIMIT_FILES})
+            EnableWindow(GetDlgItem(dlg, id), g_isHost);
         SetDlgItemTextW(dlg, IDC_KEEP_LABEL, KeepFilesText);
         SetDlgItemInt(dlg, IDC_KEEP, static_cast<UINT>(s.keepMinutes), FALSE);
         SetDlgItemTextW(dlg, IDC_LEAVE_FREE_LABEL, LeaveFreeText);
@@ -521,8 +527,10 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
     {
     case IDOK:
     {
-        wchar_t speed[16], keep[16], leaveFree[16];
+        wchar_t speed[16], gigabytes[16], files[16], keep[16], leaveFree[16];
         GetDlgItemTextW(dlg, IDC_SPEED, speed, ARRAYSIZE(speed));
+        GetDlgItemTextW(dlg, IDC_LIMIT_GB, gigabytes, ARRAYSIZE(gigabytes));
+        GetDlgItemTextW(dlg, IDC_LIMIT_FILES, files, ARRAYSIZE(files));
         GetDlgItemTextW(dlg, IDC_KEEP, keep, ARRAYSIZE(keep));
         GetDlgItemTextW(dlg, IDC_LEAVE_FREE, leaveFree, ARRAYSIZE(leaveFree));
         Settings s = LoadSettings(g_store);
@@ -530,6 +538,8 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
         s.shareClipboard = IsDlgButtonChecked(dlg, IDC_CLIPBOARD) == BST_CHECKED;
         s.textAhead = IsDlgButtonChecked(dlg, IDC_TEXT_AHEAD) == BST_CHECKED;
+        s.limits.gigabytes = ParseLimitGigabytes(gigabytes, s.limits.gigabytes);
+        s.limits.files = ParseLimitFiles(files, s.limits.files);
         s.keepMinutes = ParseKeepMinutes(keep, s.keepMinutes);
         s.leaveFreeGb = ParseLeaveFree(leaveFree, s.leaveFreeGb);
         SaveSettings(g_store, s);
@@ -683,6 +693,18 @@ std::wstring ArgumentsNow()
     return std::wstring(g_bridge->Running() ? L"--tray" : L"") + (IsWindowVisible(g_window) ? L" --show" : L"");
 }
 
+// The user may work on another computer meanwhile, and then this one would fall asleep. Always on the thread of the window: Windows
+// remembers it for each thread.
+void StayAwake()
+{
+    static bool awake = false;
+    const bool busy = IsGoingOn(g_bridge->Clipboard().Now().state);
+    if (std::exchange(awake, busy) == busy) return;
+    SetThreadExecutionState(busy ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+    // From now on the time until it falls asleep begins anew: the connection may only have broken, and comes back in a moment.
+    if (!busy) SetThreadExecutionState(ES_SYSTEM_REQUIRED);
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     if (msg == g_taskbarCreated && msg != 0)
@@ -702,6 +724,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         ShowClients();
         ShowUpdate();
         ShowLateText();
+        StayAwake();
         return 0;
     case WM_APP_TASK:
     {

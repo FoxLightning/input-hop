@@ -4,24 +4,33 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "Clipboard.h"
 #include "Transfer.h"
 
-// How long a program may wait for a paste.
+// How long a program may wait for a paste, and how long its files stay.
 struct MacPatience
 {
     std::chrono::milliseconds look{3000};   // After this it is clear how fast it goes.
     std::chrono::milliseconds most{15'000}; // Nobody waits if it will take longer than this,
     std::chrono::milliseconds end{30'000};  // and in no case longer than this.
+    // So long InputHop says that it is there now. If it took longer than away, nobody may be looking any more: then until the user
+    // does something.
+    std::chrono::milliseconds ready{15'000}, away{60'000};
     std::chrono::milliseconds text = TextPatience; // For a text: nobody expects that it takes a while.
+    // Finder may still copy files out of our folder when something else is in the pasteboard, and does not tell when it is done.
+    // Large files stay longer. keepOld: if there are others too.
+    std::chrono::milliseconds keep = std::chrono::minutes(60), keepOld = std::chrono::minutes(15);
 };
 
 // The pasteboard of macOS. It belongs to the main thread: everything here goes there by itself.
 // A program that pastes waits until the main thread has the data. Meanwhile the main thread goes on with its other work, so the
 // windows of InputHop and its Cancel button stay alive, and the mouse has its own thread anyway.
 // But Finder stands still while it waits, and gives up after 60 seconds for each file. So a transfer that takes long goes on
-// without it, and then the files lie ready in the pasteboard: the user pastes once more.
+// without it, and then the files lie ready in the pasteboard: the user pastes once more. If something else was copied meanwhile,
+// that stays there, and the user can put the files back.
 class MacClipboard final : public SystemClipboard
 {
 public:
@@ -30,8 +39,22 @@ public:
                           MacPatience patience = {});
     ~MacClipboard() override;
 
-    // ready: what has taken too long is there now, and can be pasted. On the main thread.
-    void OnReady(std::function<void()> ready);
+    // What has taken too long and is there now, until somebody pastes it.
+    struct Late
+    {
+        CopyInfo info;
+        std::string from; // The name of the other computer.
+        bool isInPasteboard = false; // Otherwise something else has taken its place. Only for files.
+        friend bool operator==(const Late&, const Late&) = default;
+    };
+    // These four only on the main thread. changed: Ready gives something else now.
+    void OnReady(std::function<void()> changed);
+    // What is in the pasteboard comes first, then the newest.
+    [[nodiscard]] std::optional<Late> Ready() const;
+    // The files of Ready into the pasteboard again. For all computers this is a new copy, made on this one.
+    void PutBack();
+    // The user has seen it. If it is not in the pasteboard, its files go.
+    void Dismiss();
     // A program did not wait any longer. The transfer goes on. Only on the main thread.
     [[nodiscard]] bool IsLate() const;
 

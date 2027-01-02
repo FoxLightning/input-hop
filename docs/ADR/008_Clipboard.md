@@ -37,6 +37,10 @@
 25. **A program must not stand still for a text.** Decided on 2027-01-02. It waits two seconds at most. The text still comes, and the next paste has it at once. InputHop says so: on a Mac in its small window, elsewhere with a message next to the clock.
 26. **A setting sends text before it is pasted**, and it is off. Decided on 2027-01-02. With it a paste never waits: the text goes to the computer with the cursor as soon as that one hears about the copy. The price: a copied password goes there too, also if nobody pastes it. So only the user can turn it on. It is on the host and holds for all computers, like **Shared clipboard**. Files never go ahead.
 27. **Files that have come do not stay for ever.** Decided on 2027-01-02, because they took the last room on C:. They are deleted when nobody has read them for 10 minutes, and some of the disk always stays free, 3 GB at first. Both numbers and a button **Clean** are in the settings of every computer: its disk is its own matter, so the host does not decide it for the others. See [below](#how-long-files-stay).
+28. **Up to 256 GB can be pasted at once**, not only 64. Decided on 2027-01-02.
+29. **The window shows how fast a paste is**, see [below](#the-window). Decided on 2027-01-02.
+30. **The limits for files are in the settings**, see [Limits](#how-it-is-written). Decided on 2027-01-02.
+31. **After a broken connection a large file is not read from its start again**, see [below](#when-the-connection-breaks). Decided on 2027-01-02. The price: on a few kinds of disks a change that leaves the time and the size as they were is not always noticed then.
 
 | Data | Common format |
 |---|---|
@@ -54,22 +58,24 @@ A new column between the status and the buttons, in the row of the host too. Her
 |---|---|---|---|---|
 | my-pc.local | This PC | Running | | Stop, Settings |
 | second-pc | On the right | Connected, 0.4 ms | **Copying 3 files** | Pause, Settings |
-| laptop | On the left | Active, 0.4 ms | **Inserting 2/3 files 90%** | Pause, Settings |
+| laptop | On the left | Active, 0.4 ms | **Inserting 2/3 files 90%, 112 MB/s** | Pause, Settings |
 
 | Text | In which row | When |
 |---|---|---|
 | `Copied 3 files` | the computer with the last copy, only one | nothing is being sent |
 | `Copying 3 files` | the same one | it is sending the data |
-| `Inserting 2/3 files 90%` | the active computer | it is getting the data |
+| `Inserting 2/3 files 90%` | the active computer | it is getting the data, for about a second |
+| `Inserting 2/3 files 90%, 112 MB/s` | the same one | and how fast |
 | `Connection lost, 90%` | the same one | its connection has broken, and it waits for a new one |
 
 - So usually at most two rows have something in this column, for more see [below](#twice-and-at-the-same-time). Afterwards the first one says `Copied 3 files` again, and the second one is empty.
 - `2/3` is the file that is on its way now. The percent are those of all bytes together, so they never go back.
+- The speed is that of the last five seconds, and there is a new number once a second. If nothing has come for five seconds, there is none. It counts what has come over the network. If Explorer writes more slowly than that to another drive, its own window shows less. 1 MB are 1024 KB, as on Windows.
 - `Not inserted` stays until the next copy on any computer, or the next paste there.
 - Other data: `Copied text`, `Copied picture`, `Copied folder`, and `Inserting picture 90%`, `Inserting folder 90%`.
 - The window of a client has no list of the others, so it shows only what belongs in its own row. For the progress there, see [below](#what-the-computer-that-gets-the-files-shows).
 
-The computer that gets the data counts it and tells the host the numbers, a few times a second. The data itself does not go through the host.
+The computer that gets the data counts it and tells the host the numbers, a few times a second. The data itself does not go through the host. The speed has a message of its own: 5.0.0 and the published 5.0.1 ignore it, and would misunderstand another number in the old one.
 
 ### What the computer that gets the files shows
 
@@ -86,12 +92,12 @@ The window on a Mac:
 ```
 +- InputHop ----------------------------+
 | Inserting 2/3 files from second-pc    |
-| [##################--]  90%           |
+| [##############--]  90%, 112 MB/s     |
 | 1 more is waiting            [Cancel] |
 +---------------------------------------+
 ```
 
-- It does not take the keyboard away from the program in front, and closes by itself.
+- It does not take the keyboard away from the program in front, and closes by itself, except for what has come [too late](#mac).
 
 On every system:
 
@@ -143,7 +149,7 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 | The cursor leaves during a transfer | The transfer goes on, and its row keeps the progress |
 | Something new is copied during a transfer | The old transfer goes on to its end. `Copied` is already at the new place, and the old row says `Copying` until it is done |
 | Several copies, one after another, without a paste | Only the last one can be pasted. InputHop keeps no history |
-| Files of several copies are pasted on the same computer | One transfer after another, in the order of the pastes. The row shows the one that is going and how many wait: `Inserting 2/3 files 90%, +1` |
+| Files of several copies are pasted on the same computer | One transfer after another, in the order of the pastes. The row shows the one that is going and how many wait: `Inserting 2/3 files 90%, 112 MB/s, +1` |
 | Text or a picture is pasted while files are on their way | It does not wait for the files |
 | Two computers fetch from the same one | Both at the same time. Its row says `Copying` until the last one is done |
 | Two files with the same name in one folder | The file manager decides, as always: it asks or adds a number |
@@ -171,11 +177,18 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 
 **What cannot be sent is a copy too.** If somebody copies a picture, the text of another computer is not the last copy any more, and nothing can be pasted elsewhere. An emptied clipboard does not count: some programs take a password away after a while.
 
-**Limits:** 1 MB of text, 64 GB and 100,000 entries of files. They are in `FileList.h`.
+**Limits:** 1 MB of text. For files 256 GB and 100,000 entries at once, and both can be changed: up to 10,000 GB and 500,000 entries. A folder is an entry too, and so is everything in it.
+
+- **They are in the settings of the host and hold for all computers.** Both sides check them, so with a setting on every computer the smaller one would count, and nobody would know where it is. The host tells them to every client when it connects and after every change.
+- A change counts from the next paste on. What has begun goes on, also after a broken connection.
+- 5.0.0 and the published 5.0.1 do not know that message, and keep 64 GB. So all computers need the same version here too.
+- They are only there against a mistake, like a whole disk that was copied. Whether there is room is checked anyway.
 
 **Two copied files with the same name,** from a search for example: the second one becomes `a (2).txt`.
 
 **Pause** ends what this computer gives and gets, as decision 17 says. Its ticket is worth nothing afterwards: the host makes a new one for the others.
+
+**No computer falls asleep while it gives or gets something.** 256 GB need most of an hour, and the user may work on another computer meanwhile. A Mac and Linux stay awake for three more minutes, and Windows begins to count anew: the connection may only have broken. On Linux the desktop is asked through `org.freedesktop.PowerManagement`, which KDE knows.
 
 **A paste at the moment of a new copy** still gets the old one: the computer with it keeps the old ticket for ten seconds.
 
@@ -186,7 +199,8 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 They go at the next copy, or earlier when nobody has read them for the time in the settings. 0 minutes: only at the next copy. **Clean** does not wait for that time.
 
 - **Never while they are being read.** Windows says when Explorer begins and ends a paste, and for other programs an open stream counts. On Linux an open file counts. So a paused copy keeps its files.
-- **Finder does not tell.** So on a Mac large files stay longer: as long as a disk with 5 MB a second needs for them, 17 minutes for 5 GB. **Clean** does not look at that, and may be too early after a paste to a slow disk.
+- **Finder does not tell.** So on a Mac large files stay longer: as long as a disk with 5 MB a second needs for them, 17 minutes for 5 GB. **Clean** does not look at that, and may be too early after a paste to a slow disk. What has come [too late](#mac) for Finder stays until somebody has pasted it or does not want it any more, and only then the time begins. After **Put back** it stays until the next copy, because it cannot come again. **Clean** leaves it alone meanwhile. With 0 minutes a Mac does not delete files right at the next copy either: for an hour, or 15 minutes if there are others too, and as long as a slow disk needs besides.
+- **Not while they are given on.** After **Put back** they are a copy of this computer, and another one may be getting them.
 - **They can still be pasted afterwards,** and then they come once more. But if the computer with the copy has gone, its copy disappears from the clipboard together with them.
 - **Too little room:** Windows gives the files straight to Explorer, see [below](#windows). A Mac and Linux need them on the disk, so there the paste fails. Files up to 64 MB come all the same: they make no difference, and otherwise nothing could be pasted on a disk that is nearly full.
 
@@ -194,11 +208,15 @@ They go at the next copy, or earlier when nobody has read them for the time in t
 
 The program that pastes only waits. Meanwhile the computer that had made the connection makes another one, every half a second for two minutes:
 
-- **It goes on from the right byte.** The list comes again first. If one of the files has another size or time now, the paste fails: half of a file must never be from another version. So the list has the time as exactly as the other computer knows it, not only in seconds: some programs save several times a second. And the hash at the end is that of the whole file, also of what came before the break.
+- **It goes on from the right byte.** The list comes again first. If one of the files has another size or time now, the paste fails: half of a file must never be from another version. So the list has the time as exactly as the other computer knows it, not only in seconds: some programs save several times a second.
+- **The hash at the end is that of the whole file,** also of what came before the break. For that the computer with the copy keeps the state of the hash after every GB, 224 bytes each. So it reads at most one GB again: a second or two from an SSD, about ten from a hard disk. The protocol is the same, and only the computer with the copy needs this version.
+- **These states are only for a file that nobody has touched.** A program can give a file its old time back. But most disks also keep the time of the last change of any kind, and programs do not put that one back. If it is another one now, the whole file is read again. Then a file with other content is still noticed, and the paste fails.
 - **The computer with the copy remembers what it gives**, also after a newer copy or without the host: for a little longer than these two minutes, and for ten after the end. Otherwise a short break of the Wi-Fi, which takes both connections away, would end every transfer.
 - **Who comes back shows the ticket.** If that is the computer with the copy, also the number of the first connection. It comes from the greeting of both sides, and tells which of several pastes it is for.
 - **Who stops says so, and the other side answers.** That also holds when a file has changed, after Pause, after Cancel, and when InputHop ends. A connection that ends without these words has broken. Without the answer they may have been lost, and are said once more.
 - **Cancel works meanwhile,** in the window of the system or of InputHop.
+- **What is not noticed:** exFAT and FAT do not keep this other time, and some network drives neither. If a file there gets other content during the break, with the same size and time as before, the paste does not fail. What came before the break is then from the old version, and the rest from the new one.
+- **A new name or a tag for the file looks like a change too.** Then reading it again takes a while: with 200 GB some minutes from an SSD and more than 20 from a hard disk. Meanwhile the percent stand still, and no speed is shown. The same with an older version on the computer with the copy.
 - After two minutes in which nothing has come the paste fails. Two minutes are enough for a router that starts again, and a program that waits longer looks as if it hangs.
 - Text does not go on: a program that asks for it stands still, and it comes within a moment anyway.
 - **If another computer is paused meanwhile,** the last copy gets a new ticket. Then a transfer whose connection breaks after that cannot go on, and says that the other computer does not have it any more. Pasting again works.
@@ -231,8 +249,15 @@ Not taken: a file that grows at the destination, as a browser does it. Explorer 
 
 The pasteboard gets one promise for each file. The program that pastes waits for it, and InputHop shows its small window.
 
-- **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more. If something else was copied in the meantime, they are lost.
+- **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more.
+- **A newer copy meanwhile does not lose them.** A large paste can take hours, and nobody leaves the clipboard alone for so long. The transfer goes on, the newer copy stays in the clipboard, and then the window has a button **Put back**. The same holds if something is copied after the files have come and before the second paste.
+- **Put back is a copy, made on this Mac,** for all computers, although InputHop puts it there itself. The user wants it, and no two computers can pass it to each other. Without this another computer that pastes what was copied on this Mac before would get these files for it.
+- **After more than a minute the window stays** until somebody pastes the files or presses a button: nobody may be looking any more. Otherwise it closes after 15 seconds, and then files that are not in the clipboard are lost. If another transfer is going on, the window shows both. If several pastes were late, it shows them one after another.
+- **Close** gives the files up. They are deleted, at the latest with the next copy. Until then they need their room on the disk. They are also lost when InputHop ends.
+- So that InputHop knows when somebody pastes, the files that are ready are a promise too, only one that is kept at once. A program that reads every change and does not look at the marks below counts as a paste.
+- A late text has no **Put back**: it came within seconds, and can be copied once more.
 - The mark `com.apple.is-remote-clipboard` keeps Finder from fetching the files when somebody only opens its menu.
+- **Finder does not say when it has copied the files out of the folder of InputHop.** So large files stay longer, also after a newer copy, see [above](#how-long-files-stay).
 - macOS does not ask twice for a promise that was not kept. After Cancel or a failure InputHop writes it again.
 - Spotlight and other programs that keep a history leave out what has the mark `org.nspasteboard.TransientType`.
 - At its end a program is asked for everything that it has promised. InputHop takes the promise back before that.
@@ -246,19 +271,22 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 - **Dolphin asks for the list of files long before a paste,** as soon as its window comes to the front. At the paste it asks nobody any more, and it gives up after one second of silence. So the list has paths that exist at once.
 - **The paths lead into a small file system of InputHop** (FUSE, in `$XDG_RUNTIME_DIR/inputhop`). Names and sizes are there at once. Whoever reads a file waits until its bytes have come, and the first read begins the transfer. So only names and sizes travel before the paste.
 - **Dolphin shows its own progress with Cancel.** InputHop hears about Cancel because the file is closed before its end. If only the first 16 KB were read, it is no Cancel: Dolphin does that to find out what a file is.
+- **Dolphin may ask its user something between two files,** for example whether to replace one, and InputHop does not hear about that. A minute after the last file was closed the transfer stops, but the files that are complete stay. When Dolphin opens the next one, another transfer brings only the rest. So if somebody presses Cancel in such a question, these files stay for a while, [like all others](#how-long-files-stay). If they are gone before the answer comes, everything comes once more. And if something else is copied while Dolphin asks, the rest cannot come any more: a minute later its folder is gone.
 - A read is answered with its whole size or with an error, never with less. Some programs would take less for the end of the file, and report a good copy of a part of it.
 - Klipper keeps nothing of it: the data has the mark `x-kde-passwordManagerHint`. KDE Connect ignores this mark: if a phone is connected and the sharing of the clipboard is on there, the text goes to the phone without a paste.
+- **It needs twice the room,** because the files come into `~/.cache/InputHop/Clipboard` first, and Dolphin copies them from there. InputHop only looks whether they fit once: they may go to another disk. So a paste of 256 GB into the home folder can fail after a long time.
 - **A second paste brings what has come already,** also if a file has changed on the other computer since then: programs know the names and sizes, and do not ask again. If a file changes before the first paste, that paste fails, and the next one brings the new file.
 - After a crash the folder stays there until InputHop starts again. A program that reads from it gets an error at once.
 - When a clipboard becomes empty, Klipper puts its last entry back. That has a mark too, and is no copy.
 - What was copied on Linux is read at once and kept in InputHop, because on Wayland it is gone when its program ends.
+- **What cannot be read as a whole is not used.** The program gives the list of the selected files through a pipe. InputHop takes up to 500 MB of it, 1 KB for each of the files that anybody can allow, and waits up to five seconds while nothing comes, two for a text. If there is more, or the rest does not come, the other computers hear about the copy all the same, and a paste there fails and says why. A part would be worse than nothing: files would be missing without a word, and the last line could be half a path, which may be a folder with much more in it.
 
 ## State
 
 | Part | State |
 |---|---|
 | The core: text and files, both directions, waiting in line, Cancel, checks | written. Tested with whole computers inside one program, on a Mac and on Linux |
-| Mac | written. Tested with a pasteboard of its own. The owner pasted 7 GB from Windows in a real Finder |
+| Mac | written. Tested with a pasteboard of its own. The owner pasted 7 GB from Windows in a real Finder. Since then the second paste gets a promise too, and **Put back** is new: both never in a real Finder |
 | Windows | written. The owner pasted text from the Mac, and copied there what the Mac got. Files were never pasted there with success: C: was full |
 | Little room on C:, and going on after a broken connection | written and tested, never with a real Explorer |
 | Linux | written, and tried in KDE without a screen. Details are in the [Roadmap](../Roadmap.md#step-9-shared-clipboard) |
@@ -274,4 +302,4 @@ Answered since the decision: Finder waits only 60 seconds, Dolphin one second, E
 - **Files for programs like Chrome on Windows.** They need paths, and so real files or a file system as on Linux.
 - **Files from another computer carry no mark of their origin.** Windows would ask for one (`ZoneIdentifier`), and a Mac knows `com.apple.quarantine`. With it the system would warn before it opens a program.
 - Other desktops on Linux. GNOME does not have `ext-data-control`.
-- Is 64 GB the right limit?
+- **Very many files.** The limit can be set to 500,000, but nobody has pasted so many. Explorer and Finder may need very long for them.
