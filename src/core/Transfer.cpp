@@ -713,6 +713,9 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
             Fail(leftOut ? CopyProblem::Nothing : CopyProblem::Gone);
             return false;
         }
+        // A program may look at them before their content comes, to find room for it.
+        for (size_t i = 0; m_hasNames && !direct && i < entries.size(); ++i)
+            if (!have[i]) fs::resize_file(PathFor(i, entries[i]), entries[i].size, error);
     }
     {
         const std::scoped_lock lock(m_mutex);
@@ -809,13 +812,15 @@ bool Fetch::TakeFile(Session& session, size_t index)
     std::ofstream out;
     if (!IsText())
     {
-        if (m_partSize && fs::file_size(place, error) != m_partSize)
+        // With a name it has its size from the beginning, see MakePlaces.
+        if (m_partSize && fs::file_size(place, error) != (m_hasNames ? entry.size : m_partSize))
         {
             // Somebody has changed it here.
             Fail(CopyProblem::Disk);
             return false;
         }
-        out.open(place, std::ios::binary | (m_partSize ? std::ios::app : std::ios::trunc));
+        out.open(place, std::ios::binary | (m_hasNames ? std::ios::in : m_partSize ? std::ios::app : std::ios::trunc));
+        if (m_hasNames) out.seekp(static_cast<std::streamoff>(m_partSize));
     }
     std::string text;
     uint64_t& size = m_partSize;

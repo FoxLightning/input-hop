@@ -1,9 +1,11 @@
 #include "MacClipboard.h"
 
+#include <mach-o/dyld.h>
 #include <algorithm>
 #include <atomic>
 #include <string>
 
+#include "MacGuard.h"
 #include "Transfer.h"
 
 namespace fs = std::filesystem;
@@ -21,6 +23,10 @@ constexpr int LooksAtNothing = 2;
 // Finder may still copy files out of our folder, to a slow disk for a long time. It does not tell when it is done.
 constexpr uint64_t SlowDisk = 5 << 20; // In a second.
 std::chrono::seconds TimeToCopy(uint64_t size) { return std::chrono::seconds(size / SlowDisk); }
+// Finder 26 was tried. With a later one, first look in docs/ADR/008_Clipboard.md what to try.
+constexpr NSInteger FinderThatWaits = 26;
+// Until the guard is there, and until Finder has taken all the paths. Both take only a moment.
+constexpr std::chrono::seconds GuardPatience{5}, PathsPatience{5};
 // A program that reads every change of the pasteboard would otherwise begin a new attempt after every failure, without end.
 constexpr std::chrono::milliseconds PauseBeforeAgain[] = {std::chrono::seconds(0), std::chrono::seconds(2),
                                                           std::chrono::seconds(10), std::chrono::seconds(60)};
@@ -99,6 +105,16 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
     // What came too late for the program that has pasted it. Until somebody pastes it again or does not want it any more, whatever
     // is in the pasteboard meanwhile.
     std::vector<std::shared_ptr<Promised>> late;
+    // Finder has the paths already, and waits for the files.
+    struct Guarded
+    {
+        std::unique_ptr<MacGuard> guard;
+        std::shared_ptr<Promised> one;
+        Clock::time_point since;
+        bool isPromisedAgain = false;
+    };
+    std::vector<Guarded> guarded;
+    MacFinder finder;
 
     void Look()
     {
@@ -199,6 +215,10 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
     // Somebody pastes. Gives all items at once what has come, or none of them if it did not work or takes too long.
     void Fulfil(const std::shared_ptr<Promised>& wanted);
     [[nodiscard]] bool TakesTooLong(const Promised& wanted) const;
+    void GoOnWhile(const std::function<bool()>& waits);
+    // Whether Finder may have the paths now, although not everything is there.
+    bool Guard(const std::shared_ptr<Promised>& wanted);
+    void LookAfterGuarded();
     void AfterPaste();
 
     [[nodiscard]] bool IsOurs() const { return promise && pasteboard.changeCount == seen; }
@@ -280,17 +300,11 @@ bool MacClipboard::Shared::TakesTooLong(const Promised& wanted) const
     return time >= patience.look && patience.most * wanted.fetch->State().percent < time * 100;
 }
 
-void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
+// Like a dialog: events, timers and the main queue go on.
+void MacClipboard::Shared::GoOnWhile(const std::function<bool()>& waits)
 {
-    if (!wanted->fetch)
-    {
-        wanted->fetch = wanted->get(true);
-        wanted->since = Clock::now();
-    }
-    Fetch& fetch = *wanted->fetch;
     ++waiting;
-    // Like a dialog: events, timers and the main queue go on.
-    while (!fetch.Ended() && !TakesTooLong(*wanted))
+    while (waits())
     {
         @autoreleasepool
         {
@@ -302,9 +316,78 @@ void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
         }
     }
     --waiting;
+}
+
+bool MacClipboard::Shared::Guard(const std::shared_ptr<Promised>& wanted)
+{
+    if (!MacGuard::CanGuard(*wanted->fetch)) return false;
+    // It is pasted in two places.
+    if (std::ranges::any_of(guarded, [&](const Guarded& g) { return g.guard->Files() == wanted->fetch; })) return true;
+    auto guard = std::make_unique<MacGuard>(wanted->fetch, finder.guard);
+    const auto start = Clock::now();
+    GoOnWhile([&] { return !guard->IsReady() && !guard->HasFailed() && Clock::now() - start < GuardPatience; });
+    if (!guard->IsReady() || wanted->fetch->Failed()) return false;
+    guarded.push_back({std::move(guard), wanted, Clock::now()});
+    if (guarded.size() == 1) LookAfterGuarded();
+    return true;
+}
+
+void MacClipboard::Shared::LookAfterGuarded()
+{
+    std::vector<std::shared_ptr<Promised>> failed;
+    std::erase_if(guarded,
+                  [&](Guarded& g)
+                  {
+                      if (g.guard->LetGo()) return false;
+                      // Finder still has to copy what has come last.
+                      if (g.one->fetch->Failed()) failed.push_back(g.one);
+                      else Keep(g.one->fetch);
+                      return true;
+                  });
+    for (Guarded& g : guarded)
+    {
+        // macOS remembers the answer that Finder has got, and would give it to every other program too. So they have to ask again,
+        // but not before Finder has all of the paths.
+        if (g.isPromisedAgain || waiting || (!g.guard->WasAsked() && Clock::now() - g.since < PathsPatience)) continue;
+        g.isPromisedAgain = true;
+        if (IsInPasteboard(g.one)) WriteContent();
+    }
+    for (const std::shared_ptr<Promised>& one : failed)
+    {
+        if (!IsInPasteboard(one)) continue;
+        // So that it can be pasted again.
+        one->spent = true;
+        AfterPaste();
+    }
+    if (guarded.empty()) return;
+    const std::shared_ptr<Shared> self = shared_from_this();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ReadStep), dispatch_get_main_queue(), ^{
+      self->LookAfterGuarded();
+    });
+}
+
+void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
+{
+    if (!wanted->fetch)
+    {
+        wanted->fetch = wanted->get(true);
+        wanted->since = Clock::now();
+    }
+    Fetch& fetch = *wanted->fetch;
+    const bool isFinder = wanted->info.kind != CopyKind::Text && finder.pastes();
+    GoOnWhile(
+        [&]
+        {
+            if (fetch.Ended()) return false;
+            const auto time = Clock::now() - wanted->since;
+            // With the list it can have the paths, so this is worth waiting for.
+            if (isFinder && !fetch.Listed()) return time < patience.end;
+            return !TakesTooLong(*wanted) && !(isFinder && time >= patience.finder && MacGuard::CanGuard(fetch));
+        });
+    const bool hasPaths = isFinder && !fetch.Ended() && Guard(wanted);
 
     // All or nothing: a program that gets only some of the files says nothing about the others.
-    const bool isNew = !fetch.Ended() && !wanted->late;
+    const bool isNew = !fetch.Ended() && !wanted->late && !hasPaths;
     if (isNew)
     {
         wanted->late = true;
@@ -312,7 +395,7 @@ void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
         wanted->hold = std::make_unique<Fetch::Hold>(wanted->fetch);
         late.push_back(wanted);
     }
-    if (wanted->late || fetch.Failed()) wanted->spent = true;
+    if ((wanted->late && !hasPaths) || fetch.Failed()) wanted->spent = true;
     else if (wanted->info.kind == CopyKind::Text)
         [wanted->items.front() setData:ToTextData(fetch) forType:NSPasteboardTypeString];
     else
@@ -324,7 +407,8 @@ void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
             if (NSData* data = ToUrlData(files[i])) [wanted->items[i] setData:data forType:NSPasteboardTypeFileURL];
         Keep(wanted->fetch);
     }
-    if (!wanted->spent) Unfollow(wanted->fetch);
+    // Finder may still get nothing, and another program may be waiting for it too.
+    if (!wanted->spent && !hasPaths) Unfollow(wanted->fetch);
     // Not from in here: the program is still waiting for this answer.
     const std::shared_ptr<Shared> self = shared_from_this();
     const std::shared_ptr<Promised> one = wanted;
@@ -444,11 +528,25 @@ void MacClipboard::Shared::PutBack(const std::shared_ptr<Promised>& one)
     if (onCopy) onCopy(Info());
 }
 
-MacClipboard::MacClipboard(fs::path folder, NSPasteboard* pasteboard, MacPatience patience)
+bool MacFinder::IsInFront()
+{
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != FinderThatWaits) return false;
+    return [NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier isEqualToString:@"com.apple.finder"];
+}
+
+fs::path MacFinder::OwnProgram()
+{
+    std::string path(PATH_MAX, '\0');
+    auto size = static_cast<uint32_t>(path.size());
+    return _NSGetExecutablePath(path.data(), &size) == 0 ? fs::path(path.c_str()) : fs::path();
+}
+
+MacClipboard::MacClipboard(fs::path folder, NSPasteboard* pasteboard, MacPatience patience, MacFinder finder)
     : m_folder(std::move(folder)), m_shared(std::make_shared<Shared>())
 {
     m_shared->pasteboard = pasteboard;
     m_shared->patience = patience;
+    m_shared->finder = std::move(finder);
     if ([pasteboard.types containsObject:OwnMark]) [pasteboard clearContents];
     m_shared->seen = pasteboard.changeCount;
 }
@@ -458,6 +556,7 @@ MacClipboard::~MacClipboard()
     Unwatch();
     m_shared->onReady = {};
     m_shared->late.clear();
+    m_shared->guarded.clear();
 }
 
 std::chrono::seconds MacClipboard::MayStillRead(uint64_t size) const { return TimeToCopy(size); }
@@ -483,6 +582,7 @@ void MacClipboard::End()
     Unwatch();
     ++m_shared->order;
     m_shared->late.clear();
+    m_shared->guarded.clear();
     m_shared->afterwards = {};
     if (m_shared->IsOurs()) m_shared->seen = [m_shared->pasteboard clearContents];
     m_shared->promise.reset();

@@ -974,6 +974,14 @@ protected:
         EXPECT_EQ(Got(2), "last");
     }
 
+    // How much of the large file has come. It has its full size from the beginning.
+    int BlocksHere() const
+    {
+        int blocks = 0;
+        while (fetch->Look(1, uint64_t{LargestBlock} * (blocks + 1)) == Arrival::Yes) ++blocks;
+        return blocks;
+    }
+
     static constexpr int LargeBlocks = 8;
     static constexpr size_t Large = LargeBlocks * size_t{LargestBlock} - 100;
 };
@@ -982,9 +990,8 @@ TEST_F(TransferBreaksTest, OnlyWhatIsMissingComesAgain)
 {
     NewFetch();
     BreakAfter(5);
-    const uintmax_t before = fs::file_size(fetch->PathOf(1));
-    EXPECT_GT(before, 0U);
-    const int blocksBefore = static_cast<int>(before / LargestBlock);
+    const int blocksBefore = BlocksHere();
+    EXPECT_GT(blocksBefore, 0);
     EXPECT_EQ(GoOn(), LargeBlocks - blocksBefore + 1) << "the rest of the large one, and the last one";
     ExpectEverything();
 }
@@ -1058,8 +1065,8 @@ TEST_F(TransferBreaksTest, NothingIsReadFromTheStartAgain)
 {
     NewFetch();
     BreakAfter(5);
-    const uintmax_t had = fs::file_size(fetch->PathOf(1));
-    ASSERT_GE(had, LargestBlock);
+    const uint64_t had = uint64_t{LargestBlock} * BlocksHere();
+    ASSERT_GT(had, 0U);
     EXPECT_EQ(hashes.Find(LargeFile(), had).size, had) << "the break was at the end of a step";
     SpoilHashes();
     GoOn();
@@ -1864,7 +1871,8 @@ TEST_F(GetterTest, WaitsOnlyForTheBytesThatAreNeeded)
     EXPECT_TRUE(StillWaits(thousand));
     ASSERT_TRUE(SendBlock(content.substr(0, 1000)));
     EXPECT_TRUE(thousand.get());
-    EXPECT_EQ(Got(0), content.substr(0, 1000));
+    EXPECT_EQ(Got(0).substr(0, 1000), content.substr(0, 1000));
+    EXPECT_EQ(Got(0).size(), content.size()) << "a program can see how much room it needs";
     EXPECT_TRUE(StillWaits(more));
 
     ASSERT_TRUE(SendBlock(content.substr(1000)));

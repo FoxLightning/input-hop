@@ -1,7 +1,9 @@
 #include "MacClipboard.h"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +17,7 @@
 
 #include "GivenCopy.h"
 #include "Loopback.h"
+#include "MacGuard.h"
 
 // With a pasteboard that only this test knows: what the user has copied stays as it is.
 namespace
@@ -32,8 +35,13 @@ protected:
     }
     ~MacClipboardTest() override
     {
+        holdBack = false;
+        // Otherwise it may still write there.
+        if (copy) copy->fetch->Cancel();
+        copy.reset();
         [board releaseGlobally];
-        fs::remove_all(files);
+        std::error_code error;
+        fs::remove_all(files, error);
     }
 
     // The main thread is this one, and it has to work meanwhile.
@@ -75,7 +83,11 @@ protected:
         {
             Socket a = NoSocket, b = NoSocket;
             MakePair(a, b);
-            copy = std::make_unique<GivenCopy>(given, folder / "1", a, b, true, after);
+            copy = std::make_unique<GivenCopy>(given, folder / "1", a, b, true, after, true, true, nullptr,
+                                               [this]
+                                               {
+                                                   while (holdBack) std::this_thread::sleep_for(5ms);
+                                               });
         }
         return copy->fetch;
     }
@@ -95,6 +107,41 @@ protected:
         EXPECT_EQ(PastedFiles().size(), 0U);
         EXPECT_TRUE(clipboard.IsLate());
         EXPECT_FALSE(clipboard.Ready()) << "it is still on its way";
+    }
+    // Somebody pastes two files in Finder. The names and sizes are there at once, but the content does not come yet.
+    std::vector<fs::path> PasteInFinder()
+    {
+        holdBack = finderPastes = true;
+        const Given given = TwoFiles();
+        clipboard.Offer(given.list.info, [=, this](bool) { return Get(given, 0ms); });
+        EXPECT_EQ(PastedFiles(), BothFiles);
+        EXPECT_FALSE(copy->fetch->Ended());
+        EXPECT_FALSE(clipboard.IsLate());
+        return copy->fetch->Tops();
+    }
+    // As Finder reads it: this waits for whoever presents the file. Null: there is none.
+    static std::future<std::optional<std::string>> ReadAsFinder(const fs::path& path)
+    {
+        return std::async(std::launch::async,
+                          [path]
+                          {
+                              __block std::optional<std::string> content;
+                              NSFileCoordinator* const reader = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+                              [reader coordinateReadingItemAtURL:[NSURL fileURLWithPath:@(path.c_str())]
+                                                         options:NSFileCoordinatorReadingWithoutChanges
+                                                           error:nil
+                                                      byAccessor:^(NSURL* url) {
+                                                        if (NSData* data = [NSData dataWithContentsOfURL:url])
+                                                            content =
+                                                                std::string(static_cast<const char*>(data.bytes), data.length);
+                                                      }];
+                              return content;
+                          });
+    }
+    template <class T>
+    static bool IsDone(const std::future<T>& work)
+    {
+        return WaitHere([&] { return work.wait_for(0s) == std::future_status::ready; });
     }
     bool IsReady(bool inPasteboard) const
     {
@@ -116,8 +163,11 @@ protected:
     NSPasteboard* const board = [NSPasteboard pasteboardWithUniqueName];
     const fs::path files = fs::temp_directory_path() / ("InputHopMac-" + std::to_string(std::random_device()()));
     const fs::path folder = files / "incoming";
-    MacClipboard clipboard{
-        folder, board, {.look = 300ms, .most = 500ms, .end = 1000ms, .ready = 300ms, .away = Long - 100ms, .text = 500ms}};
+    std::atomic<bool> holdBack = false; // The content stays on the other computer.
+    bool finderPastes = false;
+    static constexpr MacPatience Patience{
+        .look = 300ms, .most = 500ms, .end = 1000ms, .finder = 100ms, .ready = 300ms, .away = Long - 100ms, .text = 500ms};
+    MacClipboard clipboard{folder, board, Patience, {.pastes = [this] { return finderPastes; }}};
     std::vector<CopyInfo> copies;
     std::unique_ptr<GivenCopy> copy;
     int gets = 0;
@@ -594,4 +644,176 @@ TEST_F(MacClipboardTest, NobodyWaitsForTheMainThreadAfterTheEnd)
     EXPECT_EQ(read.wait_for(2s), std::future_status::ready);
     Stay(50ms); // It comes to it only now.
 }
+
+TEST_F(MacClipboardTest, FinderWaitsForTheFilesThemselves)
+{
+    const std::vector<fs::path> paths = PasteInFinder();
+    EXPECT_EQ(fs::file_size(paths[1]), 5U) << "it asks for room before it reads";
+    auto first = ReadAsFinder(paths[0]), second = ReadAsFinder(paths[1]);
+    Stay(Patience.end);
+    EXPECT_EQ(first.wait_for(0s), std::future_status::timeout);
+    EXPECT_EQ(second.wait_for(0s), std::future_status::timeout);
+    holdBack = false;
+    ASSERT_TRUE(IsDone(first) && IsDone(second));
+    EXPECT_EQ(first.get(), "a.txt");
+    EXPECT_EQ(second.get(), "b.txt");
+    EXPECT_FALSE(clipboard.Ready()) << "nobody has to paste once more";
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    EXPECT_EQ(gets, 1);
+}
+
+// Finder begins with any of them, and nobody knows which one.
+TEST_F(MacClipboardTest, AFileThatIsThereDoesNotWaitForTheOthers)
+{
+    const std::vector<fs::path> paths = PasteInFinder();
+    auto second = ReadAsFinder(paths[1]);
+    LetItLook();
+    EXPECT_EQ(second.wait_for(0s), std::future_status::timeout);
+    holdBack = false;
+    ASSERT_TRUE(IsDone(second));
+    EXPECT_EQ(second.get(), "b.txt");
+    auto first = ReadAsFinder(paths[0]);
+    ASSERT_TRUE(IsDone(first));
+    EXPECT_EQ(first.get(), "a.txt");
+}
+
+// They would not wait, and read zeros. macOS would give them the answer that Finder has got.
+TEST_F(MacClipboardTest, OtherProgramsDoNotGetWhatFinderWaitsFor)
+{
+    const std::vector<fs::path> paths = PasteInFinder();
+    const NSInteger before = board.changeCount;
+    auto first = ReadAsFinder(paths[0]);
+    ASSERT_TRUE(WaitHere([&] { return board.changeCount != before; }));
+    finderPastes = false;
+    EXPECT_EQ(PastedFiles().size(), 0U);
+    EXPECT_TRUE(clipboard.IsLate());
+    EXPECT_EQ(first.wait_for(0s), std::future_status::timeout);
+    holdBack = false;
+    ASSERT_TRUE(IsDone(first));
+    EXPECT_EQ(first.get(), "a.txt");
+    ASSERT_TRUE(IsReady(true));
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    EXPECT_EQ(gets, 1);
+}
+
+TEST_F(MacClipboardTest, FinderCanPasteTwiceWhileItWaits)
+{
+    const std::vector<fs::path> paths = PasteInFinder();
+    const NSInteger before = board.changeCount;
+    auto first = ReadAsFinder(paths[0]);
+    ASSERT_TRUE(WaitHere([&] { return board.changeCount != before; }));
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    auto again = ReadAsFinder(paths[0]);
+    Stay(300ms);
+    EXPECT_EQ(again.wait_for(0s), std::future_status::timeout);
+    holdBack = false;
+    ASSERT_TRUE(IsDone(first) && IsDone(again));
+    EXPECT_EQ(first.get(), "a.txt");
+    EXPECT_EQ(again.get(), "a.txt");
+    EXPECT_EQ(gets, 1);
+}
+
+TEST_F(MacClipboardTest, ACopyMeanwhileDoesNotDisturbFinder)
+{
+    Watch();
+    const std::vector<fs::path> paths = PasteInFinder();
+    auto first = ReadAsFinder(paths[0]);
+    CopyHere(@"newer");
+    LetItLook();
+    holdBack = false;
+    ASSERT_TRUE(IsDone(first));
+    EXPECT_EQ(first.get(), "a.txt");
+    EXPECT_FALSE(clipboard.Ready());
+    EXPECT_STREQ([board stringForType:NSPasteboardTypeString].UTF8String, "newer");
+}
+
+// A file full of zeros looks like a good one.
+TEST_F(MacClipboardTest, AfterAFailureFinderFindsNothing)
+{
+    for (const CopyProblem problem : {CopyProblem::Lost, CopyProblem::Cancelled})
+    {
+        const std::vector<fs::path> paths = PasteInFinder();
+        auto second = ReadAsFinder(paths[1]);
+        LetItLook();
+        copy->fetch->Fail(problem);
+        ASSERT_TRUE(IsDone(second));
+        EXPECT_EQ(second.get(), std::nullopt);
+        holdBack = false;
+        copy.reset();
+        fs::remove_all(folder);
+    }
+    EXPECT_EQ(PasteInFinder().size(), 2U) << "it can be pasted again";
+}
+
+// When InputHop crashes the system closes what it had open, and this is the same for the guard.
+TEST_F(MacClipboardTest, TheGuardLeavesNothingHalfMade)
+{
+    holdBack = true;
+    Get(TwoFiles(), 0ms);
+    const std::shared_ptr<Fetch> fetch = copy->fetch;
+    ASSERT_TRUE(fetch->WaitForList());
+    auto guard = std::make_unique<MacGuard>(fetch, MacFinder::OwnProgram());
+    ASSERT_TRUE(WaitHere([&] { return guard->IsReady(); }));
+    auto first = ReadAsFinder(fetch->PathOf(0));
+    ASSERT_TRUE(WaitHere([&] { return guard->WasAsked(); }));
+    guard.reset();
+    ASSERT_TRUE(IsDone(first));
+    EXPECT_EQ(first.get(), std::nullopt);
+    EXPECT_FALSE(fs::exists(fetch->PathOf(1)));
+}
+
+TEST_F(MacClipboardTest, TheEndOfInputHopEndsTheWaitingToo)
+{
+    const std::vector<fs::path> paths = PasteInFinder();
+    auto first = ReadAsFinder(paths[0]);
+    LetItLook();
+    clipboard.End();
+    ASSERT_TRUE(IsDone(first));
+    EXPECT_EQ(first.get(), std::nullopt);
+}
+
+TEST_F(MacClipboardTest, WithoutAGuardFinderGetsNothingYet)
+{
+    holdBack = true;
+    MacClipboard other{folder, board, Patience, {.pastes = [] { return true; }, .guard = files / "missing"}};
+    const Given given = TwoFiles();
+    other.Offer(given.list.info, [&](bool) { return Get(given, 0ms); });
+    EXPECT_EQ(PastedFiles().size(), 0U);
+    EXPECT_TRUE(other.IsLate());
+    holdBack = false;
+    ASSERT_TRUE(WaitHere([&] { return other.Ready().has_value(); }));
+    EXPECT_EQ(PastedFiles(), BothFiles);
+}
+
+// A large folder needs a while on the other computer, before anything is known about it.
+TEST_F(MacClipboardTest, FinderWaitsForTheNamesToo)
+{
+    finderPastes = true;
+    const Given given = TwoFiles();
+    clipboard.Offer(given.list.info, [&](bool) { return Get(given, Patience.look + 400ms); });
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    EXPECT_FALSE(clipboard.IsLate());
+}
+
+// The system would be busy for a long time with them.
+TEST_F(MacClipboardTest, TooManyFilesArePastedLater)
+{
+    holdBack = finderPastes = true;
+    fs::create_directories(files / "many");
+    for (size_t i = 0; i <= MacGuard::MostFiles; ++i) std::ofstream(files / "many" / std::to_string(i)) << i;
+    const Given given = GivenCopy::Files({files / "many"});
+    Get(given, 0ms);
+    ASSERT_TRUE(copy->fetch->WaitForList());
+    clipboard.Offer(given.list.info, [&](bool) { return Get(given, 0ms); });
+    EXPECT_EQ(PastedFiles().size(), 0U);
+    EXPECT_TRUE(clipboard.IsLate());
+}
+}
+
+// This program is its own guard, as InputHop is.
+int main(int argc, char** argv)
+{
+    if (argc == 2 && std::string(argv[1]) == MacGuard::Argument) return MacGuard::Run();
+    testing::InitGoogleMock(&argc, argv);
+    return RUN_ALL_TESTS();
 }

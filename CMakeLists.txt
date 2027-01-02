@@ -85,7 +85,8 @@ else()
     target_sources(InputHopCore PRIVATE src/posix/Net.cpp src/posix/System.cpp)
     target_link_libraries(InputHopCore PUBLIC Threads::Threads)
     if(APPLE)
-        target_sources(InputHopCore PRIVATE src/mac/MacClipboard.mm src/mac/MacDesktop.mm src/mac/MacKeys.cpp)
+        target_sources(InputHopCore PRIVATE src/mac/MacClipboard.mm src/mac/MacDesktop.mm src/mac/MacGuard.mm
+            src/mac/MacKeys.cpp)
         target_include_directories(InputHopCore PUBLIC src/mac)
         target_compile_options(InputHopCore PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
         target_link_libraries(InputHopCore PUBLIC "-framework AppKit" "-framework ApplicationServices"
