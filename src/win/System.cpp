@@ -23,6 +23,18 @@ std::string OwnName()
     return {out, static_cast<size_t>(written)};
 }
 
+int64_t ChangeTimeOf(const std::filesystem::path& file)
+{
+    // Whoever writes to it just now must not be in the way, and the other way round.
+    const HANDLE handle = CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return 0;
+    FILE_BASIC_INFO about{};
+    const bool known = GetFileInformationByHandleEx(handle, FileBasicInfo, &about, sizeof(about));
+    CloseHandle(handle);
+    return known ? about.ChangeTime.QuadPart : 0;
+}
+
 void KeepThreadFast()
 {
     // The thread with the hooks goes even higher. It hands its events to these threads, so they must not wait for a busy program.

@@ -171,7 +171,7 @@ To be done by hand, in this order:
 3. **Linux with KDE.** The same in Dolphin, with its progress and Cancel. Paste text in Firefox, Kate and Konsole.
 4. **Two clients,** once with the firewall of one of them closed. Windows may ask about the firewall on a client now.
 5. Move the mouse on a client during a large transfer, on Wi-Fi: it has to stay smooth.
-6. **Turn the Wi-Fi off for ten seconds** during a large paste, in both directions. The paste has to go on by itself, and the file has to be the same as the original.
+6. **Turn the Wi-Fi off for ten seconds** during a large paste, in both directions. The paste has to go on by itself, and the file has to be the same as the original. Once with a file of 20 GB or more, near its end, and with Windows as the computer with the copy: the percent have to move again after a few seconds, not after a minute. That shows that reading a file on a real NTFS does not count as a change of it.
 7. **More than 64 GB at once,** from Windows to a Mac and back. Nobody has tried it yet. Compare the speed in the window of the host with the one that Explorer shows.
 8. **The limits** in the settings of the host, on Windows and on Linux: set 1 GB, and a larger paste has to fail on every computer. Set it back, and it has to work without a restart.
 

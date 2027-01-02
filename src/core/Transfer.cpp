@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <thread>
 #include <utility>
@@ -143,7 +144,8 @@ struct Range
 };
 
 GiveStep GiveFile(Session& session, const FileEntry& entry, const fs::path& place, const Range& range,
-                  std::vector<uint8_t>& block, const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+                  std::vector<uint8_t>& block, const std::function<void()>& onBlock, const std::function<bool()>& goOn,
+                  KeptHashes* hashes)
 {
     const auto fail = [&](CopyProblem problem) { return RefuseToGive(session, problem) ? GiveEnd::Done : GiveEnd::Silent; };
     std::error_code error;
@@ -156,19 +158,29 @@ GiveStep GiveFile(Session& session, const FileEntry& entry, const fs::path& plac
     }
     // Better now than after ten gigabytes.
     if (StampOf(before) != entry.stamp) return fail(CopyProblem::Changed);
-    Hash hash;
-    uint64_t at = range.whole ? 0 : range.from;
+    const uint64_t last = range.from + range.size;
+    // Only if the hash is that of the file from its start, and the file is large enough.
+    const bool keeps = hashes && (range.whole || !range.from) && last >= hashes->Left(0);
+    // Before anything is read: if the file changes meanwhile, nobody finds what is kept from now on.
+    const KeptHashes::File file{place, entry.size, entry.stamp, keeps ? ChangeTimeOf(place) : 0};
+    KeptHashes::Part done;
+    if (keeps) done = hashes->Find(file, range.from);
+    Hash& hash = done.hash;
+    uint64_t& at = done.size;
+    if (!range.whole) at = range.from;
     if (at) in.seekg(static_cast<std::streamoff>(at));
     auto heard = std::chrono::steady_clock::now();
-    while (at < range.from + range.size)
+    while (at < last)
     {
         if (!goOn()) return StopGiving(session);
         const bool isThere = at < range.from; // Only for the hash.
-        const uint64_t left = (isThere ? range.from : range.from + range.size) - at;
+        uint64_t left = (isThere ? range.from : last) - at;
+        if (keeps) left = std::min(left, hashes->Left(at));
         const auto now = static_cast<size_t>(std::min<uint64_t>(left, BlockSize));
         if (!in.read(reinterpret_cast<char*>(block.data()), static_cast<std::streamsize>(now))) return fail(CopyProblem::Changed);
         hash.Add(block.data(), now);
         at += now;
+        if (keeps) hashes->Add(file, done);
         if (isThere)
         {
             if (std::chrono::steady_clock::now() - heard < PatienceInterval) continue;
@@ -197,23 +209,24 @@ bool IsAnySet(const std::vector<uint8_t>& bits)
 }
 
 GiveStep GiveWanted(Session& session, const Given& given, const std::vector<uint8_t>& wanted, std::vector<uint8_t>& block,
-                    const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+                    const std::function<void()>& onBlock, const std::function<bool()>& goOn, KeptHashes* hashes)
 {
     const std::vector<FileEntry>& entries = given.list.entries;
     if (wanted.size() != (entries.size() + 7) / 8) return GiveEnd::Done;
     for (size_t i = 0; i < entries.size(); ++i)
     {
         if (!IsSet(wanted, i) || entries[i].folder) continue;
-        const GiveStep end = given.list.info.kind == CopyKind::Text
-                               ? GiveText(session, given.text, onBlock)
-                               : GiveFile(session, entries[i], given.places[i], {.size = entries[i].size}, block, onBlock, goOn);
+        const GiveStep end =
+            given.list.info.kind == CopyKind::Text
+                ? GiveText(session, given.text, onBlock)
+                : GiveFile(session, entries[i], given.places[i], {.size = entries[i].size}, block, onBlock, goOn, hashes);
         if (end) return end;
     }
     return {};
 }
 
 GiveStep GivePart(Session& session, const Given& given, const std::vector<uint8_t>& data, std::vector<uint8_t>& block,
-                  const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+                  const std::function<void()>& onBlock, const std::function<bool()>& goOn, KeptHashes* hashes)
 {
     PartData part;
     if (data.size() != sizeof(part) || given.list.info.kind == CopyKind::Text) return GiveEnd::Done;
@@ -222,7 +235,7 @@ GiveStep GivePart(Session& session, const Given& given, const std::vector<uint8_
     const FileEntry& entry = given.list.entries[part.entry];
     if (entry.folder || part.from > entry.size || part.size > entry.size - part.from) return GiveEnd::Done;
     const Range range{.from = part.from, .size = part.size, .whole = part.whole == 1};
-    return GiveFile(session, entry, given.places[part.entry], range, block, onBlock, goOn);
+    return GiveFile(session, entry, given.places[part.entry], range, block, onBlock, goOn, hashes);
 }
 
 bool SendPart(Session& session, size_t entry, const Range& range)
@@ -269,7 +282,26 @@ void RefuseToTake(Session& session)
 
 bool AskForPatience(Session& session) { return SendFrame(session, FrameType::Wait); }
 
-GiveEnd Give(Session& session, const Given& given, const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+KeptHashes::Part KeptHashes::Find(const File& file, uint64_t most) const
+{
+    const std::scoped_lock lock(m_mutex);
+    const auto known = m_hashes.find(file);
+    if (known == m_hashes.end()) return {};
+    const auto behind = known->second.upper_bound(most);
+    if (behind == known->second.begin()) return {};
+    const auto& [size, hash] = *std::prev(behind);
+    return {size, hash};
+}
+
+void KeptHashes::Add(const File& file, const Part& part)
+{
+    if (part.size % m_step) return;
+    const std::scoped_lock lock(m_mutex);
+    m_hashes[file].insert_or_assign(part.size, part.hash);
+}
+
+GiveEnd Give(Session& session, const Given& given, const std::function<void()>& onBlock, const std::function<bool()>& goOn,
+             KeptHashes* hashes)
 {
     const std::vector<uint8_t> list = ListToBytes(given.list);
     GiveEnd gone = GiveEnd::Silent;
@@ -291,8 +323,8 @@ GiveEnd Give(Session& session, const Given& given, const std::function<void()>& 
         switch (frame.type)
         {
         case FrameType::Wait: break;
-        case FrameType::Want: end = GiveWanted(session, given, frame.data, block, onBlock, goOn); break;
-        case FrameType::Part: end = GivePart(session, given, frame.data, block, onBlock, goOn); break;
+        case FrameType::Want: end = GiveWanted(session, given, frame.data, block, onBlock, goOn, hashes); break;
+        case FrameType::Part: end = GivePart(session, given, frame.data, block, onBlock, goOn, hashes); break;
         default: return GiveEnd::Done; // End, or it does not keep to the rules.
         }
         if (end) return *end;
