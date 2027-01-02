@@ -20,7 +20,6 @@ constexpr char Magic[3] = {'M', 'B', 'R'};
 constexpr char ProtocolVersion = '4';
 static_assert(INPUTHOP_VERSION[0] == ProtocolVersion && INPUTHOP_VERSION[1] == '.', "the first number of the app version");
 constexpr uint32_t DeadPeerTimeoutMs = 3500;
-constexpr std::chrono::milliseconds MinSendInterval{4};
 constexpr std::chrono::milliseconds PingInterval{100};
 // Usually one or two come at a time. More only after a delay in the network.
 constexpr size_t MaxFramesAtOnce = 64;
@@ -292,8 +291,8 @@ PingStats Link::TakePing()
     return stats;
 }
 
-// A 1000-8000 Hz mouse would flood Wi-Fi with packets, so movements within MinSendInterval are merged. A click or a key does not
-// wait, and takes along what came before it.
+// A 1000-8000 Hz mouse would flood Wi-Fi with packets, so movements that come faster than m_rate are merged. A click or a key does
+// not wait, and takes along what came before it.
 void Link::SendLoop(CipherStream& tx)
 {
     KeepThreadFast();
@@ -334,7 +333,12 @@ void Link::SendLoop(CipherStream& tx)
             return;
         }
         // Service messages must not delay the movement that comes right after them.
-        if (hasInput) nextInput = std::chrono::steady_clock::now() + MinSendInterval;
+        if (!hasInput) continue;
+        const auto now = std::chrono::steady_clock::now();
+        const std::chrono::microseconds interval(1'000'000 / m_rate);
+        // The system always wakes this thread a little late. Counted from now, these delays would add up, and the rate would be lower.
+        const bool inTime = now >= nextInput && now - nextInput < interval;
+        nextInput = (inTime ? nextInput : now) + interval;
     }
 }
 

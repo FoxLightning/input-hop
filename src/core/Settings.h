@@ -43,6 +43,11 @@ std::string CleanName(const std::string& name);
 // The entered speed within the limits, or the old one if this is not a number.
 int ParseSpeed(const std::wstring& text, int old);
 
+// How many times a second the movements of the mouse go to a client at most.
+constexpr int DefaultRate = 250;
+// The same as ParseSpeed.
+int ParseRate(const std::wstring& text, int old);
+
 // What still has to be entered before Start.
 enum class Missing { Nothing, Code, Address };
 Missing FindMissing(const Settings& settings);

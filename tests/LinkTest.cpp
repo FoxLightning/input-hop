@@ -459,9 +459,15 @@ TEST_F(WireTest, NoButtonIsHeldAfterTheCursorHasLeft)
                         {MsgType::Move, 7}}));
 }
 
-// Also after a click, which does not wait.
-TEST_F(WireTest, AFastMouseDoesNotFloodTheNetwork)
+class RateTest : public WireTest, public testing::WithParamInterface<int>
 {
+};
+INSTANTIATE_TEST_SUITE_P(Link, RateTest, testing::Values(DefaultRate, 30));
+
+// Also after a click, which does not wait.
+TEST_P(RateTest, AFastMouseDoesNotFloodTheNetwork)
+{
+    if (GetParam() != DefaultRate) host.SetRate(GetParam());
     NextOf(3); // The host is ready.
     const auto start = Clock::now();
     auto mouse = std::async(std::launch::async,
@@ -476,7 +482,7 @@ TEST_F(WireTest, AFastMouseDoesNotFloodTheNetwork)
     const auto time = Clock::now() - start;
     mouse.get();
     EXPECT_GT(moves, 0);
-    EXPECT_LE(moves, time / 4ms + 2);
+    EXPECT_LE(moves, time / (1000ms / GetParam()) + 2);
 }
 
 // More than the host takes at once, and cut in the middle of a message.

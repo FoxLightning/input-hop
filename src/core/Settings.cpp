@@ -91,6 +91,8 @@ std::string CleanName(const std::string& name)
 
 int ParseSpeed(const std::wstring& text, int old) { return ParseNumber(text, old, 10, 500); }
 
+int ParseRate(const std::wstring& text, int old) { return ParseNumber(text, old, 30, 1000); }
+
 Missing FindMissing(const Settings& settings)
 {
     if (NormalizePairingCode(settings.code).empty()) return Missing::Code;

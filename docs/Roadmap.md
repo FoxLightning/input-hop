@@ -157,6 +157,7 @@ From the earlier plan. The part about the certificate was tried, the rest comes 
   - On Windows 11 as the host: close the window, then move the cursor on a client. It must be as smooth as with the window open. `KeepThreadFast` forbids Windows to slow InputHop down, otherwise a pause of 4 ms may take 16.
   - On Wi-Fi: move the cursor on a client during a large download, with this version and the one before. `Prioritize` asks for the way of voice calls. Nobody has measured yet whether it helps. Both computers need the new version, because each one marks only what it sends itself. On Windows it needs the service qWAVE.
   - The ping in the window shows the second one, because it contains the way through the Wi-Fi card. It does not show the first: the wait in the send queue is not in it.
+- The refresh rate of a client was only tried with the tests. To be tried by hand, on a Windows host and on a Linux host: the field in the dialog of a client, and how 60, 250 and 1000 feel. Windows waits in steps of a millisecond, so 1000 may be less there.
 - Two Windows computers have not been tried with protocol 3.
 - On a Windows host, `Ctrl+Alt+Home` with the keypad (Num Lock off) goes to the client but does not come back.
 - On Linux, if the screens change in the same moment as a client connects, KDE refuses the barriers and ends the session. Press **Start** again.

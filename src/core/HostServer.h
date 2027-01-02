@@ -50,6 +50,8 @@ public:
     void SetStopped(const ClientId& id, bool stopped);
     // Counts from the next time that the cursor goes there.
     void SetSwap(const ClientId& id, bool swapCtrlAndWin);
+    // How many times a second movements go there at most. Counts at once.
+    void SetRate(const ClientId& id, int rate);
     // False if the client is connected: it would come back at once.
     bool Forget(const ClientId& id);
     // For new clients, if it is free.

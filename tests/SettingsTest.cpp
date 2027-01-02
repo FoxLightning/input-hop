@@ -114,6 +114,13 @@ TEST(SettingsTest, ParsesTheSpeed)
     for (const auto& [text, expected] : cases) EXPECT_EQ(ParseSpeed(text, 70), expected) << testing::PrintToString(text);
 }
 
+TEST(SettingsTest, ParsesTheRate)
+{
+    const std::pair<const wchar_t*, int> cases[] = {{L"144", 144},   {L" 60 Hz", 60}, {L"0", 30},
+                                                    {L"8000", 1000}, {L"", 70},       {L"fast", 70}};
+    for (const auto& [text, expected] : cases) EXPECT_EQ(ParseRate(text, 70), expected) << testing::PrintToString(text);
+}
+
 TEST(SettingsTest, SaysWhatIsMissing)
 {
     Settings s;

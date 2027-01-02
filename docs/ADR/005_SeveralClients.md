@@ -32,7 +32,7 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
    | Paused | the host does not let the cursor go there |
 
 5. **Pause closes the edge and keeps the connection.** A client connects again by itself, so without this it would be back in a moment. If the cursor is there, it comes back. **Stop** of the whole host still ends everything.
-6. **The settings of a client on the host** are its position (right, left, above, below, Manual), **Swap Ctrl and Win** and **Forget**. The host swaps the keys before it sends them, so this works with a client of any version. Up to 4.1.1 every client had this setting itself. If an older client still swaps too, the two cancel each other out. The speed stays on the client: it is used there.
+6. **The settings of a client on the host** are its position (right, left, above, below, Manual), **Swap Ctrl and Win** and **Forget**. The host swaps the keys before it sends them, so this works with a client of any version. Up to 4.1.1 every client had this setting itself. If an older client still swaps too, the two cancel each other out. The speed stays on the client: it is used there. **Mouse refresh rate** came after 4.1.3: how many times a second the host sends movements there at most, from 30 to 1000, usually 250. Only the host needs it, so it works with a client of any version too. Clicks and keys do not wait for it.
 7. **One pairing code for all clients.**
 8. **A client introduces itself** with a random number that it keeps, and its computer name. This needs protocol 4.
 
@@ -67,7 +67,7 @@ One host works with one client. `Bridge` handles connections one at a time, `Hos
 
 **Protocol 4** adds one encrypted message: after its Hello the client sends its number, 16 bytes, and its name, 64 bytes of UTF-8. The host removes control characters from the name.
 
-**The list is stored** as `client1`, `client2` and so on: number, side, a digit, name. The digit is 1 for stopped, 2 for swapped Ctrl and Win, 3 for both. 4.1.1 and older know only 0 and 1, and take the others as not stopped. The number of a client itself is `id`.
+**The list is stored** as `client1`, `client2` and so on: number, side, a digit, name. The digit is 1 for stopped, 2 for swapped Ctrl and Win, 3 for both. 4.1.1 and older know only 0 and 1, and take the others as not stopped. The number of a client itself is `id`. A client with another refresh rate than usual also has a text in `rate1`, `rate2` and so on: number, rate. It is not in `client1`, because older versions would take it for a part of the name.
 
 ## What KDE 6.6 does
 
