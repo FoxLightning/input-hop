@@ -114,7 +114,9 @@ linux()
     # With a terminal Ctrl+C stops the compiler at once, not only after everything is compiled.
     terminal=
     if [ -t 0 ] && [ -t 1 ]; then terminal=-it; fi
-    docker run --rm $terminal --platform linux/amd64 -v "$PWD:$PWD" -w "$PWD" inputhop-linux sh -c '
+    # The tests of FileMount mount a folder with FUSE. Without these rights they would be skipped.
+    fuse="--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined"
+    docker run --rm $terminal $fuse --platform linux/amd64 -v "$PWD:$PWD" -w "$PWD" inputhop-linux sh -c '
         cmake --preset linux && cmake --build --preset linux && ctest --preset linux &&
         strip -o build/linux/InputHop-linux build/linux/InputHop'
     cp build/linux/InputHop-linux dist/

@@ -71,6 +71,7 @@ public:
     std::atomic<bool> half{false}; // The same once, but only the client notices. Is false again when it is done.
     std::atomic<uint64_t> passed{0}; // How many bytes in both directions.
     std::atomic<uint64_t> most{UINT64_MAX}; // A new connection breaks when the host has sent more than that.
+    std::atomic<int> whole{0}; // So many new connections come first, and most is not for them.
     std::atomic<int> connections{0};
 
 private:
@@ -116,7 +117,8 @@ private:
             Way& way = *m_ways.back();
             way.client = client;
             way.host = host;
-            way.most = most;
+            way.most = whole > 0 ? UINT64_MAX : most.load();
+            if (whole > 0) --whole;
             ++connections;
             way.there = std::thread([&, client, host] { Pass(client, host, way); });
             way.back = std::thread([&, client, host] { Pass(host, client, way); });
@@ -1785,14 +1787,14 @@ TEST_F(BrokenNetworkTest, ItCanBreakAgainBeforeTheRestIsWanted)
 {
     const auto fetch = BeginSlowly(second, host);
     Break(fetch);
-    // The first one is for the input. Without it the client does not know where its host is.
-    int before = network.connections;
-    network.down = false;
-    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    // The first one is for the input. Without it the client does not know where its host is. The next one may come at once, so
+    // all of this has to be there before the network is.
     constexpr size_t Greeting = 20 + sizeof(Msg) + CipherStream::TagSize;
+    network.whole = 1;
     network.most = Greeting;
-    before = network.connections;
-    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    const int before = network.connections;
+    network.down = false;
+    ASSERT_TRUE(WaitFor([&] { return network.connections > before + 1; }));
     std::this_thread::sleep_for(100ms);
     EXPECT_FALSE(fetch->Ended());
     network.most = UINT64_MAX;

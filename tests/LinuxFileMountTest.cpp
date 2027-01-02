@@ -130,10 +130,15 @@ private:
 
 bool IsWaiting(const std::future<ssize_t>& read) { return read.wait_for(100ms) == std::future_status::timeout; }
 
+// Does not ask again after a yes: Drop says it only once.
 bool WaitFor(const std::function<bool()>& ready)
 {
-    for (int i = 0; i < 1000 && !ready(); ++i) std::this_thread::sleep_for(5ms);
-    return ready();
+    for (int i = 0; i < 1000; ++i)
+    {
+        if (ready()) return true;
+        std::this_thread::sleep_for(5ms);
+    }
+    return false;
 }
 
 // Of this process.
