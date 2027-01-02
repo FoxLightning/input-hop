@@ -39,7 +39,8 @@ No edge leads to a **Manual** computer, and none leads back, only these keys. Th
 Copy a text or files on one computer, move the cursor to another one and paste. There is one last copy for all computers, and the window of the host shows where it was made.
 
 - **The content is sent only when you paste.** Names and sizes of files may go earlier, because some file managers look at them. The data goes straight from one computer to the other, encrypted.
-- **Files and folders** can have up to 64 GB together and 100,000 files, a text up to 1 MB. Links are left out, and so are names that the other system does not allow. The window says so.
+- **Files and folders** can have up to 256 GB together and 100,000 files. You can change both in **Settings** on the host, for all computers. A text can have up to 1 MB. Links are left out, and so are names that the other system does not allow. The window says so.
+- **The window of the host shows how far a paste is and how fast,** like `Inserting 2/3 files 90%, 112 MB/s`. The computer where you paste shows it too.
 - **Cancel** is in the copy window of Explorer, on Linux in that of the file manager, and on a Mac in a small window of InputHop.
 - **If the connection breaks,** a paste of files waits and goes on by itself when it is back. After two minutes it fails, and you can paste again. On Windows you can cancel meanwhile with a right click on the icon next to the clock.
 - **A text that does not come within two seconds** is not inserted, so that the program does not stand still. InputHop tells you when it is there: then paste again. If you never want to wait, turn on **Send text before it is pasted** in **Settings** on the host. Then a copied password goes to the computer with the cursor too, even if you do not paste it there.
@@ -201,7 +202,7 @@ Keyboard layout, Caps Lock and Num Lock follow the second computer. If the first
 
 How the connection is protected: [docs/Security.md](docs/Security.md). Settings and the code are stored unencrypted: on Windows in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences (`io.github.foxlightning.inputhop`), on Linux in `~/.config/InputHop/settings.ini`.
 
-Files from other computers are also kept unencrypted, until the next copy: on Windows in `%LOCALAPPDATA%\InputHop\Clipboard`, on a Mac in `~/Library/Caches/io.github.foxlightning.inputhop/Clipboard`, on Linux in `~/.cache/InputHop/Clipboard`. What is left there is deleted at the next start. Uninstalling InputHop does not delete it. If Windows has too little room on that drive, the files go straight to where you paste them, and nothing is kept.
+Files from other computers are also kept unencrypted, until the next copy: on Windows in `%LOCALAPPDATA%\InputHop\Clipboard`, on a Mac in `~/Library/Caches/io.github.foxlightning.inputhop/Clipboard`, on Linux in `~/.cache/InputHop/Clipboard`. On a Mac they stay for about an hour after that copy and 20 seconds more for each GB, because Finder may still be copying them. What is left there is deleted at the next start. Uninstalling InputHop does not delete it. If Windows has too little room on that drive, the files go straight to where you paste them, and nothing is kept.
 
 </details>
 

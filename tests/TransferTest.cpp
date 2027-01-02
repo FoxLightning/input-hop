@@ -33,7 +33,7 @@ using testing::IsEmpty;
 
 using Bytes = std::vector<uint8_t>;
 
-constexpr uint32_t LargestBlock = 256 * 1024, LargestList = 64 << 20;
+constexpr uint32_t LargestBlock = 256 * 1024, LargestList = 128 << 20;
 
 // Every block of it is different, so none can be missing or in the wrong place.
 std::string Content(size_t size)
@@ -1258,6 +1258,26 @@ TEST_F(DirectTest, NothingComesToTheDisk)
     EXPECT_TRUE(Ends(giving));
 }
 
+#ifndef _WIN32
+// All numbers have to be large enough for it. The file is mostly a hole, so it needs no room. On Windows it would.
+TEST_F(DirectTest, TheEndOfAVeryLargeFileArrives)
+{
+    constexpr uint64_t Size = (uint64_t{250} << 30) + 123;
+    const std::string last = Content(100'000);
+    {
+        std::ofstream out(source / "large", std::ios::binary);
+        out.seekp(static_cast<std::streamoff>(Size - last.size()));
+        out << last;
+        ASSERT_TRUE(out.good());
+    }
+    Copy({source / "large"});
+    ASSERT_NO_FATAL_FAILURE(Begin());
+    EXPECT_EQ(asked, Size);
+    EXPECT_EQ(user->Entries().at(0).size, Size);
+    EXPECT_TRUE(ReadAllOf(0, Size - last.size()) == last);
+}
+#endif
+
 // Explorer stands still: somebody has pressed Pause, or it asks something.
 TEST_F(DirectTest, OnlyALittleComesAhead)
 {
@@ -1894,16 +1914,34 @@ TEST_F(GetterTest, AFrameInTheWrongPlaceIsRefused)
 
 TEST_F(GetterTest, TooMuchIsRefusedBeforeItComes)
 {
-    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", MaxFilesSize), FileOf("b", 1)})));
+    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", CopyLimits{}.Bytes()), FileOf("b", 1)})));
     ExpectProblem(CopyProblem::TooLarge);
     ASSERT_NO_FATAL_FAILURE(ConnectAgain());
     ASSERT_NO_FATAL_FAILURE(SendList(TextList(MaxTextSize + 1), CopyKind::Text));
     ExpectProblem(CopyProblem::TooLarge);
 
-    if (fs::space(root).available > MaxFilesSize) return; // Then everything that is allowed has space here.
+    if (fs::space(root).available > CopyLimits{}.Bytes()) return; // Then everything that is allowed has space here.
     ASSERT_NO_FATAL_FAILURE(ConnectAgain());
-    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", MaxFilesSize)})));
+    ASSERT_NO_FATAL_FAILURE(SendList(ListOf({FileOf("a", CopyLimits{}.Bytes())})));
     ExpectProblem(CopyProblem::NoSpace);
+}
+
+// The host tells them to every computer, see CopyRouter::SetLimits.
+TEST_F(GetterTest, TheLimitsCanBeOthers)
+{
+    const auto get = [&](const CopyLimits& limits)
+    {
+        ConnectAgain();
+        folder = root / ("limited-" + std::to_string(++folders));
+        fetch = std::make_shared<Fetch>(
+            Ticket, CopyInfo{CopyKind::Files, 1}, folder, nullptr, [] {}, true, true, std::function<bool(uint64_t)>(), limits);
+        StartGetting();
+        return Send(giver, Type::List, ListToBytes(ListOf({FileOf("a", 1), FileOf("b", 1)})));
+    };
+    ASSERT_TRUE(get({.files = 1}));
+    ExpectProblem(CopyProblem::TooLarge);
+    ASSERT_TRUE(get({.files = 2}));
+    EXPECT_EQ(Next(giver).type, Type::Want);
 }
 
 // As long as the other computer is looking for its files.
@@ -2180,6 +2218,35 @@ TEST_F(GetterTest, ThePercentAreThoseOfAllBytes)
     EXPECT_EQ(news.back(), 100);
 }
 
+// Only while something comes: the window shows nothing for a speed of 0.
+TEST_F(GetterTest, SaysHowFastItComes)
+{
+    constexpr int Blocks = 30;
+    const std::string block = Content(50'000);
+    ASSERT_NO_FATAL_FAILURE(Offer(ListOf({FileOf("file", (Blocks + 1) * block.size())})));
+    EXPECT_EQ(fetch->State().speed, 0U) << "nobody knows it yet";
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < Blocks; ++i)
+    {
+        ASSERT_TRUE(SendBlock(block));
+        // It counts from the moment when the first one is there.
+        if (i == 0)
+        {
+            ASSERT_TRUE(fetch->WaitFor(0, block.size()));
+        }
+        std::this_thread::sleep_for(50ms);
+    }
+    ASSERT_TRUE(fetch->WaitFor(0, Blocks * block.size()));
+    // Never more than what was sent since then. How much less, depends on how busy this computer is.
+    const uint32_t speed = fetch->State().speed;
+    EXPECT_GT(speed, 0U);
+    EXPECT_LE(speed, block.size() * 20 / 1024 * 11 / 10);
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 1500ms);
+    Shutdown(giver.socket);
+    ASSERT_TRUE(Ends(getting));
+    EXPECT_EQ(fetch->State().speed, 0U) << "nothing comes any more";
+}
+
 // A real Give, and a getter written here.
 class GiverTest : public TransferTest
 {
@@ -2248,7 +2315,7 @@ TEST_F(GiverTest, GivesNothingForAWrongAnswer)
     // One that would be larger than the answer for the longest list.
     ASSERT_NO_FATAL_FAILURE(ConnectAgain());
     ASSERT_NO_FATAL_FAILURE(TakeList());
-    ASSERT_TRUE(SendHead(getter, Type::Want, MaxEntries / 8 + 1));
+    ASSERT_TRUE(SendHead(getter, Type::Want, LargestLimits.files / 8 + 1));
     EXPECT_EQ(Next(getter).type, Type::None);
     EXPECT_TRUE(Ends(giving));
 }

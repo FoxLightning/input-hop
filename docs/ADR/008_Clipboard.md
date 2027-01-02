@@ -36,6 +36,9 @@
 24. **A transfer goes on after a broken connection**, see [below](#when-the-connection-breaks). Only the same paste: another paste after a failure begins with the file that was not complete from its start.
 25. **A program must not stand still for a text.** Decided on 2027-01-02. It waits two seconds at most. The text still comes, and the next paste has it at once. InputHop says so: on a Mac in its small window, elsewhere with a message next to the clock.
 26. **A setting sends text before it is pasted**, and it is off. Decided on 2027-01-02. With it a paste never waits: the text goes to the computer with the cursor as soon as that one hears about the copy. The price: a copied password goes there too, also if nobody pastes it. So only the user can turn it on. It is on the host and holds for all computers, like **Shared clipboard**. Files never go ahead.
+27. **Up to 256 GB can be pasted at once**, not only 64. Decided on 2027-01-02.
+28. **The window shows how fast a paste is**, see [below](#the-window). Decided on 2027-01-02.
+29. **The limits for files are in the settings**, see [Limits](#how-it-is-written). Decided on 2027-01-02.
 
 | Data | Common format |
 |---|---|
@@ -53,22 +56,24 @@ A new column between the status and the buttons, in the row of the host too. Her
 |---|---|---|---|---|
 | my-pc.local | This PC | Running | | Stop, Settings |
 | second-pc | On the right | Connected, 0.4 ms | **Copying 3 files** | Pause, Settings |
-| laptop | On the left | Active, 0.4 ms | **Inserting 2/3 files 90%** | Pause, Settings |
+| laptop | On the left | Active, 0.4 ms | **Inserting 2/3 files 90%, 112 MB/s** | Pause, Settings |
 
 | Text | In which row | When |
 |---|---|---|
 | `Copied 3 files` | the computer with the last copy, only one | nothing is being sent |
 | `Copying 3 files` | the same one | it is sending the data |
-| `Inserting 2/3 files 90%` | the active computer | it is getting the data |
+| `Inserting 2/3 files 90%` | the active computer | it is getting the data, for about a second |
+| `Inserting 2/3 files 90%, 112 MB/s` | the same one | and how fast |
 | `Connection lost, 90%` | the same one | its connection has broken, and it waits for a new one |
 
 - So usually at most two rows have something in this column, for more see [below](#twice-and-at-the-same-time). Afterwards the first one says `Copied 3 files` again, and the second one is empty.
 - `2/3` is the file that is on its way now. The percent are those of all bytes together, so they never go back.
+- The speed is that of the last five seconds, and there is a new number once a second. If nothing has come for five seconds, there is none. It counts what has come over the network. If Explorer writes more slowly than that to another drive, its own window shows less. 1 MB are 1024 KB, as on Windows.
 - `Not inserted` stays until the next copy on any computer, or the next paste there.
 - Other data: `Copied text`, `Copied picture`, `Copied folder`, and `Inserting picture 90%`, `Inserting folder 90%`.
 - The window of a client has no list of the others, so it shows only what belongs in its own row. For the progress there, see [below](#what-the-computer-that-gets-the-files-shows).
 
-The computer that gets the data counts it and tells the host the numbers, a few times a second. The data itself does not go through the host.
+The computer that gets the data counts it and tells the host the numbers, a few times a second. The data itself does not go through the host. The speed has a message of its own: 5.0.0 ignores it, and would misunderstand another number in the old one.
 
 ### What the computer that gets the files shows
 
@@ -85,7 +90,7 @@ The window on a Mac:
 ```
 +- InputHop ----------------------------+
 | Inserting 2/3 files from second-pc    |
-| [##################--]  90%           |
+| [##############--]  90%, 112 MB/s     |
 | 1 more is waiting            [Cancel] |
 +---------------------------------------+
 ```
@@ -142,7 +147,7 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 | The cursor leaves during a transfer | The transfer goes on, and its row keeps the progress |
 | Something new is copied during a transfer | The old transfer goes on to its end. `Copied` is already at the new place, and the old row says `Copying` until it is done |
 | Several copies, one after another, without a paste | Only the last one can be pasted. InputHop keeps no history |
-| Files of several copies are pasted on the same computer | One transfer after another, in the order of the pastes. The row shows the one that is going and how many wait: `Inserting 2/3 files 90%, +1` |
+| Files of several copies are pasted on the same computer | One transfer after another, in the order of the pastes. The row shows the one that is going and how many wait: `Inserting 2/3 files 90%, 112 MB/s, +1` |
 | Text or a picture is pasted while files are on their way | It does not wait for the files |
 | Two computers fetch from the same one | Both at the same time. Its row says `Copying` until the last one is done |
 | Two files with the same name in one folder | The file manager decides, as always: it asks or adds a number |
@@ -170,15 +175,22 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 
 **What cannot be sent is a copy too.** If somebody copies a picture, the text of another computer is not the last copy any more, and nothing can be pasted elsewhere. An emptied clipboard does not count: some programs take a password away after a while.
 
-**Limits:** 1 MB of text, 64 GB and 100,000 entries of files. They are in `FileList.h`.
+**Limits:** 1 MB of text. For files 256 GB and 100,000 entries at once, and both can be changed: up to 10,000 GB and 500,000 entries. A folder is an entry too, and so is everything in it.
+
+- **They are in the settings of the host and hold for all computers.** Both sides check them, so with a setting on every computer the smaller one would count, and nobody would know where it is. The host tells them to every client when it connects and after every change.
+- A change counts from the next paste on. What has begun goes on, also after a broken connection.
+- 5.0.0 does not know that message, and keeps 64 GB. So all computers need the same version here too.
+- They are only there against a mistake, like a whole disk that was copied. Whether there is room is checked anyway.
 
 **Two copied files with the same name,** from a search for example: the second one becomes `a (2).txt`.
 
 **Pause** ends what this computer gives and gets, as decision 17 says. Its ticket is worth nothing afterwards: the host makes a new one for the others.
 
+**No computer falls asleep while it gives or gets something.** 256 GB need most of an hour, and the user may work on another computer meanwhile. A Mac and Linux stay awake for three more minutes, and Windows begins to count anew: the connection may only have broken. On Linux the desktop is asked through `org.freedesktop.PowerManagement`, which KDE knows.
+
 **A paste at the moment of a new copy** still gets the old one: the computer with it keeps the old ticket for ten seconds.
 
-**What has come is kept until the next copy,** so the same paste again sends only what has changed. After Cancel it is deleted at once. After a failure the files that were complete stay, and the next paste fetches only the others.
+**What has come is kept until the next copy,** on a Mac [longer](#mac), so the same paste again sends only what has changed. After Cancel it is deleted at once. After a failure the files that were complete stay, and the next paste fetches only the others.
 
 ### When the connection breaks
 
@@ -189,6 +201,7 @@ The program that pastes only waits. Meanwhile the computer that had made the con
 - **Who comes back shows the ticket.** If that is the computer with the copy, also the number of the first connection. It comes from the greeting of both sides, and tells which of several pastes it is for.
 - **Who stops says so, and the other side answers.** That also holds when a file has changed, after Pause, after Cancel, and when InputHop ends. A connection that ends without these words has broken. Without the answer they may have been lost, and are said once more.
 - **Cancel works meanwhile,** in the window of the system or of InputHop.
+- **A large file takes a while then.** The computer with the copy reads it again from its start, because the hash at the end is that of the whole file. With 200 GB that is some minutes from an SSD and more than 20 from a hard disk. Meanwhile the percent stand still, and no speed is shown.
 - After two minutes in which nothing has come the paste fails. Two minutes are enough for a router that starts again, and a program that waits longer looks as if it hangs.
 - Text does not go on: a program that asks for it stands still, and it comes within a moment anyway.
 - **If another computer is paused meanwhile,** the last copy gets a new ticket. Then a transfer whose connection breaks after that cannot go on, and says that the other computer does not have it any more. Pasting again works.
@@ -223,6 +236,7 @@ The pasteboard gets one promise for each file. The program that pastes waits for
 
 - **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more. If something else was copied in the meantime, they are lost.
 - The mark `com.apple.is-remote-clipboard` keeps Finder from fetching the files when somebody only opens its menu.
+- **Finder does not say when it has copied the files out of the folder of InputHop.** So after a newer copy they stay for another hour, or 15 minutes if there are others too, and 20 seconds more for each GB. That is enough for a disk with 50 MB a second.
 - macOS does not ask twice for a promise that was not kept. After Cancel or a failure InputHop writes it again.
 - Spotlight and other programs that keep a history leave out what has the mark `org.nspasteboard.TransientType`.
 - At its end a program is asked for everything that it has promised. InputHop takes the promise back before that.
@@ -238,6 +252,7 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 - **Dolphin shows its own progress with Cancel.** InputHop hears about Cancel because the file is closed before its end. If only the first 16 KB were read, it is no Cancel: Dolphin does that to find out what a file is.
 - A read is answered with its whole size or with an error, never with less. Some programs would take less for the end of the file, and report a good copy of a part of it.
 - Klipper keeps nothing of it: the data has the mark `x-kde-passwordManagerHint`. KDE Connect ignores this mark: if a phone is connected and the sharing of the clipboard is on there, the text goes to the phone without a paste.
+- **It needs twice the room,** because the files come into `~/.cache/InputHop/Clipboard` first, and Dolphin copies them from there. InputHop only looks whether they fit once: they may go to another disk. So a paste of 256 GB into the home folder can fail after a long time.
 - **A second paste brings what has come already,** also if a file has changed on the other computer since then: programs know the names and sizes, and do not ask again. If a file changes before the first paste, that paste fails, and the next one brings the new file.
 - After a crash the folder stays there until InputHop starts again. A program that reads from it gets an error at once.
 - When a clipboard becomes empty, Klipper puts its last entry back. That has a mark too, and is no copy.
@@ -264,4 +279,4 @@ Answered since the decision: Finder waits only 60 seconds, Dolphin one second, E
 - **Files for programs like Chrome on Windows.** They need paths, and so real files or a file system as on Linux.
 - **Files from another computer carry no mark of their origin.** Windows would ask for one (`ZoneIdentifier`), and a Mac knows `com.apple.quarantine`. With it the system would warn before it opens a program.
 - Other desktops on Linux. GNOME does not have `ext-data-control`.
-- Is 64 GB the right limit?
+- **Very many files.** The limit can be set to 500,000, but nobody has pasted so many. Explorer and Finder may need very long for them.

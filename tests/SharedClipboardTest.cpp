@@ -739,6 +739,23 @@ TEST_F(SharedClipboardTest, WhoeverOnlyLooksAtTheListDoesNotPaste)
     EXPECT_EQ(first.clipboard.reads, 1);
 }
 
+// With very many files. Otherwise every program that looks would make the other computer go through all of them once more.
+TEST_F(SharedClipboardTest, AListThatTakesLongIsNotAskedForTwice)
+{
+    first.clipboard.readTakes = 3200ms; // Longer than a list is good for.
+    first.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    const auto look = second.clipboard.Look();
+    std::this_thread::sleep_for(3100ms);
+    EXPECT_EQ(second.clipboard.Look(), look) << "it is still on its way";
+    ASSERT_TRUE(look->WaitForList());
+    const auto paste = second.clipboard.Paste();
+    EXPECT_EQ(paste, look) << "it has only just come";
+    EXPECT_TRUE(paste->WaitForAll());
+    EXPECT_EQ(first.clipboard.reads, 1);
+}
+
 TEST_F(SharedClipboardTest, OnlyFilesThatHaveChangedAreFetchedAgain)
 {
     WriteAll(files / "same", "same");
@@ -975,6 +992,82 @@ TEST_F(SharedClipboardTest, TheHostShowsTheTransfer)
     ASSERT_TRUE(fetch->WaitForAll());
     EXPECT_TRUE(WaitFor([&] { return StateOf(1) == CopyState{}; }));
     EXPECT_TRUE(WaitFor([&] { return StateOfHost() == CopyState{.copied = Three}; }));
+}
+
+TEST_F(SharedClipboardTest, TheHostShowsHowFastATransferIs)
+{
+    const auto fetch = BeginSlowly(host, second);
+    ASSERT_TRUE(fetch);
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1).speed > 0; }));
+    EXPECT_GT(second.bridge.Clipboard().Now().state.speed, 0U) << "its own window shows it too";
+    EXPECT_EQ(StateOfHost().speed, 0U) << "it only gives";
+    EXPECT_EQ(StateOf(0).speed, 0U);
+    second.bridge.Clipboard().Cancel();
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1) == CopyState{.problem = CopyProblem::Cancelled}; }));
+}
+
+// Nobody tells anything then, and the last number would stay.
+TEST_F(SharedClipboardTest, TheSpeedGoesAwayWhenNothingComes)
+{
+    const auto fetch = BeginSlowly(second, host);
+    ASSERT_TRUE(fetch);
+    ASSERT_TRUE(WaitFor([&] { return StateOfHost().speed > 0; }));
+    network.held = true;
+    std::this_thread::sleep_for(4s);
+    EXPECT_TRUE(WaitFor([&] { return StateOfHost().speed == 0; }));
+    EXPECT_EQ(StateOfHost().getting, OneFile) << "the transfer itself still waits";
+    EXPECT_FALSE(StateOfHost().broken);
+}
+
+// One setting is enough: both clients have only those of the host.
+TEST_F(SharedClipboardTest, TheHostSetsTheLimitsForAll)
+{
+    const auto set = [&](const CopyLimits& limits)
+    {
+        Settings settings;
+        settings.limits = limits;
+        host.bridge.Update(settings);
+        LetTheHostLook();
+    };
+    const auto paste = [&](Computer& c)
+    {
+        const auto fetch = c.clipboard.Paste();
+        return !fetch ? CopyProblem::Unreachable : fetch->WaitForAll() ? CopyProblem::None : fetch->Problem();
+    };
+    set({.files = 1});
+    first.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    EXPECT_EQ(paste(second), CopyProblem::TooLarge);
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1).problem == CopyProblem::TooLarge; }));
+    ComeBack();
+    ASSERT_TRUE(GetsOffer(host, TwoFiles));
+    EXPECT_EQ(paste(host), CopyProblem::TooLarge) << "for the host too";
+
+    // The same copy can be pasted then.
+    set({.files = 2});
+    std::this_thread::sleep_for(1100ms); // So long a failure is the answer for everybody who asks again.
+    EXPECT_EQ(paste(second), CopyProblem::None);
+    EXPECT_EQ(paste(host), CopyProblem::None);
+}
+
+// Each for itself, so that a mistake on one side is not hidden by the other one.
+TEST_F(SharedClipboardTest, BothSidesCheckTheLimits)
+{
+    for (Computer* const strict : {&first, &second})
+    {
+        first.bridge.Clipboard().Handle(LimitsMessage({}));
+        second.bridge.Clipboard().Handle(LimitsMessage({}));
+        strict->bridge.Clipboard().Handle(LimitsMessage({.files = 1}));
+        // A new copy every time: what was given once may be given again.
+        first.clipboard.CopyFiles(MakeTwo());
+        GoToSecond();
+        LetTheHostLook();
+        ASSERT_TRUE(GetsOffer(second, TwoFiles));
+        const auto fetch = second.clipboard.Paste();
+        EXPECT_FALSE(fetch->WaitForAll());
+        EXPECT_EQ(fetch->Problem(), CopyProblem::TooLarge) << (strict == &first ? "the one that gives" : "the one that gets");
+    }
 }
 
 TEST_F(SharedClipboardTest, TheHostShowsATransferToItself)
@@ -1667,6 +1760,25 @@ TEST_F(BrokenNetworkTest, TheRestAlsoComesIfThereIsANewerCopy)
     Break(fetch);
     second.clipboard.CopyText("newer");
     ExpectTheRest(fetch);
+}
+
+TEST_F(BrokenNetworkTest, ALowerLimitDoesNotEndWhatHasBegun)
+{
+    network.slow = true;
+    WriteAll(files / "small", "small");
+    host.clipboard.CopyFiles({files / "small", MakeLarge("large")});
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    const auto fetch = second.clipboard.Paste();
+    ASSERT_TRUE(WaitFor([&] { return fetch->State().percent > 0; }));
+    Break(fetch);
+    Settings settings;
+    settings.limits.files = 1;
+    host.bridge.Update(settings);
+    LetTheHostLook();
+    network.down = false;
+    EXPECT_TRUE(fetch->WaitForAll());
+    EXPECT_EQ(fetch->Problem(), CopyProblem::None);
 }
 
 // The Wi-Fi is there again, but not good yet: whenever the host says what it still wants, the connection is gone.

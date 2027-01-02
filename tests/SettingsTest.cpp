@@ -62,8 +62,9 @@ TEST(SettingsTest, KeepsTheNames)
     SaveSettings(store, s);
     EXPECT_THAT(store.texts,
                 ElementsAre(Pair(L"address", L"desk"), Pair(L"channel", L"test"), Pair(L"clipboard", L"1"),
-                            Pair(L"code", GoodCode), Pair(L"id", L"0ab10000000000000000000000000000"), Pair(L"role", L"guest"),
-                            Pair(L"side", L"2"), Pair(L"speed", L"100"), Pair(L"textAhead", L"0"), Pair(L"updates", L"1")));
+                            Pair(L"code", GoodCode), Pair(L"id", L"0ab10000000000000000000000000000"),
+                            Pair(L"limitFiles", L"100000"), Pair(L"limitGb", L"256"), Pair(L"role", L"guest"), Pair(L"side", L"2"),
+                            Pair(L"speed", L"100"), Pair(L"textAhead", L"0"), Pair(L"updates", L"1")));
 }
 
 // A copied password must not go anywhere by itself. Only if somebody has chosen it.
@@ -77,6 +78,32 @@ TEST(SettingsTest, TextIsNotSentAheadUnlessSomebodyWantsIt)
     s.textAhead = true;
     SaveSettings(store, s);
     EXPECT_TRUE(LoadSettings(store).textAhead);
+}
+
+TEST(SettingsTest, TheLimitsCanBeChanged)
+{
+    FakeStore store;
+    EXPECT_EQ(LoadSettings(store).limits, (CopyLimits{.gigabytes = 256, .files = 100'000})) << "until somebody changes them";
+    Settings s;
+    s.limits = {.gigabytes = 2000, .files = 7};
+    SaveSettings(store, s);
+    EXPECT_EQ(LoadSettings(store).limits, s.limits);
+
+    store.texts = {{L"limitGb", L"0"}, {L"limitFiles", L"99999999999999999999"}};
+    EXPECT_EQ(LoadSettings(store).limits, (CopyLimits{.gigabytes = 1, .files = 500'000}));
+    store.texts = {{L"limitGb", L"all"}, {L"limitFiles", L""}};
+    EXPECT_EQ(LoadSettings(store).limits, CopyLimits{});
+}
+
+TEST(SettingsTest, ParsesTheLimits)
+{
+    const std::pair<const wchar_t*, int> gigabytes[] = {{L"512", 512}, {L" 512 GB", 512}, {L"0", 1},  {L"-5", 1},
+                                                        {L"1", 1},     {L"10001", 10'000}, {L"", 70}, {L"all", 70}};
+    for (const auto& [text, expected] : gigabytes)
+        EXPECT_EQ(ParseLimitGigabytes(text, 70), expected) << testing::PrintToString(text);
+    const std::pair<const wchar_t*, int> files[] = {
+        {L"250000", 250'000}, {L"0", 1}, {L"500000", 500'000}, {L"500001", 500'000}, {L"", 70}, {L"all", 70}};
+    for (const auto& [text, expected] : files) EXPECT_EQ(ParseLimitFiles(text, 70), expected) << testing::PrintToString(text);
 }
 
 TEST(SettingsTest, RepairsImpossibleValues)

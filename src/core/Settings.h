@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 
+#include "Copy.h"
 #include "Message.h"
 
 struct Settings
@@ -16,6 +17,7 @@ struct Settings
     bool shareClipboard = true; // On a host it is for all computers, on a client only for this one.
     // A text goes to the computer with the cursor before somebody pastes it. Matters only on the host, and is for all computers.
     bool textAhead = false;
+    CopyLimits limits; // Matters only on the host too, and is for all computers.
 };
 
 // Keeps texts by their names. Every system has its own place for them.
@@ -45,6 +47,9 @@ std::string CleanName(const std::string& name);
 
 // The entered speed within the limits, or the old one if this is not a number.
 int ParseSpeed(const std::wstring& text, int old);
+// The same for the two numbers of CopyLimits.
+int ParseLimitGigabytes(const std::wstring& text, int old);
+int ParseLimitFiles(const std::wstring& text, int old);
 
 // How many times a second the movements of the mouse go to a client at most.
 constexpr int DefaultRate = 250;

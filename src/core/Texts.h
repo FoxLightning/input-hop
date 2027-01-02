@@ -48,7 +48,8 @@ const wchar_t* PauseText(bool paused); // For the button that keeps the cursor a
 // The shared clipboard.
 // For the column of its own in every row. Mostly empty.
 std::wstring CopyText(const CopyState& state);
-constexpr const wchar_t* LongestCopyText = L"Inserting 20/30 files 90%, +1"; // As wide as the column has to be. More is cut off.
+// As wide as the column has to be. More is cut off.
+constexpr const wchar_t* LongestCopyText = L"Inserting 20/30 files 90%, 112 MB/s, +1";
 // Why something was not inserted. Empty if nothing is wrong.
 std::wstring CopyProblemText(CopyProblem problem);
 // The same for the whole window of a host: the first problem, and on which computer. Empty if nothing is wrong.
@@ -56,6 +57,8 @@ std::wstring CopyProblemText(const CopyState& own, const std::vector<ClientState
                              const std::function<std::wstring(const KnownClient&)>& nameOf);
 // For the small window on the computer that gets something: what, from where, and what else is waiting.
 std::wstring ProgressText(const CopyState& state, const std::wstring& from);
+// How much of it is here, and how fast it comes, if that is known.
+std::wstring AmountText(const CopyState& state);
 std::wstring WaitingText(const CopyState& state);
 // Only a Mac needs these: Finder does not wait long.
 constexpr const wchar_t* LateText = L"When it is ready, paste once more.";
@@ -66,6 +69,9 @@ constexpr const wchar_t* ShareClipboardText = L"Shared clipboard";
 constexpr const wchar_t* TextAheadText = L"Send text before it is pasted";
 constexpr const wchar_t* TextAheadHintText =
     L"A paste never waits then. But a copied password goes to the computer with the cursor too, even if nobody pastes it there.";
+// The limits for files, next to their fields.
+constexpr const wchar_t* LimitGigabytesText = L"Largest paste, GB (1-10000):";
+constexpr const wchar_t* LimitFilesText = L"Largest paste, files (1-500000):";
 // Only Windows: elsewhere the window with the progress has a button that always works.
 constexpr const wchar_t* BrokenHintText =
     L"The connection has ended. Inserting goes on when it is back. To cancel: right-click the icon next to the clock.";

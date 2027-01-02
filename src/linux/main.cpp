@@ -21,6 +21,7 @@
 #include <QNetworkReply>
 #include <QPushButton>
 #include <QSettings>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QTimer>
@@ -39,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "Awake.h"
 #include "Bridge.h"
 #include "ClientTable.h"
 #include "ComputerRow.h"
@@ -257,6 +259,7 @@ private:
     QAction* m_menuStart = nullptr;
     QSystemTrayIcon m_tray;
     uint32_t m_lateTexts = 0; // Of which the user has heard.
+    Awake m_awake;
 };
 
 Window::Window()
@@ -489,6 +492,7 @@ void Window::ClientsChanged()
     ShowComputers();
     ShowLateText();
     ShowUpdate();
+    m_awake.Set(IsGoingOn(m_bridge.Clipboard().Now().state));
 }
 
 void Window::ShowUpdate()
@@ -638,8 +642,18 @@ void Window::EditSettings()
     ahead->setChecked(s.textAhead);
     auto* aheadHint = new QLabel(QString::fromWCharArray(TextAheadHintText));
     aheadHint->setWordWrap(true);
-    // And this only on the host.
-    for (QWidget* part : {static_cast<QWidget*>(ahead), static_cast<QWidget*>(aheadHint)}) part->setEnabled(m_isHost);
+    // Only digits: in a text, 200 000 would be 200.
+    const auto number = [](int value, int most)
+    {
+        auto* field = new QSpinBox;
+        field->setRange(1, most);
+        field->setValue(value);
+        return field;
+    };
+    auto* gigabytes = number(s.limits.gigabytes, LargestLimits.gigabytes);
+    auto* files = number(s.limits.files, LargestLimits.files);
+    // And these only on the host.
+    for (QWidget* part : std::initializer_list<QWidget*>{ahead, aheadHint, gigabytes, files}) part->setEnabled(m_isHost);
     auto* channel = new QComboBox;
     for (const wchar_t* name : ChannelNames) channel->addItem(QString::fromWCharArray(name));
     channel->setCurrentIndex(s.testChannel);
@@ -653,6 +667,8 @@ void Window::EditSettings()
     form->addRow(clipboard);
     form->addRow(ahead);
     form->addRow(aheadHint);
+    form->addRow(QString::fromWCharArray(LimitGigabytesText), gigabytes);
+    form->addRow(QString::fromWCharArray(LimitFilesText), files);
     form->addRow(updates);
     form->addRow(QString::fromWCharArray(ChannelText), channel);
     form->addRow(buttons);
@@ -664,6 +680,7 @@ void Window::EditSettings()
     s.checkUpdates = updates->isChecked();
     s.shareClipboard = clipboard->isChecked();
     s.textAhead = ahead->isChecked();
+    s.limits = {.gigabytes = gigabytes->value(), .files = files->value()};
     SaveSettings(m_store, s);
     m_bridge.Update(s);
     m_updater.SetChannel(channel->currentIndex() == 1);

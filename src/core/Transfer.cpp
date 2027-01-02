@@ -16,8 +16,9 @@ namespace
 enum class FrameType : uint32_t { Ask = 1, List, Want, Wait, Block, End, Skip, Fail, Part };
 
 constexpr size_t BlockSize = 256 * 1024;
-constexpr size_t MaxListSize = 64 << 20;
-constexpr size_t MaxWantSize = (MaxEntries + 7) / 8;
+// For as many files as anybody can allow, with paths of 240 characters on average.
+constexpr size_t MaxListSize = 128 << 20;
+constexpr size_t MaxWantSize = (LargestLimits.files + 7) / 8;
 constexpr std::chrono::milliseconds NewsInterval{250}, TurnInterval{20}, LookInterval{50};
 // For a program that reads a file while it comes: a piece for it is checked before it gets it. Ahead: so much is asked for before
 // it is needed, but only for what was read last, and not if that much lies in the memory already for all files together.
@@ -173,6 +174,8 @@ GiveStep GiveFile(Session& session, const FileEntry& entry, const fs::path& plac
             if (std::chrono::steady_clock::now() - heard < PatienceInterval) continue;
             heard = std::chrono::steady_clock::now();
             if (!AskForPatience(session)) return GiveEnd::Broken;
+            // It still gives, also if this takes some minutes.
+            onBlock();
             continue;
         }
         if (!SendFrame(session, FrameType::Block, block.data(), now)) return GiveEnd::Broken;
@@ -270,6 +273,7 @@ GiveEnd Give(Session& session, const Given& given, const std::function<void()>& 
 {
     const std::vector<uint8_t> list = ListToBytes(given.list);
     GiveEnd gone = GiveEnd::Silent;
+    if (list.size() > MaxListSize) return RefuseToGive(session, CopyProblem::TooLarge) ? GiveEnd::Done : gone;
     if (!SendFrame(session, FrameType::List, list.data(), list.size())) return gone;
     std::vector<uint8_t> block(given.list.info.kind == CopyKind::Text ? 0 : BlockSize); // One for all files.
     auto heard = std::chrono::steady_clock::now();
@@ -297,9 +301,9 @@ GiveEnd Give(Session& session, const Given& given, const std::function<void()>& 
 }
 
 Fetch::Fetch(uint64_t ticket, const CopyInfo& info, fs::path folder, std::shared_ptr<Fetch> old, std::function<void()> onNews,
-             bool everything, bool names, std::function<bool(uint64_t)> keeps)
+             bool everything, bool names, std::function<bool(uint64_t)> keeps, const CopyLimits& limits)
     : m_ticket(ticket), m_isText(info.kind == CopyKind::Text), m_hasNames(names), m_folder(std::move(folder)),
-      m_onNews(std::move(onNews)), m_keeps(std::move(keeps)), m_info(info), m_old(LastWithFiles(old))
+      m_onNews(std::move(onNews)), m_keeps(std::move(keeps)), m_limits(limits), m_info(info), m_old(LastWithFiles(old))
 {
     if (everything) m_begun = m_madeAt;
 }
@@ -354,6 +358,7 @@ bool Fetch::Receive(Session& session, const std::function<bool()>& myTurn)
         {
             m_socket = session.socket;
             m_isConnected = true;
+            m_speed = {};
         }
         if (!ended && !again) m_firstNumber = session.number;
     }
@@ -503,7 +508,7 @@ bool Fetch::TakeList(Session& session, std::vector<uint8_t>& wanted)
     std::vector<bool> takes;
     // What was offered as files must not turn out to be text, and the other way round: the system was told already.
     const ListProblem problem =
-        (list.info.kind == CopyKind::Text) == IsText() ? CheckList(list, OwnNameRules, takes) : ListProblem::Refused;
+        (list.info.kind == CopyKind::Text) == IsText() ? CheckList(list, OwnNameRules, takes, m_limits) : ListProblem::Refused;
     if (problem != ListProblem::None)
     {
         Fail(problem == ListProblem::TooLarge ? CopyProblem::TooLarge : CopyProblem::Refused);
@@ -631,6 +636,7 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
         m_lost.assign(m_entries.size(), false);
         m_leftOut = leftOut;
         m_state = State_::Listed;
+        m_listedAt = Clock::now();
     }
     TellWaiting();
     return true;
@@ -794,14 +800,14 @@ struct Fetch::Piece
 };
 
 // Needs m_mutex. True: the files were read, as far as somebody wanted them.
-bool Fetch::NobodyReads() const
+bool Fetch::NobodyReads()
 {
     if (!m_readers.empty()) return false;
     if (!m_users || m_isEnough) return true;
-    for (size_t i = 0; i < m_entries.size(); ++i)
-        if (!m_there[i] && !m_lost[i])
-            return Clock::now() - std::max(m_lastReader, m_begun.value_or(m_madeAt)) > (m_holds ? LongestQuestion : ReadersPause);
-    return true;
+    // Not from the beginning: this comes after every file.
+    while (m_firstMissing < m_entries.size() && (m_there[m_firstMissing] || m_lost[m_firstMissing])) ++m_firstMissing;
+    return m_firstMissing == m_entries.size()
+        || Clock::now() - std::max(m_lastReader, m_begun.value_or(m_madeAt)) > (m_holds ? LongestQuestion : ReadersPause);
 }
 
 // Needs m_mutex. One for each in turn, so that none has to wait for all the others.
@@ -915,6 +921,7 @@ bool Fetch::TakePiece(Session& session, const Piece& piece)
         const uint64_t read = skipped ? whole : end;
         if (read > m_read[piece.entry]) m_bytes += read - std::exchange(m_read[piece.entry], read);
         if (!skipped && end == whole) m_there[piece.entry] = true;
+        if (!skipped) m_speed.Add(Clock::now(), piece.size);
         const auto reader = m_readers.find(piece.reader);
         if (!skipped && reader != m_readers.end() && reader->second->m_jumps == piece.jumps)
         {
@@ -1027,6 +1034,7 @@ void Fetch::Advance(uint64_t bytes)
         m_bytes += bytes;
         m_currentBytes += bytes;
         const auto now = Clock::now();
+        m_speed.Add(now, bytes);
         news = now - m_toldAt > NewsInterval;
         if (news) m_toldAt = now;
     }
@@ -1251,6 +1259,7 @@ CopyState Fetch::State() const
     state.current = m_topOf[std::min(m_current, m_topOf.size() - 1)];
     state.percent = static_cast<uint8_t>(m_total ? m_bytes * 100 / m_total : 100);
     state.broken = m_state == State_::Listed && m_brokenSince && !m_isConnected;
+    if (m_state == State_::Listed && m_isConnected) state.speed = m_speed.Get(Clock::now());
     return state;
 }
 
@@ -1265,6 +1274,12 @@ uint64_t Fetch::RoomForTheRest() const
     const std::scoped_lock lock(m_mutex);
     if (m_state != State_::Listed || !m_begun || IsText()) return 0;
     return (m_total - std::min(m_bytes, m_total)) * (m_direct ? 1 : 2);
+}
+
+Fetch::Clock::time_point Fetch::ListedAt() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_listedAt.value_or(Clock::now());
 }
 
 Fetch::Clock::time_point Fetch::EndedAt() const

@@ -16,6 +16,7 @@
 #include "Copy.h"
 #include "FileList.h"
 #include "Session.h"
+#include "Speed.h"
 
 // One transfer over its own connection, and the computer that connects begins:
 //
@@ -82,6 +83,8 @@ constexpr std::chrono::seconds TextPatience{2};
 constexpr std::chrono::seconds PatienceInterval{3};
 // How long a transfer waits for another connection when its own has broken.
 constexpr std::chrono::seconds BrokenTime{120};
+// So long no computer falls asleep after a transfer: its connection may only have broken.
+constexpr std::chrono::seconds AwakeTime{180};
 
 enum class Arrival { Yes, NotYet, Never };
 
@@ -95,8 +98,10 @@ public:
     // everything: the content is wanted at once. Otherwise only the list, until somebody begins.
     // names: the files have their names in the folder, and the folders are there too. Otherwise see SystemClipboard::NeedsNames.
     // keeps: see SystemClipboard::KeepsFiles. Empty: the files always come to the folder.
+    // limits: a list with more than that is refused.
     Fetch(uint64_t ticket, const CopyInfo& info, std::filesystem::path folder, std::shared_ptr<Fetch> old,
-          std::function<void()> onNews, bool everything = true, bool names = true, std::function<bool(uint64_t)> keeps = {});
+          std::function<void()> onNews, bool everything = true, bool names = true, std::function<bool(uint64_t)> keeps = {},
+          const CopyLimits& limits = {});
     ~Fetch();
     Fetch(const Fetch&) = delete;
     Fetch& operator=(const Fetch&) = delete;
@@ -145,13 +150,15 @@ public:
     // None: it has not failed. LeftOut is no failure.
     [[nodiscard]] CopyProblem Problem() const;
     [[nodiscard]] bool Failed() const;
-    // getting, current, percent and problem.
+    // getting, current, percent, speed and problem.
     [[nodiscard]] CopyState State() const;
     [[nodiscard]] std::string From() const; // The name of the computer with the copy, if it is known already.
     using Clock = std::chrono::steady_clock;
     // Since when the content is wanted. None: only the list.
     [[nodiscard]] std::optional<Clock::time_point> Begun() const;
     [[nodiscard]] Clock::time_point MadeAt() const { return m_madeAt; }
+    // Since when the list is there. Now, if it is still on its way: with very many files that takes a while.
+    [[nodiscard]] Clock::time_point ListedAt() const;
     [[nodiscard]] Clock::time_point EndedAt() const;
     // How much room this computer needs for what still comes, if it has begun: the program that pastes makes a copy of its own.
     [[nodiscard]] uint64_t RoomForTheRest() const;
@@ -185,7 +192,7 @@ private:
     struct Piece;
     std::vector<Piece> NextPieces(size_t most);
     bool TakePiece(Session& session, const Piece& piece);
-    [[nodiscard]] bool NobodyReads() const;
+    [[nodiscard]] bool NobodyReads();
     bool KeepWaiting(Session& session, Clock::time_point& heard);
     // goOn: is asked for every file. False: stop.
     bool MakePlaces(const CopyList& list, const std::vector<bool>& takes, std::vector<uint8_t>& wanted,
@@ -210,6 +217,7 @@ private:
     const std::filesystem::path m_folder;
     const std::function<void()> m_onNews;
     const std::function<bool(uint64_t)> m_keeps;
+    const CopyLimits m_limits;
     const Clock::time_point m_madeAt = Clock::now();
 
     // Empty before Listed, and do not change afterwards.
@@ -244,12 +252,15 @@ private:
     bool m_isConnected = false;
     size_t m_current = 0; // The entry that is on its way. Those before it are there.
     uint64_t m_currentBytes = 0, m_bytes = 0;
+    SpeedMeter m_speed; // Of this connection.
     std::vector<bool> m_there, m_lost; // For each entry: complete, or it will never come.
+    size_t m_firstMissing = 0; // All before it are one of the two. Only for NobodyReads.
     uint32_t m_leftOut = 0;
     std::optional<Clock::time_point> m_begun;
     std::optional<Clock::time_point> m_waitedFor; // Since when a program waits for the text.
     bool m_late = false;
     int m_users = 0; // Who could still begin.
+    std::optional<Clock::time_point> m_listedAt;
     Clock::time_point m_toldAt, m_endedAt;
     std::map<uint64_t, Reader*> m_readers;
     uint64_t m_readerNumber = 0, m_lastRead = 0; // The one that has read last.

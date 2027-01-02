@@ -37,6 +37,7 @@ constexpr auto AnnounceTime = 1s;
 constexpr auto StillNew = 60s;
 // The host needs a moment until it has a place for a client that has just connected.
 constexpr auto TellAgainAfter = 500ms;
+constexpr auto RefreshInterval = 1s;
 
 // The other side hears that nothing more comes. Otherwise it would wait for another connection. But it may be gone.
 // The first one is for somebody who waits for the end of InputHop.
@@ -146,6 +147,11 @@ void SharedClipboard::Start(const Key256& master, bool isHost, std::function<voi
     m_master = master;
     m_isHost = isHost;
     m_toHost = std::move(toHost);
+    {
+        // It may be another host now.
+        const std::scoped_lock lock(m_mutex);
+        m_limits = {};
+    }
     m_started = true;
     if (m_on) Open();
 }
@@ -316,6 +322,7 @@ void SharedClipboard::Listen(const TimePtr& time)
     std::optional<Clock::time_point> tellAgain;
     while (!time->over)
     {
+        Refresh();
         uint32_t connections = 0;
         Ip4 host = 0;
         {
@@ -468,6 +475,12 @@ void SharedClipboard::Handle(const Msg& msg)
     {
         const std::scoped_lock lock(m_mutex);
         m_nextTicket = TicketOf(msg);
+        return;
+    }
+    case MsgType::Limits:
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_limits = LimitsOf(msg);
         return;
     }
     case MsgType::Grant:
@@ -647,7 +660,7 @@ std::shared_ptr<Fetch> SharedClipboard::Get(const TimePtr& time, const Promise& 
         if (fetch.Ended())
             return (fetch.IsText() && !fetch.Failed()) || now - fetch.EndedAt() < (fetch.Failed() ? SameFailure : SamePaste);
         // Both pastes wait for the same transfer. If nobody has pasted yet, the list gets old.
-        return fetch.Begun() || now - fetch.MadeAt() < SamePaste;
+        return fetch.Begun() || now - fetch.ListedAt() < SamePaste;
     };
     std::shared_ptr<Fetch> fetch, old;
     {
@@ -667,7 +680,7 @@ std::shared_ptr<Fetch> SharedClipboard::Get(const TimePtr& time, const Promise& 
             promise.info.kind == CopyKind::Text ? fs::path() : m_folder / FolderName(promise.ticket, ++m_folders);
         fetch = std::make_shared<Fetch>(
             promise.ticket, promise.info, folder, same ? m_fetch : nullptr, [this] { Tell(); }, everything, m_system.NeedsNames(),
-            [this](uint64_t size) { return KeepsFiles(size); });
+            [this](uint64_t size) { return KeepsFiles(size); }, m_limits);
         if (!time->over)
         {
             m_running.push_back(fetch);
@@ -970,11 +983,13 @@ std::shared_ptr<const Given> SharedClipboard::FindGiven(const TimePtr& time, Ses
         return nullptr;
     };
     CopyInfo info;
+    CopyLimits limits;
     std::shared_ptr<const Given> kept;
     const auto stillThere = [&]
     {
         const std::scoped_lock lock(m_mutex);
         info = m_own;
+        limits = m_limits;
         ForgetGiven();
         const auto known = std::ranges::find(m_kept, ticket, &Kept::ticket);
         kept = known == m_kept.end() ? nullptr : known->given;
@@ -1009,22 +1024,25 @@ std::shared_ptr<const Given> SharedClipboard::FindGiven(const TimePtr& time, Ses
     else
     {
         auto heard = Clock::now();
+        // What was given before the user has changed the limits may still get its rest.
+        const CopyLimits most = kept ? LargestLimits : limits;
         const std::vector<fs::path> copied = m_system.ReadFiles();
-        given->list = FindFiles(copied, given->places,
-                                [&]
-                                {
-                                    if (time->over) return false;
-                                    if (Clock::now() - heard < PatienceInterval) return true;
-                                    heard = Clock::now();
-                                    return isThere = AskForPatience(session);
-                                });
+        given->list = FindFiles(
+            copied, given->places,
+            [&]
+            {
+                if (time->over) return false;
+                if (Clock::now() - heard < PatienceInterval) return true;
+                heard = Clock::now();
+                return isThere = AskForPatience(session);
+            },
+            most.files);
         // Then not everything was found, and that must not take the place of what is known already.
         if (!isThere) return nullptr;
         // Something newer was copied here just now. The one before goes on with what is known of it.
         if (!stillThere() && kept) return kept;
         if (given->list.entries.empty()) return refuse(given->list.leftOut ? CopyProblem::Nothing : CopyProblem::Gone);
-        if (given->list.entries.size() > MaxEntries || TotalSize(given->list.entries) > MaxFilesSize)
-            return refuse(CopyProblem::TooLarge);
+        if (IsTooLarge(given->list.entries, most)) return refuse(CopyProblem::TooLarge);
     }
     given->list.from = OwnName();
     // Something else may have been copied while this was read.
@@ -1124,6 +1142,14 @@ void SharedClipboard::Cancel()
     if (fetch) fetch->Cancel();
 }
 
+void SharedClipboard::Refresh()
+{
+    const auto now = Clock::now().time_since_epoch().count();
+    if (now - m_refreshedAt.load() < Clock::duration(RefreshInterval).count()) return;
+    m_refreshedAt = now;
+    Tell();
+}
+
 // The host shows it in its window, and this computer in its own.
 void SharedClipboard::Tell()
 {
@@ -1135,10 +1161,15 @@ void SharedClipboard::Tell()
         if (state == m_told) return;
         const CopyState old = std::exchange(m_told, state);
         if (state.giving != old.giving) m_toHost(GivingMessage(state.giving));
-        state.giving = {};
-        CopyState before = old;
-        before.giving = {};
-        if (state != before) m_toHost(GettingMessage(state));
+        const auto getting = [](CopyState s)
+        {
+            s.giving = {};
+            s.speed = 0;
+            return s;
+        };
+        if (getting(state) != getting(old)) m_toHost(GettingMessage(state));
+        // After it: the speed is that of what is coming now.
+        if (state.speed != old.speed) m_toHost(SpeedMessage(state.speed));
     }
     m_onNews();
 }

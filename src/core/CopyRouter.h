@@ -33,6 +33,8 @@ public:
     bool SetComputers(const std::vector<Computer>& computers);
     // See Settings::textAhead. From the next offer on.
     void SetTextAhead(bool ahead) { m_textAhead = ahead; }
+    // All computers hear about it with the next SetComputers, this one too.
+    void SetLimits(const CopyLimits& limits) { m_limits = limits; }
     // A message from this computer. True if the window has to show something new.
     bool Handle(uint32_t from, const Msg& msg);
     [[nodiscard]] CopyState StateOf(uint32_t number) const;
@@ -44,6 +46,7 @@ private:
         uint64_t offered = 0; // The ticket that it knows.
         uint64_t before = 0;  // The one that it knew until there was a newer copy.
         uint16_t port = 0; // Of the source, as it was told then.
+        std::optional<CopyLimits> limits; // That it knows.
         std::chrono::steady_clock::time_point called = {}, calledBefore = {}; // When it has last called the source of each.
         CopyState state;
     };
@@ -64,6 +67,7 @@ private:
     void Offer();
 
     std::atomic<bool> m_textAhead{false};
+    std::atomic<CopyLimits> m_limits{CopyLimits{}};
     mutable std::mutex m_mutex;
     std::vector<Member> m_members;
     std::optional<LastCopy> m_copy;

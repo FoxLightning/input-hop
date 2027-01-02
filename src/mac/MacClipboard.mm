@@ -18,8 +18,8 @@ constexpr NSTimeInterval WaitStep = 0.05;
 constexpr int64_t ReadStep = 100 * NSEC_PER_MSEC;
 // The number moves a moment before the content is there. Whoever empties the pasteboard leaves it so.
 constexpr int LooksAtNothing = 2;
-// Finder may still copy files out of our folder, to a slow disk for a long time. It does not tell when it is done.
-constexpr std::chrono::minutes KeepFiles{60}, KeepOldFiles{15};
+// A slow disk takes 50 MB a second.
+constexpr std::chrono::seconds CopyGigabyte{20};
 // A program that reads every change of the pasteboard would otherwise begin a new attempt after every failure, without end.
 constexpr std::chrono::milliseconds PauseBeforeAgain[] = {std::chrono::seconds(0), std::chrono::seconds(2),
                                                           std::chrono::seconds(10), std::chrono::seconds(60)};
@@ -83,11 +83,12 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
     std::shared_ptr<Promised> promise; // What is in the pasteboard from here, or null.
     int waiting = 0;                   // Programs that wait for an item. One may come while another one waits.
     std::function<void()> afterwards;  // Would take the pasteboard away from them, so it comes when they have gone.
-    // Files that a program has got, and when.
+    // Files that a program has got, and when it could do so for the last time.
     struct Kept
     {
         std::shared_ptr<Fetch> fetch;
         Clock::time_point since;
+        Clock::duration copying{}; // So long Finder may need for them.
     };
     std::vector<Kept> kept;
 
@@ -121,18 +122,22 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
     {
         const auto known = std::ranges::find(kept, fetch, &Kept::fetch);
         if (known != kept.end()) known->since = Clock::now();
-        else kept.push_back({fetch, Clock::now()});
+        else kept.push_back({fetch, Clock::now(), CopyGigabyte * (TotalSize(fetch->Entries()) >> 30)});
     }
 
     // Deleting thousands of files takes a while, and the main thread has other things to do.
     void LetGo()
     {
         std::vector<std::shared_ptr<Fetch>> old;
+        const auto now = Clock::now();
+        const auto least = kept.size() > 1 ? patience.keepOld : patience.keep;
+        // As long as they are in the pasteboard, Finder may begin with them at any time.
+        for (Kept& k : kept)
+            if (promise && promise->fetch == k.fetch) k.since = now;
         std::erase_if(kept,
                       [&](const Kept& k)
                       {
-                          const bool isCurrent = promise && promise->fetch == k.fetch;
-                          if (isCurrent || Clock::now() - k.since < (kept.size() > 1 ? KeepOldFiles : KeepFiles)) return false;
+                          if (now - k.since < least + k.copying) return false;
                           old.push_back(k.fetch);
                           return true;
                       });

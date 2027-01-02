@@ -65,6 +65,7 @@ void Bridge::Update(const Settings& settings)
     // In this order: an offer must not come before it can be taken.
     m_clipboard.SetOn(settings.shareClipboard);
     m_host.SetTextAhead(settings.textAhead);
+    m_host.SetLimits(settings.limits);
     m_host.SetClipboard(settings.shareClipboard);
 }
 

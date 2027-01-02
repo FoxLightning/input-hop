@@ -44,7 +44,11 @@ protected:
         return ready();
     }
     // Longer than the time between two looks at the pasteboard.
-    static void LetItLook() { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]]; }
+    static void LetItLook() { Stay(500ms); }
+    static void Stay(std::chrono::duration<double> time)
+    {
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:time.count()]];
+    }
     void Watch()
     {
         clipboard.Watch([this](const CopyInfo& info) { copies.push_back(info); });
@@ -204,6 +208,28 @@ TEST_F(MacClipboardTest, WhatTakesTooLongIsPastedLater)
     EXPECT_FALSE(clipboard.IsLate());
     EXPECT_EQ(PastedFiles(), (std::vector<std::string>{"a.txt", "b.txt"}));
     EXPECT_EQ(gets, 1) << "nothing is sent again";
+}
+
+// Finder may have begun to copy them just before.
+TEST_F(MacClipboardTest, FilesStayForAWhileAfterANewerCopy)
+{
+    std::ofstream(files / "a.txt") << "a";
+    const Given given = GivenCopy::Files({files / "a.txt"});
+    MacClipboard other{folder, board, {.keep = 1000ms, .keepOld = 1000ms}};
+    other.Watch([](const CopyInfo&) {});
+    other.Offer(given.list.info, [&](bool) { return Get(given, 0ms); });
+    ASSERT_EQ(PastedFiles().size(), 1U);
+    const fs::path pasted = copy->fetch->PathOf(0);
+    // From here on only the clipboard keeps them.
+    copy.reset();
+    Stay(1500ms);
+    EXPECT_TRUE(fs::exists(pasted)) << "they can still be pasted";
+
+    [board clearContents];
+    [board setString:@"newer" forType:NSPasteboardTypeString];
+    Stay(600ms);
+    EXPECT_TRUE(fs::exists(pasted)) << "the time begins only now";
+    EXPECT_TRUE(WaitHere([&] { return !fs::exists(pasted); }));
 }
 
 // It used to end the whole program.

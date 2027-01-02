@@ -44,9 +44,15 @@ enum class MsgType : uint8_t {
     // port, 0: it has to be called; b = 1: fetch it now, see Settings::textAhead. Without a ticket: what was offered is gone. Then
     // x = 1: this computer was paused, and what it is getting ends too.
     Offer,
+
+    // InputHop 5.0.0 does not know these two and ignores them.
+    // From a client to the host, after Getting: how fast it comes. x: KB per second, 0: not known.
+    Speed,
+    // From the host to every client, before the first Offer and after every change. x: GB, y: files, see CopyLimits.
+    Limits,
 };
 
-constexpr bool IsAboutClipboard(MsgType type) { return type >= MsgType::Listening && type <= MsgType::Offer; }
+constexpr bool IsAboutClipboard(MsgType type) { return type >= MsgType::Listening && type <= MsgType::Limits; }
 
 // The side of the first computer where the second one stands.
 enum class Side : uint8_t { Right = 0, Left, Top, Bottom };

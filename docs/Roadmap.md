@@ -172,6 +172,8 @@ To be done by hand, in this order:
 4. **Two clients,** once with the firewall of one of them closed. Windows may ask about the firewall on a client now.
 5. Move the mouse on a client during a large transfer, on Wi-Fi: it has to stay smooth.
 6. **Turn the Wi-Fi off for ten seconds** during a large paste, in both directions. The paste has to go on by itself, and the file has to be the same as the original.
+7. **More than 64 GB at once,** from Windows to a Mac and back. Nobody has tried it yet. Compare the speed in the window of the host with the one that Explorer shows.
+8. **The limits** in the settings of the host, on Windows and on Linux: set 1 GB, and a larger paste has to fail on every computer. Set it back, and it has to work without a restart.
 
 ## Not checked, small things
 

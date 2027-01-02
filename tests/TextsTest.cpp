@@ -5,6 +5,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -164,6 +166,11 @@ TEST(TextsTest, SaysWhatIsWithTheClipboard)
     EXPECT_EQ(CopyText(state), L"Inserting 2/3 files 90%");
     state.waiting = 1;
     EXPECT_EQ(CopyText(state), L"Inserting 2/3 files 90%, +1");
+    state.speed = 112 * 1024;
+    EXPECT_EQ(CopyText(state), L"Inserting 2/3 files 90%, 112 MB/s, +1");
+    EXPECT_LE(CopyText(state).size(), std::wstring_view(LongestCopyText).size()) << "then the column is wide enough";
+    state.waiting = 0;
+    EXPECT_EQ(CopyText(state), L"Inserting 2/3 files 90%, 112 MB/s");
 
     state = {.copied = {CopyKind::Text, 1}};
     EXPECT_EQ(CopyText(state), L"Copied text");
@@ -226,5 +233,22 @@ TEST(TextsTest, TheProgressSaysWhereItComesFrom)
     EXPECT_EQ(ProgressText(state, L""), L"Inserting 2/3 files");
     state.broken = true;
     EXPECT_EQ(ProgressText(state, L"second-pc"), L"Connection lost. Trying again...");
+}
+
+TEST(TextsTest, SaysHowFastItComes)
+{
+    const std::pair<uint32_t, const wchar_t*> cases[] = {{0, L"90%"},
+                                                         {1, L"90%, 1 KB/s"},
+                                                         {1023, L"90%, 1023 KB/s"},
+                                                         {1024, L"90%, 1.0 MB/s"},
+                                                         {4300, L"90%, 4.2 MB/s"},
+                                                         {10'188, L"90%, 9.9 MB/s"},
+                                                         {10'189, L"90%, 10 MB/s"},
+                                                         {112 * 1024 + 511, L"90%, 112 MB/s"},
+                                                         {112 * 1024 + 512, L"90%, 113 MB/s"},
+                                                         {1200 * 1024, L"90%, 1200 MB/s"},
+                                                         {UINT32_MAX, L"90%, 4194304 MB/s"}};
+    for (const auto& [speed, text] : cases)
+        EXPECT_EQ(AmountText({.getting = {CopyKind::Files, 3}, .percent = 90, .speed = speed}), text) << speed;
 }
 }

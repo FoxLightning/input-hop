@@ -30,12 +30,11 @@ struct CopyList
     bool operator==(const CopyList&) const = default;
 };
 
-// More is refused on both sides. Plain text has its own limit, see docs/ADR/008_Clipboard.md.
-constexpr uint64_t MaxFilesSize = uint64_t{64} << 30;
+// Nobody can change this one: a program stands still while it waits for a text. For files see CopyLimits.
 constexpr uint64_t MaxTextSize = 1 << 20;
-constexpr size_t MaxEntries = 100'000;
 
 uint64_t TotalSize(const std::vector<FileEntry>& entries);
+bool IsTooLarge(const std::vector<FileEntry>& files, const CopyLimits& limits);
 
 // Since 1970.
 int64_t ToSeconds(std::filesystem::file_time_type time);
@@ -48,14 +47,15 @@ std::string ToUtf8(const std::filesystem::path& path);
 std::filesystem::path FromUtf8(const std::string& text); // Only for text that is UTF-8.
 
 // The computer with the copy: goes through the copied files and folders. Symbolic links, devices and sockets are left out.
-// places: where each entry is on this computer. goOn: is asked again and again, false: stop.
+// places: where each entry is on this computer. goOn: is asked again and again, false: stop. most: with more entries than this it
+// stops too, and the list has one too many.
 CopyList FindFiles(const std::vector<std::filesystem::path>& copied, std::vector<std::filesystem::path>& places,
-                   const std::function<bool()>& goOn);
+                   const std::function<bool()>& goOn, int most = CopyLimits{}.files);
 
 // The computer that gets it. The list comes from another computer, so nothing in it is taken on trust.
 enum class ListProblem { None, TooLarge, Refused };
 // takes: for each entry, whether this system can have it. The rest is left out.
-ListProblem CheckList(const CopyList& list, const NameRules& rules, std::vector<bool>& takes);
+ListProblem CheckList(const CopyList& list, const NameRules& rules, std::vector<bool>& takes, const CopyLimits& limits = {});
 
 std::vector<uint8_t> ListToBytes(const CopyList& list);
 // False if it is broken.

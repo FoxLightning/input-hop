@@ -33,6 +33,10 @@ bool CopyRouter::SetComputers(const std::vector<Computer>& computers)
         if (const Member* const old = Find(member.computer.number); member.computer.paused && (!old || !old->computer.paused))
             paused.push_back(member.computer.number);
     m_members = std::move(members);
+    // Before every offer.
+    const CopyLimits limits = m_limits;
+    for (Member& member : m_members)
+        if (std::exchange(member.limits, limits) != limits) member.computer.post(LimitsMessage(limits));
     bool changed = !paused.empty();
     // First this: the others need a computer with the copy.
     if (m_copy && !Find(m_copy->from))

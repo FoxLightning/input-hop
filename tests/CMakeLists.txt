@@ -10,7 +10,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(InputHopTests
     BridgeTest.cpp ClientListTest.cpp CopyRouterTest.cpp CryptoTest.cpp FileListTest.cpp GuestInputTest.cpp HostInputTest.cpp
     HostServerTest.cpp LinkTest.cpp NetTest.cpp ReleaseTest.cpp ScreenTest.cpp SettingsTest.cpp SharedClipboardTest.cpp
-    TextsTest.cpp TransferTest.cpp UpdaterTest.cpp)
+    SpeedTest.cpp TextsTest.cpp TransferTest.cpp UpdaterTest.cpp)
 if(WIN32)
     target_sources(InputHopTests PRIVATE HookedInputTest.cpp WindowsDesktopTest.cpp WindowsKeysTest.cpp WindowsPromiseTest.cpp
         WindowsUpdatesTest.cpp)

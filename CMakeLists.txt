@@ -50,8 +50,8 @@ endif()
 add_library(InputHopCore STATIC
     src/core/Bridge.cpp src/core/ClientList.cpp src/core/Copy.cpp src/core/CopyRouter.cpp src/core/Crypto.cpp
     src/core/FileList.cpp src/core/GuestInput.cpp src/core/HostInput.cpp src/core/HostServer.cpp src/core/Link.cpp
-    src/core/Release.cpp src/core/Session.cpp src/core/Settings.cpp src/core/SharedClipboard.cpp src/core/Texts.cpp
-    src/core/Transfer.cpp src/core/Updater.cpp)
+    src/core/Release.cpp src/core/Session.cpp src/core/Settings.cpp src/core/SharedClipboard.cpp src/core/Speed.cpp
+    src/core/Texts.cpp src/core/Transfer.cpp src/core/Updater.cpp)
 target_include_directories(InputHopCore PUBLIC src/core)
 target_link_libraries(InputHopCore PUBLIC monocypher)
 if(MSVC)
@@ -139,7 +139,7 @@ else()
 
         find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Network Widgets)
         add_executable(InputHop
-            src/linux/ClientTable.cpp src/linux/ComputerRow.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp
+            src/linux/Awake.cpp src/linux/ClientTable.cpp src/linux/ComputerRow.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp
             src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
         target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Network Qt6::Widgets)

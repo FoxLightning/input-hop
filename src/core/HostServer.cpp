@@ -76,6 +76,7 @@ void HostServer::Run(const Key256& master, const std::atomic<bool>& stop)
         TakeNews();
         // Before GiveClients: that one may wait for the system.
         RouteCopies();
+        m_clipboard.Refresh();
         GiveClients();
         Report();
         if (!WaitReadable(listener, LookEveryMs)) continue;

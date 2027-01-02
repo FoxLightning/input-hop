@@ -51,6 +51,8 @@ constexpr std::chrono::seconds WrongSoonAfter{2};
     _text.selectable = NO;
     _text.preferredMaxLayoutWidth = Width;
     _percent = [NSTextField labelWithString:@""];
+    // Otherwise the bar would change its length with every number.
+    _percent.font = [NSFont monospacedDigitSystemFontOfSize:NSFont.systemFontSize weight:NSFontWeightRegular];
     _waiting = [NSTextField labelWithString:@""];
     _waiting.textColor = NSColor.secondaryLabelColor;
     _bar = [[NSProgressIndicator alloc] init];
@@ -100,7 +102,7 @@ constexpr std::chrono::seconds WrongSoonAfter{2};
     _shownAt = time;
     const std::wstring from = Wide([NSString stringWithUTF8String:now.from.c_str()] ?: @"");
     _text.stringValue = FromWide(ProgressText(now.state, from));
-    _percent.stringValue = FromWide(std::to_wstring(now.state.percent) + L"%");
+    _percent.stringValue = FromWide(AmountText(now.state));
     _waiting.stringValue = FromWide(late ? LateText : WaitingText(now.state));
     _bar.doubleValue = now.state.percent;
     _progress.hidden = NO;

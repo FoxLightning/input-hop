@@ -28,8 +28,8 @@ std::chrono::seconds YearsBetweenClocks()
 class Finder
 {
 public:
-    Finder(CopyList& list, std::vector<fs::path>& places, const std::function<bool()>& goOn)
-        : m_list(list), m_places(places), m_goOn(goOn)
+    Finder(CopyList& list, std::vector<fs::path>& places, const std::function<bool()>& goOn, int most)
+        : m_list(list), m_places(places), m_goOn(goOn), m_most(static_cast<size_t>(most))
     {
     }
 
@@ -69,7 +69,7 @@ private:
     void Add(const fs::path& place, const std::string& path)
     {
         // Once stopped it does not go on, also if the next answer would be another one.
-        m_stopped = m_stopped || m_list.entries.size() > MaxEntries || !m_goOn();
+        m_stopped = m_stopped || m_list.entries.size() > m_most || !m_goOn();
         if (m_stopped) return;
         if (path.empty() || path.size() > MaxPathSize) return LeaveOut();
         std::error_code error;
@@ -106,6 +106,7 @@ private:
     CopyList& m_list;
     std::vector<fs::path>& m_places;
     const std::function<bool()>& m_goOn;
+    const size_t m_most;
     std::set<std::string> m_tops;
     std::map<std::string, int> m_numbers; // The last one that a name has got.
     bool m_stopped = false;
@@ -247,6 +248,11 @@ uint64_t TotalSize(const std::vector<FileEntry>& entries)
     return total;
 }
 
+bool IsTooLarge(const std::vector<FileEntry>& files, const CopyLimits& limits)
+{
+    return files.size() > static_cast<size_t>(limits.files) || TotalSize(files) > limits.Bytes();
+}
+
 std::string ToUtf8(const fs::path& path)
 {
     const std::u8string text = path.generic_u8string();
@@ -259,10 +265,10 @@ fs::path FromUtf8(const std::string& text)
     return fs::path(std::u8string(text.begin(), text.end())).make_preferred();
 }
 
-CopyList FindFiles(const std::vector<fs::path>& copied, std::vector<fs::path>& places, const std::function<bool()>& goOn)
+CopyList FindFiles(const std::vector<fs::path>& copied, std::vector<fs::path>& places, const std::function<bool()>& goOn, int most)
 {
     CopyList list;
-    Finder finder(list, places, goOn);
+    Finder finder(list, places, goOn, most);
     for (const fs::path& place : copied) finder.AddTop(place);
     const auto tops =
         std::ranges::count_if(list.entries, [](const FileEntry& e) { return e.path.find('/') == std::string::npos; });
@@ -271,7 +277,7 @@ CopyList FindFiles(const std::vector<fs::path>& copied, std::vector<fs::path>& p
     return list;
 }
 
-ListProblem CheckList(const CopyList& list, const NameRules& rules, std::vector<bool>& takes)
+ListProblem CheckList(const CopyList& list, const NameRules& rules, std::vector<bool>& takes, const CopyLimits& limits)
 {
     takes.assign(list.entries.size(), true);
     if (list.info.kind == CopyKind::Text)
@@ -281,7 +287,7 @@ ListProblem CheckList(const CopyList& list, const NameRules& rules, std::vector<
         return list.entries.front().size > MaxTextSize ? ListProblem::TooLarge : ListProblem::None;
     }
     if (list.info.kind != CopyKind::Files && list.info.kind != CopyKind::Folder) return ListProblem::Refused;
-    if (list.entries.size() > MaxEntries || TotalSize(list.entries) > MaxFilesSize) return ListProblem::TooLarge;
+    if (IsTooLarge(list.entries, limits)) return ListProblem::TooLarge;
 
     std::set<std::string_view> all, folders, taken; // taken: of the folders.
     for (size_t i = 0; i < list.entries.size(); ++i)

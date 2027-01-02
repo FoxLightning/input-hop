@@ -18,7 +18,7 @@ namespace
 {
 NSString* const KeyRunning = @"running";
 // The columns of a row, as in the windows on Windows and Linux: who and where, what is with it, its clipboard, and two buttons.
-constexpr CGFloat FieldWidth = 268, StatusWidth = 140, CopyWidth = 190, ActionWidth = 100, SettingsWidth = 92, Gap = 6;
+constexpr CGFloat FieldWidth = 268, StatusWidth = 140, CopyWidth = 250, ActionWidth = 100, SettingsWidth = 92, Gap = 6;
 constexpr CGFloat RowHeight = 40, RowWidth = FieldWidth + StatusWidth + CopyWidth + ActionWidth + SettingsWidth + 4 * Gap;
 constexpr CGFloat SettingsWindowWidth = 300;
 
@@ -146,7 +146,8 @@ NSStackView* Lines(NSArray<NSView*>* views)
     BOOL _running;
     BOOL _connected;
     id<NSObject> _activity;
-    id<NSObject> _transfer; // While something is copied from or to this Mac.
+    id<NSObject> _transfer; // While something is copied from or to this Mac, and a bit longer.
+    NSTimer* _transferEnd;
     NSTimer* _timer;
 }
 
@@ -522,28 +523,41 @@ NSStackView* Lines(NSArray<NSView*>* views)
     [self showProblem];
     [_progress refresh:_clipboard->IsLate()];
     // The user may work on another computer meanwhile, and then this one would fall asleep.
-    const BOOL busy = copy.getting.kind != CopyKind::None || copy.giving.kind != CopyKind::None;
-    if (busy && !_transfer)
-        _transfer = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated
-                                                                 reason:@"Copying to another computer"];
-    if (!busy && _transfer)
+    __weak AppDelegate* weakSelf = self;
+    if (IsGoingOn(copy))
     {
-        [NSProcessInfo.processInfo endActivity:_transfer];
-        _transfer = nil;
+        [_transferEnd invalidate];
+        _transferEnd = nil;
+        if (!_transfer)
+            _transfer = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated
+                                                                     reason:@"Copying to another computer"];
     }
+    else if (_transfer && !_transferEnd)
+        _transferEnd = [NSTimer scheduledTimerWithTimeInterval:std::chrono::duration<double>(AwakeTime).count()
+                                                       repeats:NO
+                                                         block:^(NSTimer* timer) {
+                                                           (void)timer;
+                                                           [weakSelf endTransfer];
+                                                         }];
     // The transfer may stop sending news: then nobody else would show the window or hide it.
     const BOOL getting = copy.getting.kind != CopyKind::None;
     if (getting == (_progressTimer != nil)) return;
     [_progressTimer invalidate];
     _progressTimer = nil;
     if (!getting) return;
-    __weak AppDelegate* weakSelf = self;
     _progressTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
                                                      repeats:YES
                                                        block:^(NSTimer* timer) {
                                                          (void)timer;
                                                          [weakSelf showCopy];
                                                        }];
+}
+
+- (void)endTransfer
+{
+    _transferEnd = nil;
+    [NSProcessInfo.processInfo endActivity:_transfer];
+    _transfer = nil;
 }
 
 - (void)showUpdate
