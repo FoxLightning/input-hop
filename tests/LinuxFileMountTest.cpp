@@ -202,7 +202,7 @@ protected:
         std::ofstream(source / name, std::ios::binary) << content;
         return source / name;
     }
-    // Every time another transfer, and only most bytes of it come through.
+    // Every time another transfer, which goes on with what the one before has. Only most bytes of it come through.
     SystemClipboard::GetCopy Getter(const std::vector<fs::path>& copied)
     {
         return [this, copied](bool everything)
@@ -214,7 +214,9 @@ protected:
             MakePair(c, d);
             wires.push_back(std::make_unique<Wire>(b, c, most));
             const fs::path folder = root / "fetched" / (std::to_string(getpid()) + "-" + std::to_string(copies.size()));
-            copies.push_back(std::make_unique<GivenCopy>(GivenCopy::Files(copied), folder, a, d, everything));
+            const std::shared_ptr<Fetch> old = copies.empty() ? nullptr : copies.back()->fetch;
+            copies.push_back(
+                std::make_unique<GivenCopy>(GivenCopy::Files(copied), folder, a, d, everything, 0ms, true, true, old));
             return Fetch::Share(copies.back()->fetch);
         };
     }
@@ -482,6 +484,30 @@ TEST_F(LinuxFileMountTest, AfterAWhileNobodyWantsTheRest)
     }
     EXPECT_TRUE(WaitFor([&] { return Transfer().Ended() && !mount->InUse(); }));
     EXPECT_EQ(Transfer().Problem(), CopyProblem::Cancelled);
+}
+
+// Dolphin has asked whether to replace the second file, and the answer came much later.
+TEST_F(LinuxFileMountTest, AfterALongQuestionOnlyTheRestComes)
+{
+    const std::string large = Content(600'000);
+    most = OneBlock;
+    times.afterAll = 200ms;
+    Promise({Write("a.txt", "one"), Write("b.bin", large), Write("c.txt", "three")});
+    EXPECT_EQ(Reader(place / "a.txt").Read(100, 0), 3);
+    Fetch& before = Transfer();
+    EXPECT_TRUE(WaitFor([&] { return before.Ended(); }));
+    EXPECT_EQ(before.Problem(), CopyProblem::Cancelled);
+    EXPECT_TRUE(fs::exists(before.PathOf(0))) << "it is complete";
+    EXPECT_TRUE(WaitFor([&] { return !fs::exists(before.PathOf(1)); })) << "only a part of it has come";
+
+    most = Everything;
+    Reader b(place / "b.bin");
+    EXPECT_EQ(b.Read(large.size(), 0), static_cast<ssize_t>(large.size()));
+    EXPECT_EQ(b.got, large);
+    EXPECT_EQ(Reader(place / "c.txt").Read(100, 0), 5);
+    EXPECT_EQ(fs::hard_link_count(Transfer().PathOf(0)), 2U) << "it is the file of the first transfer";
+    EXPECT_THAT(Asked(), ElementsAre(false, false)) << "one more transfer for the rest";
+    EXPECT_EQ(outdated, 0);
 }
 
 // The sizes were told already, and programs do not ask again.

@@ -19,6 +19,7 @@
 
 #include "Computers.h"
 #include "GivenCopy.h"
+#include "Texts.h"
 
 // A host and two clients, each with its own invented clipboard, connected through the network of this computer.
 namespace
@@ -1029,6 +1030,24 @@ TEST_F(SharedClipboardTest, TheHostHearsWhatWasWrong)
     EXPECT_TRUE(WaitFor([&] { return StateOf(1).problem == CopyProblem::None; })) << "the next paste was good";
 }
 
+// On Linux a list of very many files may be too long, or its program does not give all of it.
+TEST_F(SharedClipboardTest, TheHostHearsWhyNothingCouldBeRead)
+{
+    first.clipboard.Lose();
+    first.clipboard.problem = CopyProblem::TooLarge;
+    first.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    EXPECT_FALSE(second.clipboard.Look()->WaitForList());
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1).problem == CopyProblem::TooLarge; }));
+
+    first.clipboard.problem = CopyProblem::Gone;
+    first.clipboard.CopyText("half of it");
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
+    EXPECT_FALSE(second.clipboard.Paste()->WaitForAll());
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1).problem == CopyProblem::Gone; }));
+}
+
 TEST_F(SharedClipboardTest, AFileThatChangesOnTheWayIsNotInserted)
 {
     const auto fetch = BeginSlowly(second, host);
@@ -1064,6 +1083,28 @@ TEST_F(SharedClipboardTest, ACancelledTransferLeavesNothingBehind)
     second.bridge.Clipboard().Cancel();
     fetch.reset();
     EXPECT_TRUE(WaitFor([&] { return !HasFiles(second); }));
+}
+
+// After a failure a program hears the same once more for a moment. But this is none.
+TEST_F(SharedClipboardTest, ATransferThatStoppedForNowGoesOnAtOnce)
+{
+    WriteAll(files / "small", "small");
+    network.slow = true;
+    host.clipboard.CopyFiles({files / "small", MakeLarge("large")});
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    const auto fetch = second.clipboard.Paste();
+    ASSERT_TRUE(fetch->WaitFor(1, 1));
+    fetch->StopForNow();
+    network.slow = false;
+    const auto next = second.clipboard.Look();
+    ASSERT_NE(next, fetch);
+    ASSERT_TRUE(next->WaitForAll());
+    ASSERT_THAT(next->Tops(), SizeIs(2));
+    EXPECT_EQ(fs::hard_link_count(next->Tops()[0]), 2U) << "it is the file that had come before";
+    EXPECT_EQ(fs::file_size(next->Tops()[1]), LargeSize);
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1).getting == Nothing; }));
+    EXPECT_EQ(CopyText(StateOf(1)), L"") << "nothing was wrong";
 }
 
 // The files that have come.

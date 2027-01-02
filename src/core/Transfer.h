@@ -145,6 +145,10 @@ public:
     void Cancel() { Fail(CopyProblem::Cancelled); }
     // The same, but leaves the files until this object goes: with many files it takes a while to delete them.
     void Abandon();
+    // Nobody reads any more, but the program may only be asking its user something. As Cancel, but the files that are complete
+    // stay, and another paste gets only the others.
+    void StopForNow();
+    [[nodiscard]] bool IsStoppedForNow() const;
     // The files are not needed any more: from now on it is as if they were gone, and a later paste has to get them again.
     // DeleteFiles has to follow, and may take a while. False: there are none, they still come, or somebody has a Hold or has had
     // one within this time.
@@ -250,6 +254,7 @@ private:
     CopyInfo m_info; // Of the offer, later of the list.
     std::shared_ptr<Fetch> m_old; // What has come there has not to come again. Null when this one is done.
     bool m_abandoned = false;
+    bool m_stoppedForNow = false;
     State_ m_state = State_::Connecting;
     std::string m_from;
     CopyProblem m_problem = CopyProblem::None;

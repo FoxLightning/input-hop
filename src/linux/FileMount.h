@@ -16,8 +16,9 @@
 struct fuse_session;
 struct fuse_req;
 
-// Nobody has a file open: how long until nobody wants the rest. A closed file that was not read to its end looks like Cancel. But
-// Dolphin may also be asking whether to replace a file.
+// Nobody has a file open: how long until nobody wants the rest. A closed file that was not read to its end looks like Cancel, and
+// then everything is deleted. But Dolphin may also be asking whether to replace a file, for as long as its user likes. So after
+// afterAll the transfer only stops, and goes on with the next file that is opened.
 struct MountTimes
 {
     std::chrono::milliseconds afterCancel{2000}, afterAll{60'000};

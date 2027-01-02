@@ -13,7 +13,6 @@
 #include <string_view>
 #include <utility>
 
-#include "FileList.h"
 #include "FileMount.h"
 #include "Transfer.h"
 #include "ext-data-control-v1.h"
@@ -25,8 +24,6 @@ namespace
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr const char* TextType = "text/plain;charset=utf-8";
-constexpr const char* FilesType = "text/uri-list";
 // Klipper, the clipboard of KDE, then reads nothing else and keeps nothing of it.
 constexpr const char* SecretType = "x-kde-passwordManagerHint";
 // Klipper itself has filled an empty clipboard again.
@@ -35,8 +32,6 @@ constexpr const char* SelectionType = "application/x-kde-syncselection";
 // Otherwise our own promise would come back to us as a copy.
 constexpr const char* OwnType = "application/x-inputhop";
 
-// Another program makes its data now.
-constexpr int ReadTimeoutMs = 2000;
 // Qt gives up after a second without a byte. An empty line changes nothing in a list of files.
 constexpr auto KeepAwake = 400ms, LookInterval = 50ms;
 // Dolphin stands still while it waits for the list, also when nobody pastes.
@@ -48,59 +43,6 @@ constexpr int MaxAgain = 3;
 constexpr auto KeepMounted = 60s;
 // When the desktop has started again after a crash. Qt connects again too.
 constexpr auto ReconnectInterval = 1s;
-
-// -1 if this is no hexadecimal digit.
-int FromHexDigit(char c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-}
-
-// Every byte that is no plain letter as %20.
-std::string ToUri(const fs::path& path)
-{
-    std::string uri = "file://";
-    for (const char c : path.string())
-    {
-        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                        || std::string_view("/-_.~").find(c) != std::string_view::npos;
-        if (plain) uri += c;
-        else
-        {
-            const auto byte = static_cast<uint8_t>(c);
-            uri += {'%', "0123456789ABCDEF"[byte >> 4], "0123456789ABCDEF"[byte & 15]};
-        }
-    }
-    return uri;
-}
-
-// Only what is on this computer. Empty lines and comments are allowed.
-std::vector<fs::path> ToPaths(const std::string& uris)
-{
-    std::vector<fs::path> paths;
-    for (size_t at = 0; at < uris.size();)
-    {
-        const size_t end = std::min(uris.find_first_of("\r\n", at), uris.size());
-        const std::string_view line(&uris[at], end - at);
-        at = end + 1;
-        constexpr std::string_view Here = "file://";
-        if (!line.starts_with(Here)) continue;
-        // A name of a computer may stand between.
-        const size_t slash = line.find('/', Here.size());
-        if (slash == std::string_view::npos) continue;
-        std::string path;
-        for (size_t i = slash; i < line.size(); ++i)
-        {
-            const int high = line[i] == '%' && i + 2 < line.size() ? FromHexDigit(line[i + 1]) : -1;
-            const int low = high >= 0 ? FromHexDigit(line[i + 2]) : -1;
-            path += low >= 0 ? static_cast<char>(high << 4 | low) : line[i];
-            if (low >= 0) i += 2;
-        }
-        paths.emplace_back(path);
-    }
-    return paths;
-}
 }
 
 struct LinuxClipboard::Promise
@@ -427,9 +369,7 @@ void LinuxClipboard::TakeSelection(Content content)
         const std::scoped_lock lock(m_mutex);
         m_promise.reset();
     }
-    CopyInfo info;
-    std::string text;
-    std::vector<fs::path> files;
+    CopiedData copied;
     if (!content.offer)
     {
         // The program has ended, and what it had is still here. But a password manager takes a password away after a while.
@@ -437,47 +377,26 @@ void LinuxClipboard::TakeSelection(Content content)
         if (!m_secret) return;
     }
     else
-    {
-        // Files first: some programs offer their names as text too.
-        if (content.Has(FilesType)) files = ToPaths(Read(content, FilesType));
-        const char* const plain = content.Has(TextType) ? TextType : content.Has("text/plain") ? "text/plain" : nullptr;
-        if (!files.empty()) info = {CopyKind::Files, static_cast<uint16_t>(std::min<size_t>(files.size(), UINT16_MAX))};
-        else if (plain)
-        {
-            text = Read(content, plain);
-            std::erase(text, '\r');
-            info = {CopyKind::Text, 1};
-        }
-        else info.count = content.types.empty() ? 0 : 1;
-    }
+        copied = ReadCopied(content.types, [&](const char* type, size_t most, std::chrono::milliseconds patience)
+                            { return Read(content, type, most, patience); });
+    const CopyInfo info = copied.info;
     {
         const std::scoped_lock lock(m_mutex);
-        m_own = info;
-        m_text = std::move(text);
-        m_files = std::move(files);
+        m_own = std::move(copied);
         m_secret = content.offer && content.Has(SecretType);
     }
     const std::scoped_lock lock(m_copyMutex);
     if (m_onCopy) m_onCopy(info);
 }
 
-std::string LinuxClipboard::Read(const Content& content, const char* type) const
+PipeData LinuxClipboard::Read(const Content& content, const char* type, size_t most, std::chrono::milliseconds patience) const
 {
     int ends[2];
-    if (pipe2(ends, O_CLOEXEC) != 0) return {};
+    if (pipe2(ends, O_CLOEXEC) != 0) return {.data = {}, .problem = CopyProblem::Gone};
     ext_data_control_offer_v1_receive(content.offer, type, ends[1]);
     wl_display_flush(m_display);
     close(ends[1]);
-    std::string all;
-    char part[16 * 1024];
-    pollfd p{.fd = ends[0], .events = POLLIN, .revents = 0};
-    // One byte more than can be sent shows that it is too large.
-    while (all.size() <= MaxTextSize && poll(&p, 1, ReadTimeoutMs) > 0)
-    {
-        const ssize_t n = read(ends[0], part, sizeof(part));
-        if (n <= 0) break;
-        all.append(part, static_cast<size_t>(n));
-    }
+    PipeData all = ReadPipe(ends[0], most, patience);
     close(ends[0]);
     return all;
 }
@@ -485,13 +404,20 @@ std::string LinuxClipboard::Read(const Content& content, const char* type) const
 std::optional<std::string> LinuxClipboard::ReadText()
 {
     const std::scoped_lock lock(m_mutex);
-    return m_own.kind == CopyKind::Text ? std::optional(m_text) : std::nullopt;
+    const bool isThere = m_own.info.kind == CopyKind::Text && m_own.problem == CopyProblem::None;
+    return isThere ? std::optional(m_own.text) : std::nullopt;
 }
 
 std::vector<fs::path> LinuxClipboard::ReadFiles()
 {
     const std::scoped_lock lock(m_mutex);
-    return m_files;
+    return m_own.files;
+}
+
+CopyProblem LinuxClipboard::ReadProblem()
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_own.problem == CopyProblem::None ? CopyProblem::Gone : m_own.problem;
 }
 
 // What another computer has copied.

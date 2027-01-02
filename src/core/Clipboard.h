@@ -39,6 +39,9 @@ public:
     // UTF-8, lines end with \n. Empty if there is no text any more.
     virtual std::optional<std::string> ReadText() = 0;
     virtual std::vector<std::filesystem::path> ReadFiles() = 0;
+    // Why one of these two had nothing. Gone: it is not there any more. A system that could read only a part of what somebody has
+    // copied gives nothing at all, and says here what was wrong.
+    virtual CopyProblem ReadProblem() { return CopyProblem::Gone; }
 
     // How a promise is kept, see Fetch. Does not wait, and is never null. Keep the pointer as long as somebody may still want it.
     // everything: somebody pastes, so the transfer begins. Otherwise only the names and sizes come for now: some programs look at

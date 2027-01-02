@@ -331,6 +331,23 @@ void Fetch::Abandon()
     Cancel();
 }
 
+void Fetch::StopForNow()
+{
+    {
+        const std::scoped_lock lock(m_mutex);
+        // After Cancel there is nothing any more.
+        if (m_state == State_::Done || m_state == State_::Failed) return;
+        m_stoppedForNow = true;
+    }
+    Cancel();
+}
+
+bool Fetch::IsStoppedForNow() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_stoppedForNow;
+}
+
 // After a broken connection the files that were complete are still good. After Cancel there are none, but the one before it may
 // have some.
 std::shared_ptr<Fetch> Fetch::LastWithFiles(const std::shared_ptr<Fetch>& fetch)
@@ -440,7 +457,10 @@ uint64_t Fetch::FirstNumber() const
 }
 
 // Nothing of it is kept then, not even what was complete. Needs m_mutex.
-bool Fetch::IsDeleted() const { return m_dropped || m_problem == CopyProblem::Cancelled || m_problem == CopyProblem::NoSpace; }
+bool Fetch::IsDeleted() const
+{
+    return m_dropped || (m_problem == CopyProblem::Cancelled && !m_stoppedForNow) || m_problem == CopyProblem::NoSpace;
+}
 
 bool Fetch::Drop(std::chrono::milliseconds unused)
 {

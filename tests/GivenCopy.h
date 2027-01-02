@@ -15,10 +15,12 @@ class GivenCopy
 {
 public:
     // folder: where the files go, does not exist yet. a, b: a pair from LoopbackTest. names, keeps: see SystemClipboard.
+    // old: see Fetch.
     GivenCopy(Given given, const std::filesystem::path& folder, Socket a, Socket b, bool everything,
-              std::chrono::milliseconds after = {}, bool names = true, bool keeps = true)
+              std::chrono::milliseconds after = {}, bool names = true, bool keeps = true,
+              const std::shared_ptr<Fetch>& old = nullptr)
         : fetch(std::make_shared<Fetch>(
-              1, given.list.info, folder, nullptr, [] {}, everything, names,
+              1, given.list.info, folder, old, [] {}, everything, names,
               [keeps](uint64_t) { return keeps ? Room::Disk : Room::Direct; }))
     {
         const auto run = [](Socket s, bool accepts, const auto& work)

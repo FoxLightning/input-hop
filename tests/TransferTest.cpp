@@ -741,6 +741,40 @@ TEST_F(TransferAgainTest, WhatABrokenOneHadIsNotSentAgain)
     ExpectEverything();
 }
 
+// The program has read some files and asks its user something before the next one.
+TEST_F(TransferAgainTest, WhatOneThatStoppedForNowHadIsNotSentAgain)
+{
+    const auto large =
+        static_cast<size_t>(std::ranges::find(given.list.entries, "large", &FileEntry::path) - given.list.entries.begin());
+    EXPECT_FALSE(Paste(nullptr,
+                       [&]
+                       {
+                           // The first block of the last file.
+                           if (blocks != 3) return;
+                           EXPECT_TRUE(fetch->WaitFor(large, 1));
+                           fetch->StopForNow();
+                       }));
+    EXPECT_EQ(fetch->Problem(), CopyProblem::Cancelled) << "the window must not say that something is wrong";
+    EXPECT_EQ(fetch->Look(large, given.list.entries[large].size), Arrival::Never);
+    EXPECT_EQ(fetch->Look(large - 1, 1), Arrival::Yes) << "a file that is complete can still be read";
+    EXPECT_FALSE(fs::exists(folder / "large"));
+    ASSERT_TRUE(Paste(fetch));
+    EXPECT_EQ(blocks, 2) << "only the large file";
+    ExpectEverything();
+}
+
+TEST_F(TransferAgainTest, AfterTheEndItCannotStopForNow)
+{
+    EXPECT_FALSE(Paste(nullptr, [&] { fetch->Cancel(); }));
+    fetch->StopForNow();
+    EXPECT_FALSE(fetch->IsStoppedForNow());
+    ASSERT_TRUE(Paste(fetch));
+    EXPECT_EQ(blocks, 4) << "after Cancel nothing was left";
+    fetch->StopForNow();
+    EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+    ExpectEverything();
+}
+
 TEST_F(TransferAgainTest, WhatWasLeftOutIsAskedForAgain)
 {
     fs::rename(source / "folder" / "a", source / "elsewhere");
