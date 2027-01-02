@@ -1106,8 +1106,8 @@ void Fetch::Fail(CopyProblem problem)
         m_state = isEnough ? State_::Done : State_::Failed;
         m_problem = !isEnough ? problem : m_leftOut ? CopyProblem::LeftOut : CopyProblem::None;
         m_endedAt = Clock::now();
-        // Wakes the thread with the connection.
-        if (m_socket != NoSocket) Shutdown(m_socket);
+        // Wakes the thread with the connection, and the other side stops sending.
+        if (m_socket != NoSocket) Abort(m_socket);
     }
     TellWaiting();
     m_onNews();

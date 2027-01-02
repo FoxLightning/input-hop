@@ -52,10 +52,7 @@ public:
         {
             Shutdown(way->client);
             Shutdown(way->host);
-            way->there.join();
-            way->back.join();
-            Close(way->client);
-            Close(way->host);
+            End(*way);
         }
         Close(m_listener);
     }
@@ -71,6 +68,7 @@ public:
     std::atomic<bool> half{false}; // The same once, but only the client notices. Is false again when it is done.
     std::atomic<uint64_t> passed{0}; // How many bytes in both directions.
     std::atomic<uint64_t> most{UINT64_MAX}; // A new connection breaks when the host has sent more than that.
+    std::atomic<bool> spareNext{false}; // But not the next one.
     std::atomic<int> connections{0};
 
 private:
@@ -79,8 +77,30 @@ private:
         Socket client, host;
         uint64_t most = UINT64_MAX;
         std::atomic<bool> half{false};
+        std::atomic<int> passing{2}; // How many of the two threads have not ended yet.
         std::thread there, back;
     };
+
+    static void End(Way& way)
+    {
+        way.there.join();
+        way.back.join();
+        Close(way.client);
+        Close(way.host);
+    }
+
+    // Not only at the end of the test: whoever is just sending may hear only by this that nobody reads any more, see Abort.
+    void CloseEnded()
+    {
+        std::erase_if(m_ways,
+                      [](const auto& way)
+                      {
+                          // With half the host must not notice anything.
+                          if (way->passing || way->half) return false;
+                          End(*way);
+                          return true;
+                      });
+    }
 
     void Accept()
     {
@@ -96,6 +116,7 @@ private:
                 }
                 half = false;
             }
+            CloseEnded();
             if (!WaitReadable(m_listener, 20)) continue;
             Ip4 peer = 0;
             const Socket client = AcceptLocal(m_listener, peer);
@@ -116,14 +137,14 @@ private:
             Way& way = *m_ways.back();
             way.client = client;
             way.host = host;
-            way.most = most;
+            way.most = spareNext.exchange(false) ? UINT64_MAX : most.load();
             ++connections;
             way.there = std::thread([&, client, host] { Pass(client, host, way); });
             way.back = std::thread([&, client, host] { Pass(host, client, way); });
         }
     }
 
-    void Pass(Socket from, Socket to, const Way& way)
+    void Pass(Socket from, Socket to, Way& way)
     {
         uint64_t left = from == way.host ? way.most : UINT64_MAX;
         std::vector<char> block(65'536);
@@ -132,11 +153,17 @@ private:
             if (slow) std::this_thread::sleep_for(10ms);
             while (held && !m_over) std::this_thread::sleep_for(1ms);
             passed += size;
-            if (size > left || !SendAll(to, block.data(), size)) break;
+            if (size > left || !SendAll(to, block.data(), size))
+            {
+                // This is for nobody any more. But what goes the other way still arrives: it may be the last words.
+                if (from == way.client || !way.half) Abort(from);
+                break;
+            }
             left -= size;
         }
         for (const Socket s : {from, to})
             if (s == way.client || !way.half) Shutdown(s);
+        --way.passing;
     }
 
     const uint16_t m_host;
@@ -1785,14 +1812,14 @@ TEST_F(BrokenNetworkTest, ItCanBreakAgainBeforeTheRestIsWanted)
 {
     const auto fetch = BeginSlowly(second, host);
     Break(fetch);
-    // The first one is for the input. Without it the client does not know where its host is.
-    int before = network.connections;
-    network.down = false;
-    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    // The first one is for the input. Without it the client does not know where its host is. The next one may come right after
+    // it, so the network has to know before that which one breaks.
     constexpr size_t Greeting = 20 + sizeof(Msg) + CipherStream::TagSize;
+    network.spareNext = true;
     network.most = Greeting;
-    before = network.connections;
-    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    const int before = network.connections;
+    network.down = false;
+    ASSERT_TRUE(WaitFor([&] { return network.connections > before + 1; }));
     std::this_thread::sleep_for(100ms);
     EXPECT_FALSE(fetch->Ended());
     network.most = UINT64_MAX;

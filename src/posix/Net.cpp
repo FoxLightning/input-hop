@@ -191,4 +191,12 @@ bool WaitReadable(Socket s, long ms) { return Poll(Fd(s), POLLIN, static_cast<in
 
 void Shutdown(Socket s) { shutdown(Fd(s), SHUT_RDWR); }
 
+void Abort(Socket s)
+{
+    // Close resets the connection then. Otherwise Linux only does that if something unread is left. But a thread may still read
+    // it, and then a sender that waits for room never hears that there is some again.
+    SetOption(Fd(s), SOL_SOCKET, SO_LINGER, linger{.l_onoff = 1, .l_linger = 0});
+    Shutdown(s);
+}
+
 void Close(Socket s) { close(Fd(s)); }
