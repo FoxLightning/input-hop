@@ -87,10 +87,9 @@
     },
     {
       "name": "linux",
-      "displayName": "Linux, for a package",
+      "displayName": "Linux",
       "inherits": "common",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
-      "cacheVariables": { "CMAKE_INSTALL_PREFIX": "/usr" }
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
     }
   ],
   "buildPresets": [

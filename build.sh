@@ -16,7 +16,7 @@ Usage: ./build.sh run | test | mac | windows | linux | all | keys | publish | pr
   test     run the tests on this Mac and look for memory errors
   mac      make dist/InputHop-mac.dmg
   windows  make dist/InputHop.msi
-  linux    make dist/InputHop-linux.deb
+  linux    make dist/InputHop-linux
   all      make all three
   keys     once: make the certificate for the Mac app and the key for the update channels
   publish  make all three and put them on GitHub, in the test channel
@@ -96,7 +96,7 @@ windows()
 
 linux()
 {
-    rm -f dist/InputHop-linux.deb
+    rm -f dist/InputHop-linux
     need docker docker
     need colima colima
     if [ "$(uname -m)" = arm64 ] && ! pgrep -q oahd; then
@@ -116,8 +116,8 @@ linux()
     if [ -t 0 ] && [ -t 1 ]; then terminal=-it; fi
     docker run --rm $terminal --platform linux/amd64 -v "$PWD:$PWD" -w "$PWD" inputhop-linux sh -c '
         cmake --preset linux && cmake --build --preset linux && ctest --preset linux &&
-        cpack --config build/linux/CPackConfig.cmake -B build/linux'
-    cp build/linux/InputHop-linux.deb dist/
+        strip -o build/linux/InputHop-linux build/linux/InputHop'
+    cp build/linux/InputHop-linux dist/
 }
 
 fail()
@@ -247,8 +247,8 @@ publish()
     linux
     # Somebody may have changed a file while the three were built.
     check_checkout
-    channel build "$number" dist/InputHop.msi dist/InputHop-mac.dmg > dist/build.json
-    set -- dist/InputHop.msi dist/InputHop-mac.dmg dist/InputHop-linux.deb dist/build.json
+    channel build "$number" dist/InputHop.msi dist/InputHop-mac.dmg dist/InputHop-linux > dist/build.json
+    set -- dist/InputHop.msi dist/InputHop-mac.dmg dist/InputHop-linux dist/build.json
     ls -l "$@"
     ask "Publish $number and put it into the test channel?"
     make_branch

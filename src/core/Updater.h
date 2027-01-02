@@ -16,13 +16,16 @@ public:
     UpdateSystem(const UpdateSystem&) = delete;
     UpdateSystem& operator=(const UpdateSystem&) = delete;
 
-    // The file in a release that replaces this app. Empty if this copy of the app cannot be replaced.
+    // The file in a release for this system.
     [[nodiscard]] virtual std::string Package() const = 0;
+    // False: this copy of the app cannot be replaced, so the user installs the package by hand.
+    [[nodiscard]] virtual bool CanInstall() const = 0;
     // Does not wait. Calls done later on the thread of the window, with nothing if it did not work.
     virtual void Fetch(const std::string& url, std::function<void(std::string)> done) = 0;
     // Installs the package and starts InputHop again. True: this program is about to end. False: it goes on as before.
     virtual bool Install(const std::string& package) = 0;
-    virtual void OpenPage(const std::string& url) = 0;
+    // In the browser. It downloads what is not a page.
+    virtual void Open(const std::string& url) = 0;
 };
 
 // What the window shows about updates: a line of text, and below it the two buttons.
@@ -78,6 +81,9 @@ private:
     void Fail();
     void Changed();
     [[nodiscard]] bool Offers() const { return m_release.version && m_release.version != m_own; }
+    // Up to 5.0.0 a release has nothing that an installed InputHop on Linux could use.
+    [[nodiscard]] bool HasPackage() const { return m_release.hash != Key256{}; }
+    [[nodiscard]] bool Installs() const { return m_canInstall && HasPackage(); }
     // What is read next.
     [[nodiscard]] bool TestIsNext() const { return m_ordered ? m_orderedTest : m_test; }
     [[nodiscard]] UpdateState State() const;
@@ -89,6 +95,7 @@ private:
     const Version m_own;
     const Key256 m_publicKey;
     const std::string m_package;
+    const bool m_canInstall;
     bool m_test;
     Release m_release;     // What the channel has. Without a version: not known.
     Version m_released;    // What the release channel has, or 0 if it is not known.

@@ -73,10 +73,13 @@ InputHop stays in the menu bar and reconnects by itself. In **Settings** you can
 
 Works as either computer. Tried with KDE Plasma 6.6 on Wayland. Other desktops and X11 have not been tried.
 
-1. On Ubuntu 26.04 or newer, [download `InputHop-linux.deb`](https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop-linux.deb) and install it:
+1. On Ubuntu 26.04 or newer, download InputHop and install it for your user. No administrator rights are needed:
 
 ```sh
-sudo apt install ./InputHop-linux.deb
+curl -fLO https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop-linux
+chmod +x InputHop-linux
+./InputHop-linux --install
+rm InputHop-linux
 ```
 
 2. Open **InputHop** from the application menu. PC with the mouse: it is the **Host** already, press **Start**. Second PC: press **Switch to client**, type the code and the ID or IP from the host, press **Connect**.
@@ -92,14 +95,14 @@ sudo apt install build-essential cmake ninja-build pkg-config fuse3 libei-dev li
     wayland-protocols
 ```
 
-Then build and install InputHop for your user:
+Then build InputHop and install it for your user:
 
 ```sh
 git clone https://github.com/FoxLightning/input-hop.git
 cd input-hop
-cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/linux
-cmake --install build/linux
+build/linux/InputHop --install
 ```
 
 </details>
@@ -109,8 +112,8 @@ cmake --install build/linux
 InputHop looks for a new version at the start and every hour. Nothing is installed before you press a button.
 
 - **Update** brings this computer to the new version. InputHop closes, starts again and connects.
-- **Update clients** on the PC with the mouse does the same on all connected Windows PCs and Macs. They need the internet for it.
-- **Linux** only tells you that there is a new version. Download the package and install it by hand.
+- **Update clients** on the PC with the mouse does the same on all connected computers. They need the internet for it.
+- **Download...** instead of **Update** means that this copy of InputHop cannot replace itself, because it is not the installed one. Install what your browser downloads by hand.
 - **Is the first number of the version another one?** Then the old and the new InputHop do not connect to each other. Press **Update clients** first, then **Update** on the PC with the mouse.
 
 In **Settings** you can turn the check off and choose the **Update channel**: **Release** or **Test**. Every computer has its own. After a change back to **Release**, InputHop offers the released version, also if it is older: you press **Update** there as well. While a version is not released yet, the title of the window says **Test**, and so does the list of the clients.
@@ -127,7 +130,7 @@ Do you have InputHop from before 4.1.0? Install 4.1.0 by hand once on every comp
 
 ## You get
 
-- A small app. No account, and no administrator rights on Windows.
+- A small app. No account, and no administrator rights.
 - [Updates](#updates) for all computers with one button.
 - An encrypted connection.
 - [A shared clipboard](#copy-and-paste-between-computers) for text and files.
@@ -170,6 +173,8 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 <details>
 <summary><b>Linux: good to know</b></summary>
 
+- InputHop is one file, `~/.local/bin/InputHop`. To remove it, turn off **Start at login**, exit InputHop, delete this file and `~/.local/share/applications/io.github.foxlightning.inputhop.desktop`.
+- **InputHop does not start, and the terminal says that a library is missing?** Install what it needs from the system: `sudo apt install fuse3 libei1 libqt6network6 libqt6widgets6`. With KDE Plasma it is usually there.
 - **Do not cross the edge with a mouse button or a key held.** KDE does not stop the cursor then, and the first computer does not notice that you let go: a held key keeps typing there. Press the same button or key there once more to stop it.
 - **Caps Lock, Num Lock and layout keys like `Alt+Shift` work on both computers at once** when Linux is the first one: KDE sees them before InputHop does. Check the layout when you come back.
 - **Locking the first computer does not lock the second one.** The cursor can still cross from the lock screen. Lock both when you leave.
@@ -222,7 +227,7 @@ C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac 
   - `Desktop`, `Capture`, `Clipboard`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
 - `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `WindowsClipboard`, `WindowsPromise`: the clipboard, and the files for Explorer. `WindowsUpdates`: downloads and starts the installer. `main.cpp`: window and tray.
 - `src/mac`: the same for a Mac, but only as the second computer. `MacClipboard`, `MacProgress`: the clipboard, and the window that shows a transfer. `MacUpdates`: replaces the app. `src/posix`: what the Mac shares with Linux.
-- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `LinuxClipboard`: the clipboard of Wayland, `FileMount`: the small file system with the files of another computer. `ClientTable`: the list in the window, `ComputerRow`: one row of it. `main.cpp`: window and tray.
+- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `LinuxClipboard`: the clipboard of Wayland, `FileMount`: the small file system with the files of another computer. `ClientTable`: the list in the window, `ComputerRow`: one row of it. `Installation`: copies InputHop into the folder of the user, `LinuxUpdates`: replaces it there. `main.cpp`: window and tray.
 - `win/InputHop.wxs`: the installer for Windows. `tools/channel.cpp`: signs the files of the channels.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.
@@ -302,7 +307,7 @@ Afterwards you can delete `~/.xwin-cache`. If the libraries are in another folde
 | `./build.sh test` | runs the tests on the Mac and looks for memory errors |
 | `./build.sh mac` | makes `dist/InputHop-mac.dmg`, for Apple silicon and Intel |
 | `./build.sh windows` | makes `dist/InputHop.msi` |
-| `./build.sh linux` | makes `dist/InputHop-linux.deb`, for Ubuntu 26.04 and newer |
+| `./build.sh linux` | makes `dist/InputHop-linux`, for Ubuntu 26.04 and newer |
 | `./build.sh all` | makes all three |
 | `./build.sh keys`, `publish`, `promote` | only for the owner of the project: how a new version gets to everybody, see [ADR 007](docs/ADR/007_Updates.md#how-to-publish) |
 
@@ -314,7 +319,7 @@ Afterwards you can delete `~/.xwin-cache`. If the libraries are in another folde
 - The tests run on the Mac and on Linux. For Windows, copy `build/windows/tests/InputHopTests.exe` to a Windows PC and run it there.
 - Linux is built in a small virtual machine. The first time takes a few minutes. The script starts the machine and stops it at the end. To keep it running after the first build, run `colima start inputhop --activate=false`. To remove it, run `colima delete inputhop --data`.
 - The Linux build works only if the repository is inside your home folder: the machine does not see other folders.
-- To install the package: `sudo apt install ./InputHop-linux.deb`.
+- To install it on Linux: `./InputHop-linux --install`.
 
 </details>
 

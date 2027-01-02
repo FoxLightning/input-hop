@@ -21,10 +21,11 @@ public:
     {
     }
 
-    [[nodiscard]] std::string Package() const override;
+    [[nodiscard]] std::string Package() const override { return "InputHop.msi"; }
+    [[nodiscard]] bool CanInstall() const override;
     void Fetch(const std::string& url, std::function<void(std::string)> done) override;
     bool Install(const std::string& package) override;
-    void OpenPage(const std::string& url) override;
+    void Open(const std::string& url) override;
 
 private:
     std::function<void(std::function<void()>)> m_later;

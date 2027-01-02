@@ -139,34 +139,11 @@ else()
 
         find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Network Widgets)
         add_executable(InputHop
-            src/linux/ClientTable.cpp src/linux/ComputerRow.cpp src/linux/LinuxCapture.cpp src/linux/main.cpp
-            src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
+            src/linux/ClientTable.cpp src/linux/ComputerRow.cpp src/linux/Installation.cpp src/linux/LinuxCapture.cpp
+            src/linux/LinuxUpdates.cpp src/linux/main.cpp src/linux/PortalSession.cpp src/linux/RemoteControl.cpp)
         set_target_properties(InputHop PROPERTIES AUTOMOC ON)
         target_link_libraries(InputHop PRIVATE InputHopCore Qt6::DBus Qt6::Network Qt6::Widgets)
         qt_add_resources(InputHop icon PREFIX "/" FILES linux/io.github.foxlightning.inputhop.png)
-        include(GNUInstallDirs)
-        # With the whole path: the portals do not accept the file if they cannot find the program.
-        configure_file(linux/io.github.foxlightning.inputhop.desktop.in io.github.foxlightning.inputhop.desktop @ONLY)
-        install(TARGETS InputHop)
-        install(FILES "${PROJECT_BINARY_DIR}/io.github.foxlightning.inputhop.desktop"
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
-        install(FILES linux/io.github.foxlightning.inputhop.png
-            DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps")
-
-        # The package. CMAKE_INSTALL_PREFIX must be /usr, as in the preset: the .desktop file has the whole path.
-        set(CPACK_GENERATOR DEB)
-        set(CPACK_PACKAGE_NAME inputhop)
-        set(CPACK_PACKAGE_VERSION "${version}")
-        set(CPACK_PACKAGE_CONTACT "https://github.com/FoxLightning/input-hop")
-        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "One mouse and keyboard for several computers")
-        set(CPACK_PACKAGING_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
-        set(CPACK_PACKAGE_FILE_NAME InputHop-linux)
-        set(CPACK_STRIP_FILES ON)
-        set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-        # fusermount3, for the files of the clipboard. Its library does not ask for it.
-        set(CPACK_DEBIAN_PACKAGE_DEPENDS fuse3)
-        set(CPACK_DEBIAN_PACKAGE_SECTION utils)
-        include(CPack)
     endif()
 endif()
 

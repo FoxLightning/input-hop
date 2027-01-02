@@ -41,7 +41,7 @@ private:
 class FakeUpdates final : public UpdateSystem
 {
 public:
-    FakeUpdates(const FakeGitHub& web, std::string package) : m_web(web), m_package(std::move(package)) {}
+    FakeUpdates(const FakeGitHub& web, bool canInstall) : m_web(web), m_canInstall(canInstall) {}
 
     std::vector<std::pair<std::string, std::function<void(std::string)>>> waiting;
     std::vector<std::string> installed;
@@ -56,7 +56,8 @@ public:
             done(file == m_web.files.end() ? "" : file->second);
         }
     }
-    [[nodiscard]] std::string Package() const override { return m_package; }
+    [[nodiscard]] std::string Package() const override { return "InputHop.msi"; }
+    [[nodiscard]] bool CanInstall() const override { return m_canInstall; }
     void Fetch(const std::string& url, std::function<void(std::string)> done) override
     {
         waiting.emplace_back(url, std::move(done));
@@ -66,9 +67,9 @@ public:
         if (works) installed.push_back(package);
         return works;
     }
-    void OpenPage(const std::string& url) override { opened = url; }
+    void Open(const std::string& url) override { opened = url; }
 
 private:
     const FakeGitHub& m_web;
-    std::string m_package;
+    bool m_canInstall;
 };

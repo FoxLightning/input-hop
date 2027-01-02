@@ -10,13 +10,13 @@ All computers need the same protocol, so a new version has to reach every one of
 
 ## Decision
 
-1. **Installers.** Windows gets an MSI for one user, without administrator rights. The Mac gets a DMG with the app. A PKG would ask for a password at every update. Linux keeps its `.deb`.
+1. **Installers.** Windows gets an MSI for one user, without administrator rights. The Mac gets a DMG with the app. A PKG would ask for a password at every update. On Linux the download is the program itself, and `InputHop-linux --install` copies it into the folder of the user. Up to 5.0.0 it was a `.deb`.
 2. **The builds are in GitHub Releases** of `FoxLightning/input-hop`. They are made on the owner's Mac with `build.sh`, see [006](006_BuildsOnAMac.md).
 3. **A version is only X.Y.Z.** X is the protocol, see [001](001_ProtocolVersion.md).
 4. **Two channels, test and release.** Each is one small file, `test.json` and `release.json`, in the branch `updates`. It names one version. The channel only decides which file the app reads. The app offers what is there whenever it is not its own version, also an older one: this is how a bad version is taken back.
 5. **The app looks at the start and every hour.** This can be turned off. Nothing is installed without a click.
 6. **Every computer has its own channel.** In 4.1.0 and 4.1.1 the channel of the host applied to all clients. **Update clients** on the host gives all that are connected the version from the channel of the host, also if theirs is another one. They keep their channel, and so they may offer another version afterwards.
-7. **Linux is only told** that there is another version. Its package needs the administrator password.
+7. **Linux updates itself like the others.** Up to 5.0.0 it was only told that there is another version, because a `.deb` needs the administrator password. In the folder of the user nothing needs it. A copy that is not the installed one shows **Download...** on every system: it opens the address of the package itself, so the browser downloads it at once.
 8. **The title says Test** while the version is newer than the one in `release.json`. The host shows the same next to the version of a client. The same file goes from one channel into the other, so the app itself cannot know it. In the test channel the app therefore reads both files. A released version that was taken back says Test too. Without the check for updates nothing is marked.
 9. **Another X: first the clients, then the host.** The old host can still tell them to update. Afterwards they wait for the new host. The window says so, and the host asks before it goes on.
 
@@ -26,7 +26,7 @@ The file of a channel, two lines:
 
 ```
 {"signature":"<128 hex digits>",
-"channel":"test","issue":1798800000,"version":"4.1.0","InputHop.msi":"<hash>","InputHop-mac.dmg":"<hash>"}
+"channel":"test","issue":1798800000,"version":"4.1.0","InputHop.msi":"<hash>","InputHop-mac.dmg":"<hash>","InputHop-linux":"<hash>"}
 ```
 
 - The signature is EdDSA from Monocypher, over everything after the first line. The hashes are BLAKE2b with 32 bytes. Both were in the app already, so there is no new library.
@@ -47,6 +47,8 @@ Two messages of protocol 4 are new. 4.0.0 ignores both, and the host shows it as
 **Windows.** The app downloads the MSI, starts a hidden `cmd.exe` and ends. That one waits for `msiexec` and starts InputHop again, also if the installation has failed. Bringing the old version back then is the job of the MSI. Only an installed InputHop updates itself: for an exe in another folder there is **Download...**.
 
 **Mac.** The app is signed with the hardened runtime of macOS, so that another program cannot run its code inside InputHop and use its permission. For an update the app unpacks the DMG next to itself, checks that the new app is signed with the same certificate, and lets the two change places. Then it ends its connection and starts the new one. If that does not reach the host within half a minute, the old one takes its place back. Without this nobody could help: a client may have no mouse.
+
+**Linux.** InputHop is one file, `~/.local/bin/InputHop`, and uses Qt and libei from the system. For an update the app writes the new one next to itself and starts it with `--install`. The new one puts itself in the place of the old one, and its name and icon into the application menu. So it has to run on this system before the old one is gone: if a library is missing, nothing changes, and the window says that the update did not work. Then the app ends its connection, gives its name on D-Bus back and starts the new one with the same window and connection. Whether the new one reaches the host is not checked. A release up to 5.0.0 has no `InputHop-linux`, so the app opens its page instead.
 
 ## The two keys
 
@@ -77,6 +79,7 @@ If `publish` stops before the channel has the new version, look at GitHub. Is th
 Installed versions look for these. Whoever changes one cuts them off from updates.
 
 - The public key in `src/core/Release.cpp` and the certificate `InputHop`.
+- On Linux: the argument `--install` and the path `~/.local/bin/InputHop`. The old version starts the new one with the first and looks for it at the second.
 - The name of the repository, the branch `updates`, the names of its files and of the packages, and the format of these files.
 - In `win/InputHop.wxs`: `UpgradeCode`, the Guid of the component and the folder.
 - The identifier of the Mac app, `io.github.foxlightning.inputhop`.
@@ -87,6 +90,7 @@ Installed versions look for these. Whoever changes one cuts them off from update
 
 - **Updating by itself**, after some minutes without input, was planned first. The owner wants to decide when, and one button on the host is enough for the clients that nobody sits at.
 - **Sparkle and WinSparkle** are larger than InputHop itself, and the clients would still need a way to hear from the host.
+- **A package on Linux that a helper installs as the administrator** without asking for the password. Whoever has the key of the channels would be the administrator of every Linux with InputHop. An AppImage would bring its own Qt and be many times larger.
 - **The GitHub API** allows 60 questions an hour for one address, and does not sign anything.
 - **The host sends the package to the clients.** It would save downloads, but the host would need the packages of all systems. Every computer that can connect usually has the internet too.
 - **A certificate from Apple or for Windows** costs money every year. Without it there is a warning at the first installation, but not at updates.
@@ -94,5 +98,6 @@ Installed versions look for these. Whoever changes one cuts them off from update
 ## Consequences
 
 - Whoever knows the pairing code can make a client install the test or the released version, but nothing else. See [Security.md](../Security.md#updates).
+- On Linux nobody installs the libraries that InputHop needs. On KDE Plasma they are there anyway.
 - A client without the internet cannot be updated. The host shows **Update failed**.
 - GitHub keeps old files for about five minutes, so a new version may not be there at once.

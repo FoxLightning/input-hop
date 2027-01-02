@@ -804,7 +804,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
 
     WindowsUpdates updates(Later, ArgumentsNow, [] { DestroyWindow(g_window); });
     // The exe of an older version may have set it: from now on the installed one starts with Windows.
-    if (AutostartEnabled() && !updates.Package().empty()) SetAutostart(true);
+    if (AutostartEnabled() && updates.CanInstall()) SetAutostart(true);
     Updater updater(bridge, g_store, updates, [] { PostMessageW(g_window, WM_APP_CLIENTS, 0, 0); });
     g_updater = &updater;
     updater.Works();

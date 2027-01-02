@@ -18,11 +18,14 @@ elseif(APPLE)
     target_sources(InputHopTests PRIVATE MacClipboardTest.mm MacDesktopTest.mm)
 else()
     target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxFileMountTest.cpp LinuxInputTest.cpp LinuxKeysTest.cpp
-        LinuxRowTest.cpp
-        ../src/linux/ComputerRow.cpp)
+        LinuxRowTest.cpp LinuxUpdatesTest.cpp
+        ../src/linux/ComputerRow.cpp ../src/linux/Installation.cpp ../src/linux/LinuxUpdates.cpp)
     # The desktop's end of the connection: the tests play the desktop themselves.
     pkg_check_modules(LIBEIS REQUIRED IMPORTED_TARGET libeis-1.0)
-    target_link_libraries(InputHopTests PRIVATE PkgConfig::LIBEIS Qt6::Widgets)
+    target_link_libraries(InputHopTests PRIVATE PkgConfig::LIBEIS Qt6::Network Qt6::Widgets)
+    # It installs itself, into a folder of the test.
+    add_dependencies(InputHopTests InputHop)
+    target_compile_definitions(InputHopTests PRIVATE INPUTHOP_PROGRAM="$<TARGET_FILE:InputHop>")
 endif()
 target_link_libraries(InputHopTests PRIVATE InputHopCore GTest::gmock_main)
 
