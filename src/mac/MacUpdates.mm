@@ -48,13 +48,12 @@ pid_t StartAnother(NSString* app)
 }
 }
 
-std::string MacUpdates::Package() const
+bool MacUpdates::CanInstall() const
 {
     // Not on the disk image, not in the place where macOS runs a downloaded app that was not moved, not one of another user.
     NSString* app = NSBundle.mainBundle.bundlePath;
-    const bool own = access(app.fileSystemRepresentation, W_OK) == 0
-                  && access(app.stringByDeletingLastPathComponent.fileSystemRepresentation, W_OK) == 0;
-    return own ? "InputHop-mac.dmg" : "";
+    return access(app.fileSystemRepresentation, W_OK) == 0
+        && access(app.stringByDeletingLastPathComponent.fileSystemRepresentation, W_OK) == 0;
 }
 
 void MacUpdates::Fetch(const std::string& url, std::function<void(std::string)> done)
@@ -135,4 +134,4 @@ bool MacUpdates::Install(const std::string& package)
     return ok;
 }
 
-void MacUpdates::OpenPage(const std::string& url) { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:Text(url)]]; }
+void MacUpdates::Open(const std::string& url) { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:Text(url)]]; }

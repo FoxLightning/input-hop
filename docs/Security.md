@@ -68,6 +68,7 @@ InputHop reads a small file from GitHub over HTTPS at the start and every hour, 
 - **The package has to match the hash** in that file before it is opened.
 - **Every file has a number that only grows.** InputHop remembers the last one, so nobody can show it an old file again. A new installation does not know a number yet: until its first check an old signed file would be accepted.
 - **On a Mac the new app also needs the same certificate** as the one before. Otherwise it does not replace it.
+- **On Linux and Windows InputHop is in a folder of yours**, so it can replace itself without the administrator. Any program running as you could replace it too.
 - **The first download is not protected by this.** Take it only from the project page.
 - **Whoever has the two keys** of the owner can put any program on every computer with InputHop, after a click on **Update** there or on the PC with the mouse. They are in the keychain of the owner's Mac.
 

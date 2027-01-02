@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include <QApplication>
 #include <QLineEdit>
 
 #include "ComputerRow.h"
+#include "QtProgram.h"
 
 namespace
 {
@@ -11,14 +11,7 @@ namespace
 class LinuxRowTest : public testing::Test
 {
 protected:
-    static void SetUpTestSuite()
-    {
-        qputenv("QT_QPA_PLATFORM", "offscreen");
-        static int count = 1;
-        static char name[] = "InputHopTests";
-        static char* arguments[] = {name, nullptr};
-        static const QApplication app(count, arguments);
-    }
+    static void SetUpTestSuite() { StartQt(); }
 
     // What Ctrl+C copies after a selection of everything.
     static QString Copied(QLineEdit* field)
