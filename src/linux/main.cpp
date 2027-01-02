@@ -640,6 +640,18 @@ void Window::EditSettings()
     aheadHint->setWordWrap(true);
     // And this only on the host.
     for (QWidget* part : {static_cast<QWidget*>(ahead), static_cast<QWidget*>(aheadHint)}) part->setEnabled(m_isHost);
+    auto* keep = new QLineEdit(QString::number(s.keepMinutes));
+    auto* leaveFree = new QLineEdit(QString::number(s.leaveFreeGb));
+    auto* received = new QLabel(QString::fromStdWString(ReceivedFilesText(m_bridge.Clipboard().SizeOfFiles())));
+    auto* clean = new QPushButton(QString::fromWCharArray(CleanText));
+    // Otherwise Return in a field would press it.
+    clean->setAutoDefault(false);
+    connect(clean, &QPushButton::clicked, &dialog,
+            [this, received]
+            {
+                m_bridge.Clipboard().CleanFiles();
+                received->setText(QString::fromStdWString(CleanedText(m_bridge.Clipboard().SizeOfFiles())));
+            });
     auto* channel = new QComboBox;
     for (const wchar_t* name : ChannelNames) channel->addItem(QString::fromWCharArray(name));
     channel->setCurrentIndex(s.testChannel);
@@ -653,6 +665,9 @@ void Window::EditSettings()
     form->addRow(clipboard);
     form->addRow(ahead);
     form->addRow(aheadHint);
+    form->addRow(QString::fromWCharArray(KeepFilesText), keep);
+    form->addRow(QString::fromWCharArray(LeaveFreeText), leaveFree);
+    form->addRow(received, clean);
     form->addRow(updates);
     form->addRow(QString::fromWCharArray(ChannelText), channel);
     form->addRow(buttons);
@@ -664,6 +679,8 @@ void Window::EditSettings()
     s.checkUpdates = updates->isChecked();
     s.shareClipboard = clipboard->isChecked();
     s.textAhead = ahead->isChecked();
+    s.keepMinutes = ParseKeepMinutes(keep->text().toStdWString(), s.keepMinutes);
+    s.leaveFreeGb = ParseLeaveFree(leaveFree->text().toStdWString(), s.leaveFreeGb);
     SaveSettings(m_store, s);
     m_bridge.Update(s);
     m_updater.SetChannel(channel->currentIndex() == 1);

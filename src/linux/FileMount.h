@@ -99,6 +99,7 @@ private:
     mutable std::mutex m_mutex;  // For the rest. Not held while a request is answered: libfuse has locks of its own.
     std::vector<Node> m_nodes;   // The number is the inode. 0 is not used, 1 is the folder around all.
     std::shared_ptr<Fetch> m_fetch;
+    std::unique_ptr<Fetch::Hold> m_hold; // Of that one, while a file is open.
     std::vector<Read> m_waiting;
     bool m_stop = false;
     int m_opened = 0; // Files, by all programs.

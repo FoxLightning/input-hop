@@ -48,6 +48,11 @@ constexpr auto KeepGiven = BrokenTime + std::chrono::milliseconds(SilenceMs);
 // A program may have taken only some of the files so far, and ask its user something before the next one.
 constexpr auto KeepFinished = 10min;
 
+// How often somebody looks for files that are not needed any more.
+constexpr std::chrono::milliseconds CleanInterval = 10s;
+// So small that they do not matter for a disk.
+constexpr uint64_t SmallFiles = 64 << 20;
+
 // Somebody who has pasted may have to try both ways first.
 constexpr auto LateTime = 10s;
 
@@ -178,14 +183,49 @@ void SharedClipboard::TellPort(int32_t port) const
     m_toHost(msg);
 }
 
-void SharedClipboard::Open()
+void SharedClipboard::SetFileRules(std::chrono::milliseconds keep, uint64_t leaveFree)
 {
-    // Only once: later a program may still be reading what this one has fetched.
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_keepFiles = keep;
+        m_leaveFree = leaveFree;
+    }
+    m_wakeCleaner.notify_all();
+}
+
+uint64_t SharedClipboard::SizeOfFiles() const
+{
+    uint64_t size = 0;
+    // Nothing in there is from this InputHop yet.
+    if (!m_cleaned)
+    {
+        std::error_code error;
+        for (fs::recursive_directory_iterator it(m_system.Folder(), error), end; !error && it != end; it.increment(error))
+            if (std::error_code gone; it->is_regular_file(gone))
+                if (const uintmax_t one = it->file_size(gone); !gone) size += one;
+        return size;
+    }
+    std::vector<std::shared_ptr<Fetch>> all; // See DropFiles.
+    const std::scoped_lock lock(m_mutex);
+    for (const auto& known : m_withFiles)
+        if (auto fetch = known.lock()) size += all.emplace_back(std::move(fetch))->SizeOnDisk();
+    return size;
+}
+
+void SharedClipboard::CleanFiles()
+{
+    DeleteLeftovers();
+    DropFiles(0ms);
+}
+
+// Only once: later a program may still be reading what this one has fetched.
+void SharedClipboard::DeleteLeftovers()
+{
+    if (std::exchange(m_cleaned, true)) return;
     std::vector<fs::path> left;
     std::error_code error;
-    if (!std::exchange(m_cleaned, true))
-        for (fs::directory_iterator it(m_system.Folder(), error); !error && it != fs::directory_iterator(); it.increment(error))
-            left.push_back(it->path());
+    for (fs::directory_iterator it(m_system.Folder(), error); !error && it != fs::directory_iterator(); it.increment(error))
+        left.push_back(it->path());
     if (!left.empty())
         Later(
             [left = std::move(left)]
@@ -193,6 +233,61 @@ void SharedClipboard::Open()
                 std::error_code ignored;
                 for (const fs::path& path : left) fs::remove_all(path, ignored);
             });
+}
+
+// Those that nobody has used for so long. 0: also those that a program may still read without telling.
+void SharedClipboard::DropFiles(std::chrono::milliseconds unused)
+{
+    // all: if the others let go of one meanwhile, its files must not be deleted while this is locked.
+    std::vector<std::shared_ptr<Fetch>> all, dropped;
+    {
+        // As in Run.
+        const std::scoped_lock order(m_promiseMutex);
+        bool withdraw = false;
+        {
+            const std::scoped_lock lock(m_mutex);
+            for (const auto& known : m_withFiles)
+                if (auto fetch = known.lock()) all.push_back(std::move(fetch));
+            for (const auto& fetch : all)
+            {
+                const auto least = unused.count() ? m_system.MayStillRead(fetch->SizeOnDisk()) : 0s;
+                if (!fetch->Drop(std::max<std::chrono::milliseconds>(unused, least))) continue;
+                dropped.push_back(fetch);
+                if (m_fetch != fetch) continue;
+                // Nobody has the copy any more, and now it is not here either.
+                withdraw = m_outdated && m_promised == fetch->Ticket();
+                if (withdraw) m_promised = 0;
+                m_fetch.reset();
+            }
+        }
+        if (withdraw) m_system.Withdraw();
+    }
+    if (dropped.empty()) return;
+    Later(
+        [all = std::move(all), dropped = std::move(dropped)]
+        {
+            for (const auto& fetch : dropped) fetch->DeleteFiles();
+        });
+}
+
+void SharedClipboard::KeepClean(const TimePtr& time)
+{
+    std::unique_lock lock(m_mutex);
+    while (!time->over)
+    {
+        // Often enough that they do not stay much longer than somebody has asked for.
+        m_wakeCleaner.wait_for(lock, std::clamp<std::chrono::milliseconds>(m_keepFiles / 10, 10ms, CleanInterval));
+        const auto keep = m_keepFiles;
+        if (time->over || !keep.count()) continue;
+        lock.unlock();
+        DropFiles(keep);
+        lock.lock();
+    }
+}
+
+void SharedClipboard::Open()
+{
+    DeleteLeftovers();
     uint64_t name = 0;
     RandomBytes(&name, sizeof(name));
     const auto time = std::make_shared<Time>();
@@ -203,6 +298,7 @@ void SharedClipboard::Open()
         m_folder = m_system.Folder() / FolderName(name, 0);
     }
     m_system.Watch([this](const CopyInfo& info) { OnCopy(info); });
+    Work(time, [this, time] { KeepClean(time); });
     if (!m_isHost) Work(time, [this, time] { Listen(time); });
 }
 
@@ -220,6 +316,7 @@ void SharedClipboard::CloseDown()
         fetches = m_running;
         if (m_fetch) fetches.push_back(m_fetch);
     }
+    m_wakeCleaner.notify_all();
     // Whoever waits for them wakes up.
     for (const auto& fetch : fetches) fetch->Abandon();
     WaitForGivers(GoodbyeTime);
@@ -667,7 +764,12 @@ std::shared_ptr<Fetch> SharedClipboard::Get(const TimePtr& time, const Promise& 
             promise.info.kind == CopyKind::Text ? fs::path() : m_folder / FolderName(promise.ticket, ++m_folders);
         fetch = std::make_shared<Fetch>(
             promise.ticket, promise.info, folder, same ? m_fetch : nullptr, [this] { Tell(); }, everything, m_system.NeedsNames(),
-            [this](uint64_t size) { return KeepsFiles(size); });
+            [this](uint64_t size) { return RoomFor(size); });
+        if (!fetch->IsText())
+        {
+            std::erase_if(m_withFiles, [](const auto& known) { return known.expired(); });
+            m_withFiles.push_back(fetch);
+        }
         if (!time->over)
         {
             m_running.push_back(fetch);
@@ -695,16 +797,21 @@ std::shared_ptr<Fetch> SharedClipboard::Get(const TimePtr& time, const Promise& 
     return shared;
 }
 
-// Whether there is room on the disk, also for what is on its way already. Not under m_mutex.
-bool SharedClipboard::KeepsFiles(uint64_t size) const
+// There has to be room on the disk also for what is on its way already. Not under m_mutex.
+Room SharedClipboard::RoomFor(uint64_t size) const
 {
-    uint64_t others = 0;
+    uint64_t others = 0, leaveFree = 0;
     {
         const std::scoped_lock lock(m_mutex);
+        leaveFree = m_leaveFree;
         // The one that asks has no list yet, and so it needs nothing.
         for (const auto& fetch : m_running) others += fetch->RoomForTheRest();
     }
-    return m_system.KeepsFiles(size, others);
+    if (!m_system.KeepsFiles(size, others, leaveFree)) return Room::Direct;
+    // Here they have no other way. So a small file may still come when there is little left.
+    std::error_code error;
+    const fs::space_info space = fs::space(m_system.Folder(), error);
+    return error || size < SmallFiles || HasRoom(space.available, size + others, leaveFree) ? Room::Disk : Room::None;
 }
 
 void SharedClipboard::Run(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch)

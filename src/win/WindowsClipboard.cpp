@@ -336,12 +336,10 @@ std::vector<fs::path> WindowsClipboard::ReadFiles()
     return files;
 }
 
-// They are there twice after a paste to the same disk. And Windows itself gets into trouble on a disk that is full.
-bool WindowsClipboard::KeepsFiles(uint64_t size, uint64_t others) const
+// They are there twice after a paste to the same disk.
+bool WindowsClipboard::KeepsFiles(uint64_t size, uint64_t others, uint64_t leaveFree) const
 {
-    constexpr uint64_t Small = 64 << 20, Rest = 1 << 30;
     std::error_code error;
     const fs::space_info space = fs::space(m_folder, error);
-    const uint64_t available = space.available - std::min<uint64_t>(space.available, others);
-    return error || (available / 2 >= size && (size < Small || available - 2 * size >= Rest));
+    return error || HasRoom(space.available, 2 * size + others, leaveFree);
 }

@@ -28,7 +28,7 @@ public:
     void Withdraw() override;
     // Explorer takes the names from the list.
     [[nodiscard]] bool NeedsNames() const override { return false; }
-    [[nodiscard]] bool KeepsFiles(uint64_t size, uint64_t others) const override;
+    [[nodiscard]] bool KeepsFiles(uint64_t size, uint64_t others, uint64_t leaveFree) const override;
     [[nodiscard]] std::filesystem::path Folder() const override { return m_folder; }
 
 private:

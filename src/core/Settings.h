@@ -16,6 +16,9 @@ struct Settings
     bool shareClipboard = true; // On a host it is for all computers, on a client only for this one.
     // A text goes to the computer with the cursor before somebody pastes it. Matters only on the host, and is for all computers.
     bool textAhead = false;
+    // The files from other computers on this one. Every computer has its own.
+    int keepMinutes = 10; // After nobody has read them for so long they are deleted. 0: only at the next copy.
+    int leaveFreeGb = 3; // They never take the last of the disk.
 };
 
 // Keeps texts by their names. Every system has its own place for them.
@@ -50,6 +53,9 @@ int ParseSpeed(const std::wstring& text, int old);
 constexpr int DefaultRate = 250;
 // The same as ParseSpeed.
 int ParseRate(const std::wstring& text, int old);
+// See Settings. The same as ParseSpeed.
+int ParseKeepMinutes(const std::wstring& text, int old);
+int ParseLeaveFree(const std::wstring& text, int old);
 
 // What still has to be entered before Start.
 enum class Missing { Nothing, Code, Address };

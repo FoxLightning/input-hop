@@ -18,6 +18,7 @@ constexpr const wchar_t* Id = L"id";
 constexpr const wchar_t* Updates = L"updates";
 constexpr const wchar_t* ChannelName = L"channel";
 constexpr const wchar_t *ClipboardName = L"clipboard", *TextAheadName = L"textAhead";
+constexpr const wchar_t *KeepName = L"keepMinutes", *LeaveFreeName = L"leaveFreeGb";
 
 int ParseNumber(const std::wstring& text, int otherwise, int min, int max)
 {
@@ -40,6 +41,8 @@ Settings LoadSettings(const SettingsStore& store)
     s.testChannel = store.Read(ChannelName) == L"test";
     s.shareClipboard = store.Read(ClipboardName) != L"0";
     s.textAhead = store.Read(TextAheadName) == L"1";
+    s.keepMinutes = ParseKeepMinutes(store.Read(KeepName), s.keepMinutes);
+    s.leaveFreeGb = ParseLeaveFree(store.Read(LeaveFreeName), s.leaveFreeGb);
     return s;
 }
 
@@ -55,6 +58,8 @@ void SaveSettings(SettingsStore& store, const Settings& settings)
     store.Write(ChannelName, settings.testChannel ? L"test" : L"release");
     store.Write(ClipboardName, settings.shareClipboard ? L"1" : L"0");
     store.Write(TextAheadName, settings.textAhead ? L"1" : L"0");
+    store.Write(KeepName, std::to_wstring(settings.keepMinutes));
+    store.Write(LeaveFreeName, std::to_wstring(settings.leaveFreeGb));
 }
 
 std::wstring ToHex(const uint8_t* data, size_t size)
@@ -97,6 +102,11 @@ std::string CleanName(const std::string& name)
 int ParseSpeed(const std::wstring& text, int old) { return ParseNumber(text, old, 10, 500); }
 
 int ParseRate(const std::wstring& text, int old) { return ParseNumber(text, old, 30, 1000); }
+
+int ParseKeepMinutes(const std::wstring& text, int old) { return ParseNumber(text, old, 0, 24 * 60); }
+
+// Not 0: a system gets into trouble on a disk that is full.
+int ParseLeaveFree(const std::wstring& text, int old) { return ParseNumber(text, old, 1, 1000); }
 
 Missing FindMissing(const Settings& settings)
 {

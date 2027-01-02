@@ -186,7 +186,7 @@ struct FileMount::Ops
             const std::scoped_lock lock(self.m_mutex);
             ++self.m_nodes[inode].opened;
             self.m_nodes[inode].readTo = 0;
-            ++self.m_opened;
+            if (!self.m_opened++) self.m_hold = std::make_unique<Fetch::Hold>(self.m_fetch);
         }
         self.TryAgain();
         // Past the cache of the kernel: otherwise nobody hears that a program has given up while the network stands still.
@@ -201,7 +201,7 @@ struct FileMount::Ops
         {
             const std::scoped_lock lock(self.m_mutex);
             Node& node = self.m_nodes[inode];
-            --self.m_opened;
+            if (!--self.m_opened) self.m_hold.reset();
             // KDE also reads the beginning to find out what it is, for example while it asks whether to replace a file.
             self.m_early = node.readTo < node.entry.size && node.readTo > Beginning;
             self.m_closedAt = Clock::now();
@@ -451,15 +451,17 @@ bool FileMount::Take(const Read& read, std::vector<char>& bytes)
     return true;
 }
 
-// Somebody opens a file again after a failure or Cancel: that is another paste, or Retry in the window of Dolphin.
+// Somebody opens a file again after a failure or Cancel: that is another paste, or Retry in the window of Dolphin. Or what had
+// come was deleted since then. Only while a file is open.
 void FileMount::TryAgain()
 {
     const std::scoped_lock lock(m_mutex);
-    if (!m_fetch->Failed()) return;
+    if (!m_fetch->Failed() && !m_fetch->IsDropped()) return;
     std::shared_ptr<Fetch> next = m_get(false);
     // For one paste several files may be opened after the failure.
     if (next->Failed()) return;
     m_fetch = std::move(next);
+    m_hold = std::make_unique<Fetch::Hold>(m_fetch);
     for (Node& node : m_nodes)
         if (node.file >= 0) close(std::exchange(node.file, -1));
 }

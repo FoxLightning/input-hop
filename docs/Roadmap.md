@@ -172,6 +172,7 @@ To be done by hand, in this order:
 4. **Two clients,** once with the firewall of one of them closed. Windows may ask about the firewall on a client now.
 5. Move the mouse on a client during a large transfer, on Wi-Fi: it has to stay smooth.
 6. **Turn the Wi-Fi off for ten seconds** during a large paste, in both directions. The paste has to go on by itself, and the file has to be the same as the original.
+7. **The files that have come.** Written on 2027-01-02, on Windows only, where all tests pass. The parts for the Mac and Linux were not even compiled: run `./build.sh test` and `./build.sh linux` first. Then set 1 minute in the settings on each system, paste a file, wait, and look whether it has gone from the folder of InputHop. Paste it again. Press **Clean** during a long paste in Explorer and in Dolphin: that paste must not notice it.
 
 ## Not checked, small things
 
