@@ -2576,6 +2576,8 @@ TEST_F(GiverTest, SaysWhichFileCannotBeRead)
 TEST_F(GiverTest, SaysThatAFileHasChanged)
 {
     WriteAll(given.places[0], "12");
+    // Linux counts only every few milliseconds, and the first content is not older.
+    fs::last_write_time(given.places[0], FromSeconds(SomeTime + 1));
     ASSERT_NO_FATAL_FAILURE(TakeList());
     ASSERT_TRUE(Send(getter, Type::Want, {0b10001}));
     const Frame frame = Next(getter);

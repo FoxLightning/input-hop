@@ -45,7 +45,7 @@ enum class MsgType : uint8_t {
     // x = 1: this computer was paused, and what it is getting ends too.
     Offer,
 
-    // InputHop 5.0.0 does not know these two and ignores them.
+    // 5.0.0 and the published 5.0.1 do not know these two and ignore them.
     // From a client to the host, after Getting: how fast it comes. x: KB per second, 0: not known.
     Speed,
     // From the host to every client, before the first Offer and after every change. x: GB, y: files, see CopyLimits.

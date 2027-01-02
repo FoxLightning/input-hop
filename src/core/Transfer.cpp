@@ -508,6 +508,12 @@ bool Fetch::Drop(std::chrono::milliseconds unused)
     return true;
 }
 
+bool Fetch::Has(const fs::path& top) const
+{
+    std::error_code error;
+    return !IsText() && fs::equivalent(m_folder, top.parent_path(), error);
+}
+
 bool Fetch::IsDropped() const
 {
     const std::scoped_lock lock(m_mutex);

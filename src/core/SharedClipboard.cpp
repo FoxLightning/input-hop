@@ -276,6 +276,20 @@ void SharedClipboard::DropFiles(std::chrono::milliseconds unused)
         });
 }
 
+// What was copied here can be files from another computer, see MacClipboard::PutBack. While they are given they have to stay.
+std::unique_ptr<Fetch::Hold> SharedClipboard::HoldReceived(const Given& given) const
+{
+    if (given.places.empty()) return nullptr;
+    std::vector<std::shared_ptr<Fetch>> all; // See DropFiles.
+    {
+        const std::scoped_lock lock(m_mutex);
+        for (const auto& known : m_withFiles)
+            if (auto fetch = known.lock()) all.push_back(std::move(fetch));
+    }
+    const auto from = std::ranges::find_if(all, [&](const auto& fetch) { return fetch->Has(given.places.front()); });
+    return from == all.end() ? nullptr : std::make_unique<Fetch::Hold>(*from);
+}
+
 void SharedClipboard::KeepClean(const TimePtr& time)
 {
     std::unique_lock lock(m_mutex);
@@ -777,7 +791,9 @@ std::shared_ptr<Fetch> SharedClipboard::Get(const TimePtr& time, const Promise& 
             promise.info.kind == CopyKind::Text ? fs::path() : m_folder / FolderName(promise.ticket, ++m_folders);
         fetch = std::make_shared<Fetch>(
             promise.ticket, promise.info, folder, same ? m_fetch : nullptr, [this] { Tell(); }, everything, m_system.NeedsNames(),
-            [this](uint64_t size) { return RoomFor(size); }, m_limits);
+            [this](uint64_t size) { return RoomFor(size); },
+            // The rest of a paste that had only stopped is no new one.
+            same && m_fetch->IsStoppedForNow() ? LargestLimits : m_limits);
         if (!fetch->IsText())
         {
             std::erase_if(m_withFiles, [](const auto& known) { return known.expired(); });
@@ -1165,6 +1181,7 @@ GiveEnd SharedClipboard::GiveKnown(const TimePtr& time, Session& session, uint64
     const std::shared_ptr<const Given> given = FindGiven(time, session, ticket, isThere);
     if (!given) return isThere ? GiveEnd::Done : GiveEnd::Silent;
     const bool isText = given->list.info.kind == CopyKind::Text;
+    const std::unique_ptr<Fetch::Hold> hold = HoldReceived(*given);
     std::shared_ptr<KeptHashes> hashes;
     if (!isText)
     {

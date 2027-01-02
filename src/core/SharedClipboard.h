@@ -122,6 +122,7 @@ private:
     [[nodiscard]] Room RoomFor(uint64_t size) const;
     void DeleteLeftovers();
     void DropFiles(std::chrono::milliseconds unused);
+    [[nodiscard]] std::unique_ptr<Fetch::Hold> HoldReceived(const Given& given) const;
     void KeepClean(const TimePtr& time);
     bool GetDirectly(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch, Place& last);
     void GetByCall(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch);
@@ -166,7 +167,7 @@ private:
     Ip4 m_host = 0; // 0 while a client is not connected.
     uint32_t m_connections = 0; // Grows with every Connected.
     uint64_t m_nextTicket = 0; // For the message after it.
-    CopyLimits m_limits; // From the host. 5.0.0 does not tell them.
+    CopyLimits m_limits; // From the host. 5.0.0 and the published 5.0.1 do not tell them.
     // What was copied here last.
     CopyInfo m_own;
     int32_t m_ownNumber = 0;

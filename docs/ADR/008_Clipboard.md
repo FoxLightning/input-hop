@@ -75,7 +75,7 @@ A new column between the status and the buttons, in the row of the host too. Her
 - Other data: `Copied text`, `Copied picture`, `Copied folder`, and `Inserting picture 90%`, `Inserting folder 90%`.
 - The window of a client has no list of the others, so it shows only what belongs in its own row. For the progress there, see [below](#what-the-computer-that-gets-the-files-shows).
 
-The computer that gets the data counts it and tells the host the numbers, a few times a second. The data itself does not go through the host. The speed has a message of its own: 5.0.0 ignores it, and would misunderstand another number in the old one.
+The computer that gets the data counts it and tells the host the numbers, a few times a second. The data itself does not go through the host. The speed has a message of its own: 5.0.0 and the published 5.0.1 ignore it, and would misunderstand another number in the old one.
 
 ### What the computer that gets the files shows
 
@@ -181,7 +181,7 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 
 - **They are in the settings of the host and hold for all computers.** Both sides check them, so with a setting on every computer the smaller one would count, and nobody would know where it is. The host tells them to every client when it connects and after every change.
 - A change counts from the next paste on. What has begun goes on, also after a broken connection.
-- 5.0.0 does not know that message, and keeps 64 GB. So all computers need the same version here too.
+- 5.0.0 and the published 5.0.1 do not know that message, and keep 64 GB. So all computers need the same version here too.
 - They are only there against a mistake, like a whole disk that was copied. Whether there is room is checked anyway.
 
 **Two copied files with the same name,** from a search for example: the second one becomes `a (2).txt`.
@@ -199,7 +199,8 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 They go at the next copy, or earlier when nobody has read them for the time in the settings. 0 minutes: only at the next copy. **Clean** does not wait for that time.
 
 - **Never while they are being read.** Windows says when Explorer begins and ends a paste, and for other programs an open stream counts. On Linux an open file counts. So a paused copy keeps its files.
-- **Finder does not tell.** So on a Mac large files stay longer: as long as a disk with 5 MB a second needs for them, 17 minutes for 5 GB. **Clean** does not look at that, and may be too early after a paste to a slow disk. What has come [too late](#mac) for Finder stays until somebody has pasted it or does not want it any more, and only then the time begins.
+- **Finder does not tell.** So on a Mac large files stay longer: as long as a disk with 5 MB a second needs for them, 17 minutes for 5 GB. **Clean** does not look at that, and may be too early after a paste to a slow disk. What has come [too late](#mac) for Finder stays until somebody has pasted it or does not want it any more, and only then the time begins. After **Put back** it stays until the next copy, because it cannot come again. **Clean** leaves it alone meanwhile. With 0 minutes a Mac does not delete files right at the next copy either: for an hour, or 15 minutes if there are others too, and as long as a slow disk needs besides.
+- **Not while they are given on.** After **Put back** they are a copy of this computer, and another one may be getting them.
 - **They can still be pasted afterwards,** and then they come once more. But if the computer with the copy has gone, its copy disappears from the clipboard together with them.
 - **Too little room:** Windows gives the files straight to Explorer, see [below](#windows). A Mac and Linux need them on the disk, so there the paste fails. Files up to 64 MB come all the same: they make no difference, and otherwise nothing could be pasted on a disk that is nearly full.
 

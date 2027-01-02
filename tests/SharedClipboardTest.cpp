@@ -1946,6 +1946,36 @@ TEST_F(BrokenNetworkTest, TheRestAlsoComesIfThereIsANewerCopy)
     ExpectTheRest(fetch);
 }
 
+// On a Mac the user can put what has come back into the clipboard, and then it is a copy of that Mac.
+TEST_F(SharedClipboardTest, ReceivedFilesStayWhileTheyAreGiven)
+{
+    WriteAll(files / "small", "small");
+    first.clipboard.CopyFiles({MakeLarge("large"), files / "small"});
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    const auto received = second.clipboard.Paste();
+    ASSERT_TRUE(received->WaitForAll());
+
+    network.slow = true;
+    // Only one of them, so that the host can tell this copy from the first one.
+    second.clipboard.CopyFiles({received->Tops().front()});
+    ComeBack();
+    ASSERT_TRUE(GetsOffer(host, OneFile));
+    const auto fetch = host.clipboard.Paste();
+    ASSERT_TRUE(WaitFor([&] { return fetch->State().percent > 0; }));
+    second.bridge.Clipboard().CleanFiles();
+    EXPECT_FALSE(received->IsDropped());
+    network.slow = false;
+    EXPECT_TRUE(fetch->WaitForAll());
+    EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+    const auto clean = [&]
+    {
+        second.bridge.Clipboard().CleanFiles();
+        return received->IsDropped();
+    };
+    EXPECT_TRUE(WaitFor(clean)) << "nobody needs them any more";
+}
+
 TEST_F(BrokenNetworkTest, ALowerLimitDoesNotEndWhatHasBegun)
 {
     network.slow = true;

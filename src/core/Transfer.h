@@ -194,6 +194,8 @@ public:
     bool Drop(std::chrono::milliseconds unused);
     [[nodiscard]] bool IsDropped() const;
     void DeleteFiles();
+    // Whether something that was copied lies there.
+    [[nodiscard]] bool Has(const std::filesystem::path& top) const;
     // How many bytes are in the folder.
     [[nodiscard]] uint64_t SizeOnDisk() const;
 
