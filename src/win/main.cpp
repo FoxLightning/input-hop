@@ -534,11 +534,13 @@ INT_PTR CALLBACK ClientProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         SetDlgItemTextW(dlg, IDC_MANUAL, ManualText);
         SetDlgItemTextW(dlg, IDC_SWAP, SwapText);
+        SetDlgItemTextW(dlg, IDC_RATE_LABEL, RateText);
         for (const ClientState& c : clients)
         {
             if (c.client.id != id) continue;
             SetWindowTextW(dlg, NameOf(c.client).c_str());
             CheckDlgButton(dlg, IDC_SWAP, c.client.swapCtrlAndWin ? BST_CHECKED : BST_UNCHECKED);
+            SetDlgItemInt(dlg, IDC_RATE, static_cast<UINT>(c.client.rate), FALSE);
         }
         return TRUE;
     }
@@ -550,11 +552,16 @@ INT_PTR CALLBACK ClientProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM lParam)
         else MessageBoxW(dlg, StillConnectedText, AppName, MB_ICONINFORMATION);
         return TRUE;
     case IDOK:
+    {
         if (const int chosen = ComboBox_GetCurSel(position); chosen >= 0)
             g_bridge->Host().Place(id, Positions[static_cast<size_t>(chosen)]);
         g_bridge->Host().SetSwap(id, IsDlgButtonChecked(dlg, IDC_SWAP) == BST_CHECKED);
+        wchar_t rate[16];
+        GetDlgItemTextW(dlg, IDC_RATE, rate, ARRAYSIZE(rate));
+        g_bridge->Host().SetRate(id, ParseRate(rate, DefaultRate));
         EndDialog(dlg, IDOK);
         return TRUE;
+    }
     case IDCANCEL: EndDialog(dlg, IDCANCEL); return TRUE;
     }
     return FALSE;

@@ -79,5 +79,6 @@ constexpr std::array<const wchar_t*, 2> ChannelNames{L"Release", L"Test"};
 
 constexpr const wchar_t* UnnamedText = L"Unnamed";
 constexpr const wchar_t* SwapText = L"Swap Ctrl and Win (Command on a Mac)";
+constexpr const wchar_t* RateText = L"Mouse refresh rate, Hz (30-1000):";
 constexpr const wchar_t* ManualText = L"Manual: no edge leads there, only Ctrl+Alt+Page Up and Page Down.";
 constexpr const wchar_t* StillConnectedText = L"This client is connected and would come back at once. Disconnect it there first.";

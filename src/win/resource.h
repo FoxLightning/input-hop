@@ -11,3 +11,5 @@
 #define IDC_CHANNEL 17
 #define IDC_CHANNEL_LABEL 18
 #define IDC_CLIPBOARD 19
+#define IDC_RATE 20
+#define IDC_RATE_LABEL 21

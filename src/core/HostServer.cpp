@@ -199,7 +199,9 @@ void HostServer::GiveClients()
         for (const KnownClient& known : m_list.All())
         {
             const ConnectionPtr connection = FindOnline(known.id);
-            if (!connection || known.stopped) continue;
+            if (!connection) continue;
+            connection->link.SetRate(known.rate);
+            if (known.stopped) continue;
             clients.push_back({connection->number, known.side, [connection](const Msg& msg) { connection->link.Post(msg); },
                                known.id, known.swapCtrlAndWin});
             given.emplace_back(connection->number, known.side, known.swapCtrlAndWin);
@@ -347,6 +349,11 @@ void HostServer::SetStopped(const ClientId& id, bool stopped)
 void HostServer::SetSwap(const ClientId& id, bool swapCtrlAndWin)
 {
     Change([&](ClientList& list) { list.SetSwap(id, swapCtrlAndWin); });
+}
+
+void HostServer::SetRate(const ClientId& id, int rate)
+{
+    Change([&](ClientList& list) { list.SetRate(id, rate); });
 }
 
 bool HostServer::Forget(const ClientId& id)

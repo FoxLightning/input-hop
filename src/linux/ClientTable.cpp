@@ -6,6 +6,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
@@ -138,6 +139,7 @@ void ClientTable::Edit(const ClientId& id)
     hint->setWordWrap(true);
     auto* swap = new QCheckBox(QString::fromWCharArray(SwapText));
     swap->setChecked(client->client.swapCtrlAndWin);
+    auto* rate = new QLineEdit(QString::number(client->client.rate));
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     const QPushButton* forget = buttons->addButton(QStringLiteral("Forget"), QDialogButtonBox::DestructiveRole);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -152,8 +154,10 @@ void ClientTable::Edit(const ClientId& id)
     form->addRow(QStringLiteral("Position:"), position);
     form->addRow(hint);
     form->addRow(swap);
+    form->addRow(QString::fromWCharArray(RateText), rate);
     form->addRow(buttons);
     if (dialog.exec() != QDialog::Accepted) return;
     m_host.Place(id, Positions[static_cast<size_t>(position->currentIndex())]);
     m_host.SetSwap(id, swap->isChecked());
+    m_host.SetRate(id, ParseRate(rate->text().toStdWString(), DefaultRate));
 }

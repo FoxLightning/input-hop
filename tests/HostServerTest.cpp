@@ -108,6 +108,36 @@ TEST_F(HostServerTest, EveryClientGetsItsOwnInput)
     EXPECT_THAT(Clients(), ElementsAre("1 right", "2 left")) << "they stay in the list";
 }
 
+TEST_F(HostServerTest, EveryClientHasItsOwnRate)
+{
+    ConnectBoth();
+    Server().SetRate(Id(2), 30);
+    std::this_thread::sleep_for(200ms); // Until Run has seen it.
+    // How many movements per second the mouse makes does not matter, only how many arrive.
+    const auto move = [this]
+    {
+        const auto start = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() - start < 300ms)
+        {
+            Input().Move(0, 1);
+            std::this_thread::sleep_for(1ms);
+        }
+        return std::chrono::steady_clock::now() - start;
+    };
+    ASSERT_TRUE(GoRight());
+    move();
+    Input().Toggle();
+    ASSERT_TRUE(GoLeft());
+    const auto time = move();
+    host.bridge.Stop();
+    first.bridge.Stop();
+    second.bridge.Stop();
+    const size_t fast = first.desktop.Take().size(), slow = second.desktop.Take().size();
+    EXPECT_GT(fast, slow);
+    EXPECT_GT(slow, 1U);
+    EXPECT_LE(slow, static_cast<size_t>(time / 33ms + 3));
+}
+
 TEST_F(HostServerTest, KnowsTheAddressWhileAClientIsConnected)
 {
     first.StartAsClient(master, 1);

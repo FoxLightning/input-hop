@@ -89,6 +89,8 @@ TEST(ClientListTest, LoadsWhatWasSaved)
     list.SetSwap(Id(2), true);
     list.SetSwap(Id(3), true);
     list.Place(Id(3), {});
+    list.SetRate(Id(1), 60);
+    list.SetRate(Id(3), 1000);
     FakeStore store;
     SaveClients(store, list);
     EXPECT_EQ(LoadClients(store), list);
@@ -105,12 +107,14 @@ TEST(ClientListTest, KeepsTheFormat)
     for (const uint8_t n : {3, 4}) list.Meet(Client(n), Side::Right);
     for (const uint8_t n : {3, 4}) list.SetSwap(Id(n), true);
     list.SetStopped(Id(4), true);
+    list.SetRate(Id(3), 144);
     FakeStore store;
     SaveClients(store, list);
     EXPECT_THAT(store.texts, ElementsAre(Pair(L"client1", L"01ab0000000000000000000000000000 3 0 PC%20%c3%a9"),
                                          Pair(L"client2", L"00000000000000000000000000000002 4 1 PC-2"),
                                          Pair(L"client3", L"00000000000000000000000000000003 0 2 PC-3"),
-                                         Pair(L"client4", L"00000000000000000000000000000004 1 3 PC-4")));
+                                         Pair(L"client4", L"00000000000000000000000000000004 1 3 PC-4"),
+                                         Pair(L"rate1", L"00000000000000000000000000000003 144")));
 }
 
 // The settings file of Windows is read in pieces of 255 characters.
@@ -133,6 +137,34 @@ TEST(ClientListTest, AShorterListLeavesNothingBehind)
     SaveClients(store, list);
     EXPECT_EQ(LoadClients(store), list);
     EXPECT_THAT(store.texts, testing::Contains(Pair(L"client4", L"")));
+}
+
+TEST(ClientListTest, TheUsualRateLeavesNothingBehind)
+{
+    ClientList list;
+    for (uint8_t n = 1; n <= 3; ++n) list.Meet(Client(n), Side::Right);
+    for (uint8_t n = 1; n <= 3; ++n) list.SetRate(Id(n), 60 * n);
+    FakeStore store;
+    SaveClients(store, list);
+    list.SetRate(Id(1), DefaultRate);
+    list.Forget(Id(2));
+    SaveClients(store, list);
+    EXPECT_EQ(LoadClients(store), list);
+    EXPECT_THAT(store.texts, testing::IsSupersetOf({Pair(L"rate1", L"00000000000000000000000000000003 180"), Pair(L"rate2", L""),
+                                                    Pair(L"rate3", L"")}));
+}
+
+// 4.1.3 and older change the list, but not the rates.
+TEST(ClientListTest, ARateStaysWithItsClient)
+{
+    FakeStore store;
+    store.texts = {{L"client1", L"00000000000000000000000000000002 0 0 PC-2"},
+                   {L"rate1", L"00000000000000000000000000000001 60"},
+                   {L"rate2", L"nonsense"},
+                   {L"rate3", L"00000000000000000000000000000002 9999"}};
+    const ClientList list = LoadClients(store);
+    ASSERT_EQ(list.All().size(), 1U);
+    EXPECT_EQ(list.All()[0].rate, 1000);
 }
 
 TEST(ClientListTest, WritesOnlyWhatHasChanged)
