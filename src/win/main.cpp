@@ -41,7 +41,7 @@ constexpr UINT_PTR PingTimer = 1, UpdateTimer = 2;
 // clang-format off
 enum ControlId
 {
-    IdTrayOpen = 113, IdTrayExit, // Another version may be running and gets IdTrayOpen: it must stay 113.
+    IdTrayOpen = 113, IdTrayExit, IdTrayCancel, // Another version may be running and gets IdTrayOpen: it must stay 113.
     IdRole = 200, IdRoleHint, IdSwitchRole, IdCodeLabel, IdCode, IdNewCode, IdHostLabel, IdAddress, IdStatus, IdStart,
     IdProblem, IdName, IdIp, IdThisPc, IdCopy, IdSettings, IdListLabel, IdHint, IdUpdateText, IdUpdate, IdUpdateClients,
     IdRows = 1000 // The parts of the first row, then those of the second one, and so on.
@@ -309,7 +309,9 @@ void ShowHost(const std::vector<ClientState>& clients)
     SetText(IdStatus, g_isHost ? HostText(g_status, !away) : ConnectionText(g_status, g_ping));
     const CopyState copy = g_isHost ? g_bridge->Host().OwnCopy() : g_bridge->Clipboard().Now().state;
     SetText(IdCopy, CopyText(copy));
-    SetText(IdProblem, IsProblem(g_status) ? StatusText(g_status) : CopyProblemText(copy, clients, NameOf));
+    SetText(IdProblem, IsProblem(g_status) ? StatusText(g_status)
+                       : copy.broken       ? std::wstring(BrokenHintText)
+                                           : CopyProblemText(copy, clients, NameOf));
 
     SetText(IdHint, g_isHost ? L"Ctrl+Alt+Home: to the last client and back\r\n"
                                L"Ctrl+Alt+Page Up, Ctrl+Alt+Page Down: round this computer and all clients"
@@ -358,6 +360,21 @@ void ShowStatus(Status s)
     g_tray.uFlags = NIF_TIP;
     lstrcpynW(g_tray.szTip, (std::wstring(AppName) + L": " + StatusText(s)).c_str(), ARRAYSIZE(g_tray.szTip));
     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
+}
+
+// The program that pasted did not wait for the text, and shows nothing.
+void ShowLateText()
+{
+    static uint32_t shown = 0;
+    const SharedClipboard::Progress now = g_bridge->Clipboard().Now();
+    if (now.lateTexts == std::exchange(shown, now.lateTexts)) return;
+    NOTIFYICONDATAW news = g_tray;
+    news.uFlags = NIF_INFO;
+    news.dwInfoFlags = NIIF_INFO;
+    lstrcpynW(news.szInfoTitle, AppName, ARRAYSIZE(news.szInfoTitle));
+    const std::wstring text = now.lateProblem == CopyProblem::None ? ReadyTextText : CopyProblemText(now.lateProblem);
+    lstrcpynW(news.szInfo, text.c_str(), ARRAYSIZE(news.szInfo));
+    Shell_NotifyIconW(NIM_MODIFY, &news);
 }
 
 void ShowUpdate()
@@ -457,6 +474,9 @@ void ShowTrayMenu()
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, IdTrayOpen, L"Open");
     AppendMenuW(menu, MF_STRING, IdStart, StartText(g_isHost, g_bridge->Running()));
+    // While a program waits for a broken connection, the window of Explorer does not hear its own button.
+    if (const CopyState copy = g_bridge->Clipboard().Now().state; copy.getting.kind != CopyKind::None)
+        AppendMenuW(menu, MF_STRING, IdTrayCancel, (std::wstring(CancelText) + L": " + CopyText(copy)).c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IdTrayExit, L"Exit");
     SetMenuDefaultItem(menu, IdTrayOpen, FALSE);
@@ -480,6 +500,11 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         CheckDlgButton(dlg, IDC_UPDATES, s.checkUpdates ? BST_CHECKED : BST_UNCHECKED);
         SetDlgItemTextW(dlg, IDC_CLIPBOARD, ShareClipboardText);
         CheckDlgButton(dlg, IDC_CLIPBOARD, s.shareClipboard ? BST_CHECKED : BST_UNCHECKED);
+        SetDlgItemTextW(dlg, IDC_TEXT_AHEAD, TextAheadText);
+        SetDlgItemTextW(dlg, IDC_TEXT_AHEAD_HINT, TextAheadHintText);
+        CheckDlgButton(dlg, IDC_TEXT_AHEAD, s.textAhead ? BST_CHECKED : BST_UNCHECKED);
+        // And this only on the host.
+        for (const int id : {IDC_TEXT_AHEAD, IDC_TEXT_AHEAD_HINT}) EnableWindow(GetDlgItem(dlg, id), g_isHost);
         SetDlgItemTextW(dlg, IDC_CHANNEL_LABEL, ChannelText);
         for (const wchar_t* name : ChannelNames) ComboBox_AddString(GetDlgItem(dlg, IDC_CHANNEL), name);
         ComboBox_SetCurSel(GetDlgItem(dlg, IDC_CHANNEL), s.testChannel);
@@ -496,6 +521,7 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         s.speedPercent = ParseSpeed(speed, s.speedPercent);
         s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
         s.shareClipboard = IsDlgButtonChecked(dlg, IDC_CLIPBOARD) == BST_CHECKED;
+        s.textAhead = IsDlgButtonChecked(dlg, IDC_TEXT_AHEAD) == BST_CHECKED;
         SaveSettings(g_store, s);
         g_bridge->Update(s);
         g_updater->SetChannel(ComboBox_GetCurSel(GetDlgItem(dlg, IDC_CHANNEL)) == 1);
@@ -626,6 +652,7 @@ void OnCommand(int id)
     case IdUpdateClients: g_updater->UpdateClients(); break;
     case IdTrayOpen: ShowMainWindow(); break;
     case IdTrayExit: DestroyWindow(g_window); break;
+    case IdTrayCancel: g_bridge->Clipboard().Cancel(); break;
     }
 }
 
@@ -660,6 +687,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         g_updater->TakeNews();
         ShowClients();
         ShowUpdate();
+        ShowLateText();
         return 0;
     case WM_APP_TASK:
     {

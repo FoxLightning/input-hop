@@ -250,7 +250,7 @@ bool MacClipboard::Shared::TakesTooLong(const Promised& wanted) const
     const auto time = Clock::now() - wanted.since;
     if (wanted.late || time >= patience.end) return true;
     // Nobody knows how far a text is.
-    if (wanted.info.kind == CopyKind::Text) return time >= patience.most;
+    if (wanted.info.kind == CopyKind::Text) return time >= patience.text;
     return time >= patience.look && patience.most * wanted.fetch->State().percent < time * 100;
 }
 

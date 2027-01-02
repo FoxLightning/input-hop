@@ -50,6 +50,10 @@ std::optional<LinkResult> Greet(Session& session, const Key256& master, bool acc
     const Key256 guestToHost = SessionKey(master, "guest->host", host, guest);
     session.tx.Init(accepts ? hostToGuest : guestToHost);
     session.rx.Init(accepts ? guestToHost : hostToGuest);
+    uint64_t numbers[2];
+    std::memcpy(&numbers[0], mine.nonce, sizeof(numbers[0]));
+    std::memcpy(&numbers[1], theirs.nonce, sizeof(numbers[1]));
+    session.number = numbers[0] ^ numbers[1];
 
     // Both sides prove that they know the code: a Hello made with another code does not decrypt.
     constexpr size_t FrameSize = sizeof(Msg) + CipherStream::TagSize;

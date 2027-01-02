@@ -42,6 +42,7 @@ TEST(Copy, GettingArrivesAsItWasSent)
          .percent = 100,
          .waiting = 255,
          .problem = CopyProblem::Cancelled},
+        {.copied = {}, .giving = {}, .getting = OneFolder, .percent = 57, .broken = true},
     };
     for (const CopyState& state : states)
     {
@@ -68,6 +69,7 @@ TEST(Copy, GettingAndGivingDoNotTouchEachOther)
     EXPECT_TRUE(Apply(state, GivingMessage({})));
     EXPECT_EQ(state.getting, before.getting);
     EXPECT_EQ(state.copied, before.copied);
+    state.broken = true;
     EXPECT_TRUE(Apply(state, GettingMessage({})));
     EXPECT_EQ(state, (CopyState{.copied = OneText}));
 }
@@ -95,6 +97,17 @@ TEST(Copy, AnOfferArrivesAsItWasSent)
         EXPECT_EQ(OfferedPlace(msg).address, place.address);
         EXPECT_EQ(OfferedPlace(msg).port, place.port);
     }
+}
+
+TEST(Copy, OnlyTextIsSentAhead)
+{
+    EXPECT_TRUE(IsAhead(OfferMessage(OneText, {}, true)));
+    EXPECT_FALSE(IsAhead(OfferMessage(OneText, {})));
+    EXPECT_FALSE(IsAhead(OfferMessage(ThreeFiles, {}, true)));
+    EXPECT_FALSE(IsAhead(OfferMessage({}, {}, true)));
+    Msg files = OfferMessage(ThreeFiles, {});
+    files.b = 1;
+    EXPECT_FALSE(IsAhead(files));
 }
 
 TEST(Copy, UnknownKindsAreNothing)
@@ -193,6 +206,7 @@ protected:
             EXPECT_TRUE(ear.hasNext) << "a grant without its ticket";
             ear.granted = ear.next;
             text = ear.next ? "Grant " + std::to_string(msg.x) : "Grant nothing";
+            if (!ear.next && msg.y) text += " after " + std::to_string(msg.y);
             break;
         case MsgType::Offer:
             EXPECT_TRUE(ear.hasNext) << "an offer without its ticket";
@@ -607,6 +621,15 @@ TEST_F(CopyRouterTest, SomethingThatCannotBeSentTakesThePlaceOfTheCopyOfAnotherC
     EXPECT_EQ(Shown(First), "");
 }
 
+// Until then it ignores every offer.
+TEST_F(CopyRouterTest, TheHostAnswersWhatCannotBeSent)
+{
+    Copy(Second, {CopyKind::None, 1}, 7);
+    EXPECT_THAT(Heard(Second), ElementsAre("Ticket none", "Grant nothing after 7"));
+    Copy(Second, {}, 8);
+    EXPECT_THAT(Heard(Second), IsEmpty());
+}
+
 // Some programs empty the clipboard after a while because a password was in it.
 TEST_F(CopyRouterTest, AnEmptyClipboardLeavesTheCopyOfAnotherComputer)
 {
@@ -623,6 +646,7 @@ TEST_F(CopyRouterTest, AnOlderCopyDoesNotReplaceSomethingThatCannotBeSent)
 {
     Copy(First, OneText);
     Copy(Second, {CopyKind::None, 1});
+    Heard(Second);
     GoTo(Second);
     EXPECT_THAT(Heard(Second), IsEmpty());
     Copy(First, ThreeFiles);
@@ -673,6 +697,25 @@ TEST_F(CopyRouterTest, AWhileAfterANewCopyTheOldOneCanStillBeCalled)
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
     Call(Second, tickets[0]);
     EXPECT_THAT(Heard(First), IsEmpty()) << "a paused computer gives nothing";
+}
+
+// Nobody needs two for the same paste. But they may be for two different ones.
+TEST_F(CopyRouterTest, CallsAtTheSameTimeArePassedOncePerCopy)
+{
+    Copy(First, OneText);
+    GoTo(Second);
+    HeardAll();
+    for (int i = 0; i < 3; ++i) Call(Second, tickets[0]);
+    EXPECT_THAT(Heard(First), ElementsAre("Ticket 1", "Call second:50012"));
+    Copy(Host, ThreeFiles);
+    HeardAll();
+    for (int i = 0; i < 3; ++i)
+    {
+        Call(Second, tickets[1]);
+        Call(Second, tickets[0]);
+    }
+    EXPECT_THAT(Heard(Host), ElementsAre("Ticket 2", "Call second:50012"));
+    EXPECT_THAT(Heard(First), IsEmpty()) << "it was called for that a moment ago";
 }
 
 TEST_F(CopyRouterTest, NobodyCanCallForWhatItWasNotOffered)

@@ -14,10 +14,11 @@
 class GivenCopy
 {
 public:
-    // folder: where the files go, does not exist yet. a, b: a pair from LoopbackTest. names: see SystemClipboard::NeedsNames.
+    // folder: where the files go, does not exist yet. a, b: a pair from LoopbackTest. names, keeps: see SystemClipboard.
     GivenCopy(Given given, const std::filesystem::path& folder, Socket a, Socket b, bool everything,
-              std::chrono::milliseconds after = {}, bool names = true)
-        : fetch(std::make_shared<Fetch>(1, given.list.info, folder, nullptr, [] {}, everything, names))
+              std::chrono::milliseconds after = {}, bool names = true, bool keeps = true)
+        : fetch(std::make_shared<Fetch>(
+              1, given.list.info, folder, nullptr, [] {}, everything, names, [keeps](uint64_t) { return keeps; }))
     {
         const auto run = [](Socket s, bool accepts, const auto& work)
         {
@@ -33,7 +34,14 @@ public:
                                  run(a, true, [&](Session& s) { Give(s, given, [] {}); });
                              });
         m_getter = std::async(std::launch::async,
-                              [=, this] { run(b, false, [&](Session& s) { fetch->Receive(s, [] { return true; }); }); });
+                              [=, this]
+                              {
+                                  run(b, false,
+                                      [&](Session& s)
+                                      {
+                                          if (!fetch->Receive(s, [] { return true; })) fetch->GiveUp();
+                                      });
+                              });
     }
 
     static Given Text(const std::string& text)

@@ -16,6 +16,7 @@ struct FileEntry
     bool program = false; // May be started. Windows does not know this.
     uint64_t size = 0;
     int64_t changed = 0; // Seconds since 1970.
+    int64_t stamp = 0; // The same as exactly as its own computer knows it, see StampOf. Only to compare it.
     bool operator==(const FileEntry&) const = default;
 };
 
@@ -39,6 +40,10 @@ uint64_t TotalSize(const std::vector<FileEntry>& entries);
 // Since 1970.
 int64_t ToSeconds(std::filesystem::file_time_type time);
 std::filesystem::file_time_type FromSeconds(int64_t seconds);
+// Two changes within one second have two of these. Every system counts in its own way.
+int64_t StampOf(std::filesystem::file_time_type time);
+// It is still the same. A folder is that too when something else has come into it.
+bool IsUnchanged(const FileEntry& before, const FileEntry& now);
 std::string ToUtf8(const std::filesystem::path& path);
 std::filesystem::path FromUtf8(const std::string& text); // Only for text that is UTF-8.
 

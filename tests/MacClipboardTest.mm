@@ -83,7 +83,7 @@ protected:
     NSPasteboard* const board = [NSPasteboard pasteboardWithUniqueName];
     const fs::path files = fs::temp_directory_path() / ("InputHopMac-" + std::to_string(std::random_device()()));
     const fs::path folder = files / "incoming";
-    MacClipboard clipboard{folder, board, {.look = 300ms, .most = 500ms, .end = 1000ms}};
+    MacClipboard clipboard{folder, board, {.look = 300ms, .most = 500ms, .end = 1000ms, .text = 500ms}};
     std::vector<CopyInfo> copies;
     std::unique_ptr<GivenCopy> copy;
     int gets = 0;

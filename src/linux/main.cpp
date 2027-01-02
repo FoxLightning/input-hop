@@ -197,6 +197,7 @@ private:
     // notice: what the system wants from the user. It needs more words than fit in the row.
     void ShowStatus(Status status, const QString& notice = {});
     void ShowComputers();
+    void ShowLateText();
     void MeasurePing();
     void OnStatus(Status status);
     void ClientsChanged();
@@ -255,6 +256,7 @@ private:
     QMenu m_menu;
     QAction* m_menuStart = nullptr;
     QSystemTrayIcon m_tray;
+    uint32_t m_lateTexts = 0; // Of which the user has heard.
 };
 
 Window::Window()
@@ -458,6 +460,15 @@ void Window::ShowComputers()
     KeepFocus([this] { m_clients->Refresh(); });
 }
 
+// The program that pasted did not wait for the text, and shows nothing.
+void Window::ShowLateText()
+{
+    const SharedClipboard::Progress now = m_bridge.Clipboard().Now();
+    if (now.lateTexts == std::exchange(m_lateTexts, now.lateTexts)) return;
+    m_tray.showMessage(AppName, now.lateProblem == CopyProblem::None ? QString::fromWCharArray(ReadyTextText)
+                                                                     : FromWide(CopyProblemText(now.lateProblem)));
+}
+
 void Window::MeasurePing()
 {
     if (m_isHost) m_clients->MeasurePing();
@@ -476,6 +487,7 @@ void Window::ClientsChanged()
     SaveClients(m_store, m_bridge.Host().List());
     m_updater.TakeNews();
     ShowComputers();
+    ShowLateText();
     ShowUpdate();
 }
 
@@ -622,6 +634,12 @@ void Window::EditSettings()
     updates->setChecked(s.checkUpdates);
     auto* clipboard = new QCheckBox(QString::fromWCharArray(ShareClipboardText));
     clipboard->setChecked(s.shareClipboard);
+    auto* ahead = new QCheckBox(QString::fromWCharArray(TextAheadText));
+    ahead->setChecked(s.textAhead);
+    auto* aheadHint = new QLabel(QString::fromWCharArray(TextAheadHintText));
+    aheadHint->setWordWrap(true);
+    // And this only on the host.
+    for (QWidget* part : {static_cast<QWidget*>(ahead), static_cast<QWidget*>(aheadHint)}) part->setEnabled(m_isHost);
     auto* channel = new QComboBox;
     for (const wchar_t* name : ChannelNames) channel->addItem(QString::fromWCharArray(name));
     channel->setCurrentIndex(s.testChannel);
@@ -633,6 +651,8 @@ void Window::EditSettings()
     form->addRow(QStringLiteral("Cursor speed, %:"), speed);
     form->addRow(autostart);
     form->addRow(clipboard);
+    form->addRow(ahead);
+    form->addRow(aheadHint);
     form->addRow(updates);
     form->addRow(QString::fromWCharArray(ChannelText), channel);
     form->addRow(buttons);
@@ -643,6 +663,7 @@ void Window::EditSettings()
     s.speedPercent = ParseSpeed(speed->text().toStdWString(), s.speedPercent);
     s.checkUpdates = updates->isChecked();
     s.shareClipboard = clipboard->isChecked();
+    s.textAhead = ahead->isChecked();
     SaveSettings(m_store, s);
     m_bridge.Update(s);
     m_updater.SetChannel(channel->currentIndex() == 1);

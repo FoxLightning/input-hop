@@ -610,7 +610,9 @@ void LinuxClipboard::Answer(const PromisePtr& promise, const std::string& type, 
 void LinuxClipboard::AnswerText(const PromisePtr& promise, Pipe& pipe)
 {
     const std::shared_ptr<Fetch> fetch = promise->get(true);
-    for (uint64_t seen = 0; !fetch->Ended(); seen = fetch->WaitForChange(seen, LookInterval)) pipe.HasGone();
+    const auto until = Clock::now() + fetch->PatienceLeft();
+    for (uint64_t seen = 0; !fetch->Ended(); seen = fetch->WaitForChange(seen, LookInterval))
+        if (!pipe.HasGone() && Clock::now() > until && fetch->SetLate()) pipe.Close();
     // After a failure too: another attempt may work.
     if (fetch->Failed() || pipe.HasGone() || !pipe.Write(fetch->Text())) PutAgain(promise);
 }

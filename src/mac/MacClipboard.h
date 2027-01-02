@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "Clipboard.h"
+#include "Transfer.h"
 
 // How long a program may wait for a paste.
 struct MacPatience
@@ -13,6 +14,7 @@ struct MacPatience
     std::chrono::milliseconds look{3000};   // After this it is clear how fast it goes.
     std::chrono::milliseconds most{15'000}; // Nobody waits if it will take longer than this,
     std::chrono::milliseconds end{30'000};  // and in no case longer than this.
+    std::chrono::milliseconds text = TextPatience; // For a text: nobody expects that it takes a while.
 };
 
 // The pasteboard of macOS. It belongs to the main thread: everything here goes there by itself.

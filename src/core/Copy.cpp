@@ -6,6 +6,8 @@ namespace
 {
 constexpr uint32_t High(uint32_t pair) { return pair >> 16; }
 constexpr uint32_t Low(uint32_t pair) { return pair & 0xFFFF; }
+// Of the kind in Getting.
+constexpr uint8_t BrokenBit = 0x80;
 int32_t Pair(uint16_t high, uint16_t low) { return static_cast<int32_t>(uint32_t{high} << 16 | low); }
 }
 
@@ -18,7 +20,7 @@ Msg GettingMessage(const CopyState& state)
 {
     Msg msg;
     msg.type = MsgType::Getting;
-    msg.a = static_cast<uint8_t>(state.getting.kind);
+    msg.a = static_cast<uint8_t>(static_cast<uint8_t>(state.getting.kind) | (state.broken ? BrokenBit : 0));
     msg.b = static_cast<uint8_t>(state.problem);
     msg.reserved = state.waiting;
     msg.x = Pair(state.current, state.getting.count);
@@ -44,7 +46,8 @@ bool Apply(CopyState& state, const Msg& msg)
         return true;
     }
     if (msg.type != MsgType::Getting || msg.b > static_cast<uint8_t>(CopyProblem::Cancelled)) return false;
-    state.getting = {ToCopyKind(msg.a), static_cast<uint16_t>(Low(x))};
+    state.getting = {ToCopyKind(msg.a & ~BrokenBit), static_cast<uint16_t>(Low(x))};
+    state.broken = msg.a & BrokenBit;
     state.current = static_cast<uint16_t>(High(x));
     state.percent = static_cast<uint8_t>(std::clamp(msg.y, 0, 100));
     state.waiting = msg.reserved;
@@ -63,15 +66,19 @@ Msg TicketMessage(MsgType type, uint64_t ticket)
 
 uint64_t TicketOf(const Msg& msg) { return static_cast<uint32_t>(msg.x) | uint64_t{static_cast<uint32_t>(msg.y)} << 32; }
 
-Msg OfferMessage(const CopyInfo& info, Place place)
+Msg OfferMessage(const CopyInfo& info, Place place, bool ahead)
 {
     Msg msg;
     msg.type = MsgType::Offer;
     msg.a = static_cast<uint8_t>(info.kind);
     msg.x = static_cast<int32_t>(place.address);
     msg.y = Pair(info.count, place.port);
+    msg.b = ahead && info.kind == CopyKind::Text;
     return msg;
 }
+
+// Never files: they may be large, and the disk is not ours to fill.
+bool IsAhead(const Msg& offer) { return offer.b == 1 && OfferedCopy(offer).kind == CopyKind::Text; }
 
 CopyInfo OfferedCopy(const Msg& msg) { return {ToCopyKind(msg.a), static_cast<uint16_t>(High(static_cast<uint32_t>(msg.y)))}; }
 

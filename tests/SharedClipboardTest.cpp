@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Computers.h"
+#include "GivenCopy.h"
 
 // A host and two clients, each with its own invented clipboard, connected through the network of this computer.
 namespace
@@ -66,11 +67,18 @@ public:
 
     std::atomic<bool> slow{false};
     std::atomic<bool> held{false}; // Nothing comes through at all.
+    std::atomic<bool> down{false}; // Every connection breaks, and there are no new ones.
+    std::atomic<bool> half{false}; // The same once, but only the client notices. Is false again when it is done.
+    std::atomic<uint64_t> passed{0}; // How many bytes in both directions.
+    std::atomic<uint64_t> most{UINT64_MAX}; // A new connection breaks when the host has sent more than that.
+    std::atomic<int> connections{0};
 
 private:
     struct Way
     {
         Socket client, host;
+        uint64_t most = UINT64_MAX;
+        std::atomic<bool> half{false};
         std::thread there, back;
     };
 
@@ -78,9 +86,24 @@ private:
     {
         while (!m_over)
         {
+            if (const bool once = half; once || down)
+            {
+                for (const auto& way : m_ways)
+                {
+                    way->half = way->half || once;
+                    Shutdown(way->client);
+                    if (!way->half) Shutdown(way->host);
+                }
+                half = false;
+            }
             if (!WaitReadable(m_listener, 20)) continue;
             Ip4 peer = 0;
             const Socket client = AcceptLocal(m_listener, peer);
+            if (down)
+            {
+                if (client != NoSocket) Close(client);
+                continue;
+            }
             const Socket host = client == NoSocket ? NoSocket : Connect(ThisComputer, m_host, 2000, m_over);
             if (host == NoSocket)
             {
@@ -89,23 +112,31 @@ private:
             }
             // Longer than any test: the two at the ends decide themselves when it has been silent for too long.
             for (const Socket s : {client, host}) PrepareForInput(s, 60'000);
-            m_ways.push_back(std::make_unique<Way>(Way{.client = client, .host = host, .there = {}, .back = {}}));
-            m_ways.back()->there = std::thread([=, this] { Pass(client, host); });
-            m_ways.back()->back = std::thread([=, this] { Pass(host, client); });
+            m_ways.push_back(std::make_unique<Way>());
+            Way& way = *m_ways.back();
+            way.client = client;
+            way.host = host;
+            way.most = most;
+            ++connections;
+            way.there = std::thread([&, client, host] { Pass(client, host, way); });
+            way.back = std::thread([&, client, host] { Pass(host, client, way); });
         }
     }
 
-    void Pass(Socket from, Socket to) const
+    void Pass(Socket from, Socket to, const Way& way)
     {
+        uint64_t left = from == way.host ? way.most : UINT64_MAX;
         std::vector<char> block(65'536);
         while (const size_t size = ReceiveSome(from, block.data(), slow ? block.size() / 4 : block.size()))
         {
             if (slow) std::this_thread::sleep_for(10ms);
             while (held && !m_over) std::this_thread::sleep_for(1ms);
-            if (!SendAll(to, block.data(), size)) break;
+            passed += size;
+            if (size > left || !SendAll(to, block.data(), size)) break;
+            left -= size;
         }
-        Shutdown(from);
-        Shutdown(to);
+        for (const Socket s : {from, to})
+            if (s == way.client || !way.half) Shutdown(s);
     }
 
     const uint16_t m_host;
@@ -270,6 +301,13 @@ protected:
         c.bridge.Update(settings);
     }
 
+    void TextAhead(bool on)
+    {
+        Settings settings;
+        settings.textAhead = on;
+        host.bridge.Update(settings);
+    }
+
     // From other computers.
     static bool HasFiles(const Computer& c)
     {
@@ -319,9 +357,9 @@ protected:
         PrepareForInput(session.socket, 2000);
         Purpose purpose = Purpose::Clipboard;
         EXPECT_FALSE(Greet(session, master, false, purpose));
-        EXPECT_TRUE(SendAsk(session, ticket, AskRole::Wants));
+        EXPECT_TRUE(SendAsk(session, {.ticket = ticket, .role = AskRole::Wants}));
         Fetch fetch(ticket, {CopyKind::Text, 1}, {}, nullptr, [] {});
-        fetch.Receive(session, [] { return true; });
+        if (!fetch.Receive(session, [] { return true; })) fetch.GiveUp();
         Close(session.socket);
         if (fetch.Problem() == CopyProblem::Gone) return "gone";
         return fetch.Problem() == CopyProblem::None ? fetch.Text() : "another problem";
@@ -345,6 +383,111 @@ TEST_F(SharedClipboardTest, TextGoesFromTheHostToAClient)
     const auto fetch = first.clipboard.Paste();
     ASSERT_TRUE(fetch->WaitForAll());
     EXPECT_EQ(fetch->Text(), "one\ntwo");
+}
+
+// The program that pastes does not wait so long, and then the next paste has it at once.
+TEST_F(SharedClipboardTest, ASlowTextIsThereForTheNextPaste)
+{
+    const std::string text(200'000, 'x');
+    host.clipboard.CopyText(text);
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
+    network.held = true;
+    auto fetch = second.clipboard.Paste();
+    EXPECT_FALSE(fetch->WaitForAll(300ms));
+    EXPECT_TRUE(fetch->SetLate());
+    EXPECT_EQ(second.bridge.Clipboard().Now().lateTexts, 0U);
+    fetch.reset();
+    network.held = false;
+    EXPECT_TRUE(WaitFor([&] { return host.clipboard.reads > 0; }));
+    std::this_thread::sleep_for(300ms);
+    fetch = second.clipboard.Paste();
+    EXPECT_TRUE(fetch->WaitForAll(50ms));
+    EXPECT_TRUE(fetch->Text() == text);
+    EXPECT_EQ(host.clipboard.reads, 1);
+    EXPECT_FALSE(fetch->SetLate()) << "it is there";
+    EXPECT_EQ(second.bridge.Clipboard().Now().lateTexts, 1U) << "the user hears about it once";
+    EXPECT_EQ(second.bridge.Clipboard().Now().lateProblem, CopyProblem::None);
+
+    host.clipboard.Lose();
+    host.clipboard.CopyText("lost");
+    for (int i = 0; i < 3; ++i) LetTheHostLook();
+    network.held = true;
+    fetch = second.clipboard.Paste();
+    EXPECT_FALSE(fetch->WaitForAll(300ms));
+    EXPECT_TRUE(fetch->SetLate());
+    network.held = false;
+    EXPECT_TRUE(WaitFor([&] { return second.bridge.Clipboard().Now().lateTexts == 2U; }));
+    EXPECT_NE(second.bridge.Clipboard().Now().lateProblem, CopyProblem::None);
+}
+
+// Only if somebody has turned it on, and on the host for all computers.
+TEST_F(SharedClipboardTest, TextCanBeThereBeforeThePaste)
+{
+    TextAhead(true);
+    first.clipboard.CopyText("one");
+    ASSERT_TRUE(WaitFor([&] { return first.clipboard.reads == 1; })) << "the cursor is on the host";
+    GoToSecond();
+    ASSERT_TRUE(WaitFor([&] { return first.clipboard.reads == 2; }));
+    std::this_thread::sleep_for(200ms);
+    EXPECT_EQ(StateOf(1), CopyState{}) << "nobody has pasted yet";
+
+    // Now it does not matter any more whether the other one is there.
+    network.held = true;
+    first.bridge.Stop();
+    const auto fetch = second.clipboard.Paste();
+    ASSERT_TRUE(fetch);
+    EXPECT_TRUE(fetch->WaitForAll(50ms));
+    EXPECT_EQ(fetch->Text(), "one");
+}
+
+TEST_F(SharedClipboardTest, FilesAreNeverSentBeforeThePaste)
+{
+    TextAhead(true);
+    GoToSecond();
+    host.clipboard.CopyFiles(MakeTwo());
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    std::this_thread::sleep_for(300ms);
+    EXPECT_EQ(host.clipboard.reads, 0);
+    EXPECT_FALSE(HasFiles(second));
+}
+
+TEST_F(SharedClipboardTest, WithoutTheSettingNothingIsSentAhead)
+{
+    TextAhead(true);
+    TextAhead(false);
+    GoToSecond();
+    host.clipboard.CopyText("secret");
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
+    std::this_thread::sleep_for(300ms);
+    EXPECT_EQ(host.clipboard.reads, 0);
+}
+
+// Nobody has asked for it, so nobody hears that it did not work. The paste tries it again.
+TEST_F(SharedClipboardTest, AnEarlyAttemptThatFailsIsQuiet)
+{
+    TextAhead(true);
+    GoToSecond();
+    host.clipboard.Lose();
+    host.clipboard.CopyText("text");
+    ASSERT_TRUE(WaitFor([&] { return host.clipboard.reads > 0; }));
+    std::this_thread::sleep_for(200ms);
+    EXPECT_EQ(StateOf(1).problem, CopyProblem::None);
+    host.clipboard.Lose(false);
+    const auto fetch = second.clipboard.Paste();
+    EXPECT_TRUE(fetch->WaitForAll());
+    EXPECT_EQ(fetch->Text(), "text");
+
+    // But what somebody pastes is told as always.
+    host.clipboard.CopyText("other");
+    ASSERT_TRUE(WaitFor([&] { return host.clipboard.reads > 2; }));
+    std::this_thread::sleep_for(200ms);
+    host.clipboard.Lose();
+    host.clipboard.CopyText("third");
+    ASSERT_TRUE(WaitFor([&] { return host.clipboard.reads > 3; }));
+    std::this_thread::sleep_for(200ms);
+    EXPECT_FALSE(second.clipboard.Paste()->WaitForAll());
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1).problem == CopyProblem::Gone; }));
 }
 
 TEST_F(SharedClipboardTest, TextGoesFromAClientToTheHost)
@@ -444,6 +587,43 @@ TEST_F(SharedClipboardTest, SomethingThatCannotBeSentTakesThePlaceOfTheCopy)
     EXPECT_TRUE(LosesOffer(host)) << "also on another computer";
 }
 
+// The host has sent it before it heard of the picture.
+TEST_F(SharedClipboardTest, AnOfferThatIsOnItsWayDoesNotReplaceAPicture)
+{
+    first.clipboard.CopyText("text");
+    ASSERT_TRUE(WaitFor([&] { return StateOf(0).copied == OneText; }));
+    network.held = true;
+    GoToSecond();
+    LetTheHostLook();
+    second.clipboard.CopySomethingElse();
+    std::atomic<bool> over{false}, replaced{false};
+    std::thread looks(
+        [&]
+        {
+            while (!over)
+            {
+                if (second.clipboard.Offered() == OneText) replaced = true;
+                std::this_thread::sleep_for(100us);
+            }
+        });
+    network.held = false;
+    EXPECT_TRUE(WaitFor([&] { return StateOf(0).copied == Nothing; }));
+    LetTheHostLook();
+    over = true;
+    looks.join();
+    EXPECT_FALSE(replaced);
+}
+
+// The host answers a picture too. Otherwise the next offer would be taken for an older one, and it does not come twice.
+TEST_F(SharedClipboardTest, RightAfterAPictureTheNextOfferIsTaken)
+{
+    GoToSecond();
+    second.clipboard.CopySomethingElse();
+    LetTheHostLook();
+    first.clipboard.CopyText("text");
+    EXPECT_TRUE(GetsOffer(second, CopyKind::Text));
+}
+
 TEST_F(SharedClipboardTest, WhatWasNotFetchedGoesAwayWithItsComputer)
 {
     first.clipboard.CopyText("text");
@@ -529,6 +709,16 @@ TEST_F(SharedClipboardTest, PastingTwiceSendsOnce)
     ASSERT_TRUE(again->WaitForAll());
     EXPECT_EQ(again->Text(), "text");
     EXPECT_EQ(first.clipboard.reads, 1);
+}
+
+// Explorer asks for the list first, also for a paste. Without it, it does nothing and says nothing.
+TEST_F(SharedClipboardTest, TheWindowSaysWhyThereIsNoList)
+{
+    first.clipboard.CopyFiles({files / "deleted"});
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Files));
+    EXPECT_FALSE(second.clipboard.Look()->WaitForList());
+    EXPECT_TRUE(WaitFor([&] { return StateOf(1).problem == CopyProblem::Nothing; }));
 }
 
 TEST_F(SharedClipboardTest, WhoeverOnlyLooksAtTheListDoesNotPaste)
@@ -691,6 +881,30 @@ TEST_F(SharedClipboardTest, FilesOfSeveralCopiesWaitInLineAndTextDoesNot)
     EXPECT_LT(two->EndedAt(), three->EndedAt());
     EXPECT_THAT(two->Tops(), SizeIs(2));
     EXPECT_TRUE(WaitFor([&] { return StateOf(1) == CopyState{}; }));
+}
+
+// The host cannot reach a client, so it always calls it. While one transfer lasts, the client has to hear the next call.
+TEST_F(SharedClipboardTest, WhatTheHostCallsForWaitsInLineTooAndTextDoesNot)
+{
+    const auto one = BeginSlowly(second, host);
+    ASSERT_TRUE(one);
+    second.clipboard.CopyFiles(MakeTwo());
+    ASSERT_TRUE(GetsOffer(host, TwoFiles));
+    const auto two = host.clipboard.Paste();
+    ASSERT_TRUE(two->WaitForList()) << static_cast<int>(two->Problem());
+
+    second.clipboard.CopyText("text");
+    ASSERT_TRUE(GetsOffer(host, CopyKind::Text));
+    const auto text = host.clipboard.Paste();
+    ASSERT_TRUE(text->WaitForAll()) << static_cast<int>(text->Problem());
+    EXPECT_EQ(text->Text(), "text");
+    EXPECT_FALSE(one->Ended());
+    EXPECT_FALSE(two->Ended());
+
+    network.slow = false;
+    ASSERT_TRUE(two->WaitForAll());
+    EXPECT_EQ(one->Problem(), CopyProblem::None);
+    EXPECT_LT(one->EndedAt(), two->EndedAt());
 }
 
 TEST_F(SharedClipboardTest, TwoComputersFetchFromTheSameOne)
@@ -945,6 +1159,31 @@ TEST_F(SharedClipboardTest, WithTheClipboardOfTheHostOffNobodyGetsAnything)
     EXPECT_TRUE(second.clipboard.Paste()->WaitForAll());
 }
 
+// Faster than the host looks.
+TEST_F(SharedClipboardTest, TurningItOffAndOnAtOnceOnTheHostTakesTheCopyAway)
+{
+    host.clipboard.CopyText("text");
+    GoToFirst();
+    ASSERT_TRUE(GetsOffer(first, CopyKind::Text));
+    Share(host, false);
+    Share(host, true);
+    EXPECT_TRUE(LosesOffer(first));
+    EXPECT_TRUE(WaitFor([&] { return StateOfHost().copied == Nothing; }));
+    LetTheHostLook(); // Once more: for one look it was off.
+    host.clipboard.CopyText("new");
+    EXPECT_TRUE(GetsOffer(first, CopyKind::Text));
+}
+
+TEST_F(SharedClipboardTest, AfterTurningItOffAndOnAtOnceTheHostGetsTheOfferAgain)
+{
+    first.clipboard.CopyText("text");
+    ASSERT_TRUE(GetsOffer(host, CopyKind::Text));
+    Share(host, false);
+    Share(host, true);
+    EXPECT_TRUE(GetsOffer(host, CopyKind::Text));
+    ASSERT_TRUE(host.clipboard.Paste()->WaitForAll());
+}
+
 TEST_F(SharedClipboardTest, TurningItOffEndsWhatThisComputerGets)
 {
     const auto fetch = BeginSlowly(host, second);
@@ -959,10 +1198,141 @@ TEST_F(SharedClipboardTest, TurningItOffEndsWhatThisComputerGets)
     EXPECT_EQ(StateOfHost().copied, OneFile) << "the others can still have it";
 
     network.slow = false;
+    LetTheHostLook(); // Otherwise it would end the next paste.
     Share(second, true);
     first.clipboard.CopyText("text");
     ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
-    EXPECT_TRUE(second.clipboard.Paste()->WaitForAll());
+    const auto text = second.clipboard.Paste();
+    EXPECT_TRUE(text->WaitForAll()) << static_cast<int>(text->Problem());
+}
+
+// Somebody connects for a paste here, and the connection breaks so soon that nobody had noticed it. Later it comes back.
+TEST_F(SharedClipboardTest, AConnectionThatBreaksAtOnceCountsToo)
+{
+    Stranger stranger(port, master, 3);
+    ASSERT_TRUE(WaitFor([&] { return host.bridge.Host().Clients().size() == 3; }));
+    LetTheHostLook();
+    const Given given = GivenCopy::Files({MakeLarge("large")});
+    stranger.Copy(OneFile, 1);
+    ASSERT_TRUE(GetsOffer(host, CopyKind::Files));
+    const uint64_t ticket = stranger.TicketFor(1);
+    ASSERT_TRUE(ticket);
+    uint64_t first = 0;
+    const auto give = [&](bool breaks)
+    {
+        const std::atomic<bool> stop{false};
+        Session session{.socket = Connect(ThisComputer, port, 2000, stop), .tx = {}, .rx = {}};
+        PrepareForInput(session.socket, 20'000);
+        Purpose purpose = Purpose::Clipboard;
+        EXPECT_FALSE(Greet(session, master, false, purpose));
+        EXPECT_TRUE(SendAsk(session, {.ticket = ticket, .role = breaks ? AskRole::Has : AskRole::Again, .first = first}));
+        if (breaks) first = session.number;
+        const GiveEnd end = Give(session, given,
+                                 [&]
+                                 {
+                                     if (breaks) Shutdown(session.socket);
+                                 });
+        Close(session.socket);
+        return end;
+    };
+    const auto fetch = host.clipboard.Paste();
+    ASSERT_TRUE(WaitFor([&] { return stranger.Calls().size() == 1; }));
+    EXPECT_EQ(give(true), GiveEnd::Broken);
+    // Longer than somebody is waited for who has never connected.
+    std::this_thread::sleep_for(5500ms);
+    EXPECT_TRUE(fetch->BrokenSince());
+    EXPECT_EQ(give(false), GiveEnd::Done);
+    EXPECT_TRUE(fetch->WaitForAll());
+}
+
+// The computer with the copy could tell only later where it takes connections, and then something newer was copied.
+TEST_F(SharedClipboardTest, ATransferKnowsWhereItsComputerIsAlsoAfterANewerCopy)
+{
+    const uint16_t place = LoopbackPort();
+    const Socket listener = Listen(place, ThisComputer);
+    Stranger stranger(port, master, 3);
+    ASSERT_TRUE(WaitFor([&] { return host.bridge.Host().Clients().size() == 3; }));
+    LetTheHostLook();
+    const Given given = GivenCopy::Files({MakeLarge("large")});
+    stranger.Copy(OneFile, 1);
+    ASSERT_TRUE(WaitFor([&] { return stranger.TicketFor(1) != 0; }));
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Files));
+    stranger.TellPort(place);
+    for (int i = 0; i < 3; ++i) LetTheHostLook();
+    const auto serve = [&](bool breaks)
+    {
+        Ip4 peer = 0;
+        Session session{.socket = AcceptLocal(listener, peer), .tx = {}, .rx = {}};
+        PrepareForInput(session.socket, 20'000);
+        Purpose purpose = Purpose::Input;
+        EXPECT_FALSE(Greet(session, master, true, purpose));
+        struct Ask ask;
+        EXPECT_TRUE(ReceiveAsk(session, ask));
+        Give(session, given,
+             [&]
+             {
+                 if (!breaks) return;
+                 second.clipboard.CopyText("newer");
+                 Shutdown(session.socket);
+             });
+        Close(session.socket);
+    };
+    const auto fetch = second.clipboard.Paste();
+    ASSERT_TRUE(WaitReadable(listener, 3000));
+    serve(true);
+    const bool comesBack = WaitReadable(listener, 4000);
+    EXPECT_TRUE(comesBack);
+    if (comesBack) serve(false);
+    EXPECT_TRUE(WaitFor([&] { return fetch->Ended(); }));
+    EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+    Close(listener);
+}
+
+// Two pastes, and there is room for only one of them.
+TEST_F(SharedClipboardTest, WhatIsOnItsWayNeedsRoomToo)
+{
+    const auto fetch = BeginSlowly(host, second);
+    ASSERT_TRUE(fetch);
+    EXPECT_EQ(second.clipboard.othersNeed, 0U);
+    host.clipboard.CopyFiles(MakeTwo());
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    const auto next = second.clipboard.Look();
+    ASSERT_TRUE(next->WaitForList());
+    EXPECT_GT(second.clipboard.othersNeed, 0U);
+    EXPECT_LT(second.clipboard.othersNeed, 2 * LargeSize) << "twice, without what is there";
+    fetch->Cancel();
+}
+
+// The host tells both computers at the same time, and the other one may be faster.
+TEST_F(SharedClipboardTest, WhoeverComesBeforeTheAnswerOfTheHostWaitsForIt)
+{
+    FakeClipboard clipboard;
+    const uint16_t own = LoopbackPort();
+    std::atomic<int32_t> number{0};
+    SharedClipboard shared(clipboard, [] {}, port, own, ThisComputer);
+    shared.Start(master, false,
+                 [&](const Msg& msg)
+                 {
+                     if (msg.type == MsgType::Copied) number = msg.y;
+                 });
+    shared.Connected(ThisComputer);
+    ASSERT_TRUE(WaitFor([&] { return IsOpen(own); }));
+
+    constexpr uint64_t Ticket = 5;
+    clipboard.CopyText("new");
+    auto asked = std::async(std::launch::async, [&] { return Ask(own, Ticket); });
+    EXPECT_EQ(asked.wait_for(200ms), std::future_status::timeout);
+    shared.Handle(TicketMessage(MsgType::Ticket, Ticket));
+    Msg grant;
+    grant.type = MsgType::Grant;
+    grant.x = number;
+    shared.Handle(grant);
+    EXPECT_EQ(asked.get(), "new");
+
+    const auto start = Clock::now();
+    EXPECT_EQ(Ask(own, Ticket + 1), "gone");
+    EXPECT_LT(Clock::now() - start, 500ms) << "the host has answered, so nothing else will come";
 }
 
 TEST_F(SharedClipboardTest, TurningItOffEndsWhatThisComputerGives)
@@ -1071,10 +1441,9 @@ TEST_F(SharedClipboardTest, StopDoesNotWaitForAFolderWithManyFiles)
                                 Ip4 peer = 0;
                                 Session session{.socket = AcceptLocal(listener, peer), .tx = {}, .rx = {}};
                                 Purpose purpose{};
-                                uint64_t ticket = 0;
-                                AskRole role{};
+                                struct Ask ask;
                                 EXPECT_FALSE(Greet(session, master, true, purpose));
-                                EXPECT_TRUE(ReceiveAsk(session, ticket, role));
+                                EXPECT_TRUE(ReceiveAsk(session, ask));
                                 Given given;
                                 given.list.info = {CopyKind::Folder, 1};
                                 given.list.entries.push_back({.path = "folder", .folder = true});
@@ -1093,6 +1462,28 @@ TEST_F(SharedClipboardTest, StopDoesNotWaitForAFolderWithManyFiles)
 }
 
 // Two clients, and who connects to whom.
+
+TEST_F(SharedClipboardTest, TurningItOffDoesNotWaitUntilOldFilesAreDeleted)
+{
+    fs::create_directories(files / "many");
+    for (int i = 0; i < 10'000; ++i) std::ofstream(files / "many" / std::to_string(i));
+    first.clipboard.CopyFiles({files / "many"});
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Files));
+    ASSERT_TRUE(second.clipboard.Paste()->WaitForAll());
+    first.clipboard.CopyText("new");
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
+    Share(second, false);
+    EXPECT_TRUE(HasFiles(second)) << "it has waited";
+    EXPECT_TRUE(WaitFor(
+        [&]
+        {
+            std::error_code error;
+            for (const auto& left : fs::directory_iterator(second.clipboard.Folder(), error))
+                if (!fs::is_empty(left, error)) return false;
+            return true;
+        }));
+}
 
 TEST_F(SharedClipboardTest, AProgramWithoutTheTicketGetsNothing)
 {
@@ -1174,7 +1565,7 @@ TEST_F(SharedClipboardTest, AComputerThatCannotBeReachedIsCalled)
         PrepareForInput(session.socket, 2000);
         Purpose purpose = Purpose::Clipboard;
         EXPECT_FALSE(Greet(session, master, false, purpose));
-        EXPECT_TRUE(SendAsk(session, ticket, AskRole::Has));
+        EXPECT_TRUE(SendAsk(session, {.ticket = ticket, .role = AskRole::Has}));
         Given given;
         given.text = text;
         given.list.info = OneText;
@@ -1212,6 +1603,288 @@ class FirstIsBlockedTest : public SharedClipboardTest
 protected:
     FirstIsBlockedTest() { blocked[firstPort] = Listen(firstPort, ThisComputer); }
 };
+
+// A large file is on its way between the host and second, and the network breaks.
+class BrokenNetworkTest : public SharedClipboardTest
+{
+protected:
+    // Until second has noticed that its host is gone, and a bit longer.
+    void Break(const std::shared_ptr<Fetch>& fetch)
+    {
+        ASSERT_TRUE(fetch);
+        ASSERT_FALSE(fetch->Ended());
+        network.down = true;
+        network.slow = false;
+        ASSERT_TRUE(WaitFor([&] { return fetch->BrokenSince().has_value(); }));
+        EXPECT_FALSE(fetch->Ended());
+    }
+    // It is connected again, and the cursor can go there.
+    void WaitForSecond()
+    {
+        ASSERT_TRUE(WaitFor([&] { return host.bridge.Host().Clients().at(1).connected; }));
+        for (int i = 0; i < 3; ++i)
+        {
+            LetTheHostLook();
+            host.capture.RunTasks();
+        }
+    }
+    void ExpectTheRest(const std::shared_ptr<Fetch>& fetch)
+    {
+        const uint64_t before = network.passed;
+        const uint64_t had = fetch->State().percent * LargeSize / 100;
+        network.down = false;
+        ASSERT_TRUE(fetch->WaitForAll()) << static_cast<int>(fetch->Problem());
+        EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+        EXPECT_EQ(fs::file_size(fetch->Tops().at(0)), LargeSize);
+        EXPECT_TRUE(ReadAll(fetch->Tops().at(0)) == ReadAll(files / "large"));
+        EXPECT_GT(had, 0U);
+        EXPECT_LT(network.passed - before, LargeSize - had + (1 << 20)) << "only the rest";
+    }
+};
+
+TEST_F(BrokenNetworkTest, AClientGetsTheRestFromTheHost)
+{
+    const auto fetch = BeginSlowly(host, second);
+    Break(fetch);
+    ExpectTheRest(fetch);
+    EXPECT_TRUE(WaitFor([&] { return StateOfHost().giving == Nothing; }));
+}
+
+// The client has to come back, because the host cannot reach it.
+TEST_F(BrokenNetworkTest, TheHostGetsTheRestFromAClient)
+{
+    const auto fetch = BeginSlowly(second, host);
+    Break(fetch);
+    EXPECT_TRUE(WaitFor([&] { return StateOfHost().broken; }));
+    ExpectTheRest(fetch);
+    EXPECT_TRUE(WaitFor([&] { return StateOfHost() == CopyState{}; }));
+}
+
+// Without the host the client forgets what was copied there, and the user may have copied something else.
+TEST_F(BrokenNetworkTest, TheRestAlsoComesIfThereIsANewerCopy)
+{
+    const auto fetch = BeginSlowly(second, host);
+    Break(fetch);
+    second.clipboard.CopyText("newer");
+    ExpectTheRest(fetch);
+}
+
+// The Wi-Fi is there again, but not good yet: whenever the host says what it still wants, the connection is gone.
+TEST_F(BrokenNetworkTest, ItCanBreakAgainBeforeTheRestIsWanted)
+{
+    const auto fetch = BeginSlowly(second, host);
+    Break(fetch);
+    // The first one is for the input. Without it the client does not know where its host is.
+    int before = network.connections;
+    network.down = false;
+    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    constexpr size_t Greeting = 20 + sizeof(Msg) + CipherStream::TagSize;
+    network.most = Greeting;
+    before = network.connections;
+    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    std::this_thread::sleep_for(100ms);
+    EXPECT_FALSE(fetch->Ended());
+    network.most = UINT64_MAX;
+    EXPECT_TRUE(WaitFor([&] { return fetch->Ended(); }));
+    EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+    EXPECT_TRUE(ReadAll(fetch->Tops().at(0)) == ReadAll(files / "large"));
+}
+
+// Only this side has noticed it.
+TEST_F(BrokenNetworkTest, WhoeverComesBackTakesThePlaceOfItsOldConnection)
+{
+    const auto fetch = BeginSlowly(second, host);
+    ASSERT_TRUE(fetch);
+    network.slow = false;
+    network.half = true;
+    ASSERT_TRUE(WaitFor([&] { return !network.half; }));
+    const auto start = Clock::now();
+    EXPECT_TRUE(fetch->WaitForAll());
+    EXPECT_LT(Clock::now() - start, 15s) << "the old one would be silent for longer";
+    EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+}
+
+TEST_F(BrokenNetworkTest, CancelMeanwhileLeavesNothing)
+{
+    const auto fetch = BeginSlowly(second, host);
+    Break(fetch);
+    // As soon as it is shown.
+    ASSERT_TRUE(WaitFor([&] { return host.bridge.Clipboard().Now().state.broken; }));
+    host.bridge.Clipboard().Cancel();
+    EXPECT_TRUE(WaitFor([&] { return fetch->Ended(); }));
+    EXPECT_EQ(fetch->Problem(), CopyProblem::Cancelled);
+    EXPECT_TRUE(WaitFor([&] { return !HasFiles(host); }));
+    network.down = false;
+    // And the client does not come back for ever: the next paste works as always.
+    ASSERT_NO_FATAL_FAILURE(WaitForSecond());
+    second.clipboard.CopyText("next");
+    ASSERT_TRUE(GetsOffer(host, CopyKind::Text));
+    EXPECT_TRUE(host.clipboard.Paste()->WaitForAll());
+}
+
+TEST_F(BrokenNetworkTest, APausedComputerDoesNotComeBack)
+{
+    const auto fetch = BeginSlowly(second, host);
+    Break(fetch);
+    Share(second, false);
+    Share(second, true);
+    network.down = false;
+    ASSERT_TRUE(WaitFor([&] { return host.bridge.Host().Clients().at(1).connected; }));
+    std::this_thread::sleep_for(1500ms);
+    EXPECT_FALSE(fetch->Ended());
+    EXPECT_TRUE(fetch->BrokenSince()) << "it has forgotten what it gave";
+    StopQuickly(host);
+    EXPECT_TRUE(fetch->Ended());
+}
+
+// The host goes through its files once more, and in this moment somebody copies something else there.
+TEST_F(BrokenNetworkTest, ANewerCopyWhileItLooksAgainDoesNotEndIt)
+{
+    const auto fetch = BeginSlowly(host, second);
+    Break(fetch);
+    host.clipboard.readTakes = 300ms;
+    const int before = host.clipboard.reads;
+    network.down = false;
+    ASSERT_TRUE(WaitFor([&] { return host.clipboard.reads > before; }));
+    host.clipboard.CopyText("newer");
+    ExpectTheRest(fetch);
+}
+
+// The Wi-Fi is away for a moment, and the user does not know that.
+TEST_F(BrokenNetworkTest, WhatIsCopiedWithoutTheHostIsToldLater)
+{
+    second.clipboard.CopyText("before");
+    ASSERT_TRUE(GetsOffer(host, CopyKind::Text));
+    network.down = true;
+    ASSERT_TRUE(LosesOffer(host));
+    second.clipboard.CopyText("meanwhile");
+    network.down = false;
+    ASSERT_TRUE(GetsOffer(host, CopyKind::Text));
+    const auto fetch = host.clipboard.Paste();
+    ASSERT_TRUE(fetch->WaitForAll());
+    EXPECT_EQ(fetch->Text(), "meanwhile");
+
+    // But only once: what somebody has copied since then is newer.
+    network.down = true;
+    ASSERT_TRUE(WaitFor([&] { return !host.bridge.Host().Clients().at(1).connected; }));
+    host.clipboard.CopyText("newer");
+    network.down = false;
+    ASSERT_NO_FATAL_FAILURE(WaitForSecond());
+    std::this_thread::sleep_for(300ms);
+    EXPECT_EQ(StateOfHost().copied, OneText);
+    EXPECT_EQ(host.clipboard.Offered(), Nothing);
+}
+
+TEST_F(BrokenNetworkTest, AComputerThatIsOffSaysSo)
+{
+    Share(host, false);
+    const auto start = Clock::now();
+    EXPECT_EQ(Ask(port, 5), "gone");
+    EXPECT_LT(Clock::now() - start, 1s);
+}
+
+TEST_F(BrokenNetworkTest, StopDoesNotWaitForTheNetwork)
+{
+    const auto fetch = BeginSlowly(second, host);
+    Break(fetch);
+    StopQuickly(second);
+    StopQuickly(host);
+    EXPECT_TRUE(fetch->Ended());
+}
+
+// A program reads the files while they come, because there is no room for them.
+class NoRoomTest : public BrokenNetworkTest
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_NO_FATAL_FAILURE(BrokenNetworkTest::SetUp());
+        for (Computer* c : {&host, &second}) c->clipboard.keeps = false;
+    }
+    static std::string Read(const std::shared_ptr<Fetch>& fetch, size_t entry)
+    {
+        std::string out(fetch->Entries().at(entry).size, '\0');
+        Fetch::Reader reader(fetch, entry);
+        for (size_t at = 0; at < out.size();)
+        {
+            const size_t size = std::min<size_t>(out.size() - at, 100'000);
+            if (!reader.Read(at, &out[at], size)) return "failed";
+            at += size;
+        }
+        return out;
+    }
+    static uintmax_t OnTheDisk(const Computer& c)
+    {
+        uintmax_t size = 0;
+        std::error_code error;
+        // Something in it may be going away in this moment.
+        for (fs::recursive_directory_iterator it(c.clipboard.Folder(), error), end; !error && it != end; it.increment(error))
+            if (std::error_code gone; it->is_regular_file(gone)) size += it->file_size(gone);
+        return size;
+    }
+};
+
+TEST_F(NoRoomTest, FilesComeWithoutTheDiskAndMoreThanOnce)
+{
+    std::vector<fs::path> copied = MakeTwo();
+    copied.push_back(MakeLarge("large"));
+    second.clipboard.CopyFiles(copied);
+    ASSERT_TRUE(GetsOffer(host, CopyKind::Files));
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto fetch = host.clipboard.Look();
+        ASSERT_TRUE(fetch->WaitForList());
+        EXPECT_EQ(Read(fetch, 0), "a");
+        EXPECT_TRUE(WaitFor([&] { return StateOfHost().getting.kind == CopyKind::Files; })) << "the window shows it";
+        EXPECT_EQ(Read(fetch, 1), "b");
+        EXPECT_TRUE(Read(fetch, 2) == ReadAll(files / "large"));
+        EXPECT_EQ(OnTheDisk(host), 0U);
+        EXPECT_TRUE(WaitFor([&] { return fetch->Ended(); }));
+        EXPECT_EQ(fetch->Problem(), CopyProblem::None);
+    }
+    EXPECT_TRUE(WaitFor([&] { return StateOfHost() == CopyState{}; }));
+}
+
+// Two windows paste the same files. When one of them has read everything, the other one may be between two files.
+TEST_F(NoRoomTest, WhatIsJustEndingIsNotGivenToTheNextOne)
+{
+    network.slow = false;
+    WriteAll(files / "a", "content");
+    second.clipboard.CopyFiles({files / "a"});
+    ASSERT_TRUE(GetsOffer(host, OneFile));
+    for (int i = 0; i < 30; ++i)
+    {
+        const auto fetch = host.clipboard.Look();
+        ASSERT_TRUE(fetch->WaitForList());
+        ASSERT_EQ(Read(fetch, 0), "content");
+        while (!fetch->IsOver()) std::this_thread::yield();
+        const auto next = host.clipboard.Look();
+        ASSERT_TRUE(next->WaitForList());
+        ASSERT_EQ(Read(next, 0), "content") << i;
+        // Whoever begins in the moment of its end knows it from Reader::IsLate. This is not about that.
+        while (!next->IsOver()) std::this_thread::yield();
+    }
+}
+
+TEST_F(NoRoomTest, ItGoesOnAfterABrokenNetwork)
+{
+    for (const auto& [from, to] : {std::pair{&second, &host}, std::pair{&host, &second}})
+    {
+        network.slow = true;
+        from->clipboard.CopyFiles({MakeLarge("large")});
+        if (to == &second) GoToSecond();
+        ASSERT_TRUE(GetsOffer(*to, CopyKind::Files));
+        const auto fetch = to->clipboard.Look();
+        auto reads = std::async(std::launch::async, [&, fetch] { return fetch->WaitForList() ? Read(fetch, 0) : "no list"; });
+        ASSERT_TRUE(WaitFor([&, fetch] { return fetch->State().percent > 0; }));
+        Break(fetch);
+        std::this_thread::sleep_for(300ms);
+        network.down = false;
+        EXPECT_TRUE(reads.get() == ReadAll(files / "large"));
+        EXPECT_EQ(OnTheDisk(*to), 0U);
+        ASSERT_NO_FATAL_FAILURE(WaitForSecond());
+    }
+}
 
 // Both at once: the direct way is closed, and the copy is not the last one any more.
 TEST_F(FirstIsBlockedTest, APasteAtTheMomentOfANewCopyGetsTheOldOne)

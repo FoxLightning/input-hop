@@ -43,6 +43,7 @@ struct CopyState
     CopyInfo getting = {};
     uint16_t current = 0; // Of getting.count, from 1 on.
     uint8_t percent = 0, waiting = 0;
+    bool broken = false; // The connection has ended, and it waits for a new one.
     CopyProblem problem = CopyProblem::None; // Of the last thing that was inserted there.
     bool operator==(const CopyState&) const = default;
 };
@@ -65,6 +66,8 @@ struct Place
     uint32_t address = 0;
     uint16_t port = 0;
 };
-Msg OfferMessage(const CopyInfo& info, Place place);
+// ahead: a text has to be there before somebody pastes it.
+Msg OfferMessage(const CopyInfo& info, Place place, bool ahead = false);
+bool IsAhead(const Msg& offer);
 CopyInfo OfferedCopy(const Msg& msg);
 Place OfferedPlace(const Msg& msg);

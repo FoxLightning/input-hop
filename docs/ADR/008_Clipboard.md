@@ -21,7 +21,7 @@
 9. **Passwords: the risk is accepted.** A copied password goes to the other computer like any other text. This has to be in [Security.md](../Security.md) in the same commit as the feature.
 10. **InputHop does not look for viruses.** A file can bring one in any other way too, and that is the job of the antivirus.
 11. **The computer that gets the data shows the progress with Cancel**: on Windows and KDE in the window of the system, on a Mac in a small window of InputHop, see [below](#what-the-computer-that-gets-the-files-shows).
-12. **Nothing is sent before the paste**, neither text nor pictures nor files. Until then the active computer only knows that there is a copy. Some programs look at the names and sizes of files earlier, see [below](#how-it-is-written).
+12. **Nothing is sent before the paste**, neither text nor pictures nor files. Since decision 26 there is a setting for text, and it is off. Until then the active computer only knows that there is a copy. Some programs look at the names and sizes of files earlier, see [below](#how-it-is-written).
 13. **A copy is a change of the clipboard, not the keys.** Then a copy from a menu counts too. What InputHop itself has put there does not count. Otherwise two computers would pass it to each other forever.
 14. **Two clients try both directions.** If the active one cannot connect to the other, the other connects to it. Then one open firewall of the two is enough. If neither works, the window says so. The data never takes the way through the host instead.
 15. **The computer with the copy gives it only to the one that the host has named.**
@@ -32,6 +32,10 @@
 20. **Short transfers show no progress.** Under half a second the column would only flicker.
 21. **If a transfer fails**, the row of the active computer says `Not inserted`, and the window says why.
 22. **The order:** plain text up to 1 MB with the new column and the direct connection first, then pictures, formatted text, files. And a setting that turns the clipboard off. Later the owner asked for the files first, so pictures and formatted text come last.
+23. **Files go straight to Explorer when the drive C: has little room**, see [below](#windows). Decided on 2027-01-02, after a large video had failed for that reason.
+24. **A transfer goes on after a broken connection**, see [below](#when-the-connection-breaks). Only the same paste: another paste after a failure begins with the file that was not complete from its start.
+25. **A program must not stand still for a text.** Decided on 2027-01-02. It waits two seconds at most. The text still comes, and the next paste has it at once. InputHop says so: on a Mac in its small window, elsewhere with a message next to the clock.
+26. **A setting sends text before it is pasted**, and it is off. Decided on 2027-01-02. With it a paste never waits: the text goes to the computer with the cursor as soon as that one hears about the copy. The price: a copied password goes there too, also if nobody pastes it. So only the user can turn it on. It is on the host and holds for all computers, like **Shared clipboard**. Files never go ahead.
 
 | Data | Common format |
 |---|---|
@@ -56,6 +60,7 @@ A new column between the status and the buttons, in the row of the host too. Her
 | `Copied 3 files` | the computer with the last copy, only one | nothing is being sent |
 | `Copying 3 files` | the same one | it is sending the data |
 | `Inserting 2/3 files 90%` | the active computer | it is getting the data |
+| `Connection lost, 90%` | the same one | its connection has broken, and it waits for a new one |
 
 - So usually at most two rows have something in this column, for more see [below](#twice-and-at-the-same-time). Afterwards the first one says `Copied 3 files` again, and the second one is empty.
 - `2/3` is the file that is on its way now. The percent are those of all bytes together, so they never go back.
@@ -89,7 +94,7 @@ The window on a Mac:
 
 On every system:
 
-- The progress comes when a transfer takes longer than a second. For text only a Mac shows it: on Windows and KDE the program just waits, at most 15 seconds.
+- The progress comes when a transfer takes longer than a second. For text only a Mac shows it: on Windows and KDE the program just waits, at most two seconds.
 - **Cancel** ends this transfer and deletes what has come so far. The next one begins.
 - It is the same when the host gets the data.
 
@@ -149,7 +154,7 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 | `Session` | the greeting, the keys and the proof of the code, for every connection. The first message says what the connection is for: the input or the clipboard. So both use the same port, 45871 |
 | `CopyRouter` | on the host: who has the last copy, and who may get it. The host is one of the computers, with the number 0 |
 | `SharedClipboard` | on every computer: tells the host about a copy, puts the promise of another computer into the clipboard, and gets the data when somebody pastes |
-| `Transfer` | one transfer over its own connection: the list, what is wanted of it, the blocks, a hash for every file |
+| `Transfer` | one transfer, mostly over one connection: the list, what is wanted of it, the blocks, a hash for every file. `Transfer.h` describes every message |
 | `FileList` | goes through the copied files, and checks the list on the other side |
 | `Clipboard.h` | what every system has to provide |
 
@@ -157,7 +162,11 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 
 **First the list, then the content.** Some programs look at the names without a paste: Explorer, and file managers on Linux. That brings only the names and sizes. The content begins to come when a program reads it.
 
+**A text ahead** is an ordinary fetch that nobody has asked for. So the window does not show it, and says nothing if it fails: then the paste tries again. The host says it with the offer, so the clients need no setting of their own.
+
 **Both directions.** The active computer tries to connect for one second. Then it asks the host, and the computer with the copy connects to it. What did not work is not tried again until the next connection with the host.
+
+**A copy without the host** is told when it is there again, if that takes less than a minute. Later somebody else may have copied something newer.
 
 **What cannot be sent is a copy too.** If somebody copies a picture, the text of another computer is not the last copy any more, and nothing can be pasted elsewhere. An emptied clipboard does not count: some programs take a password away after a while.
 
@@ -169,7 +178,21 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 
 **A paste at the moment of a new copy** still gets the old one: the computer with it keeps the old ticket for ten seconds.
 
-**What has come is kept until the next copy,** so the same paste again sends only what has changed. After Cancel it is deleted at once. After a broken connection the files that were complete stay, and the next paste goes on from there.
+**What has come is kept until the next copy,** so the same paste again sends only what has changed. After Cancel it is deleted at once. After a failure the files that were complete stay, and the next paste fetches only the others.
+
+### When the connection breaks
+
+The program that pastes only waits. Meanwhile the computer that had made the connection makes another one, every half a second for two minutes:
+
+- **It goes on from the right byte.** The list comes again first. If one of the files has another size or time now, the paste fails: half of a file must never be from another version. So the list has the time as exactly as the other computer knows it, not only in seconds: some programs save several times a second. And the hash at the end is that of the whole file, also of what came before the break.
+- **The computer with the copy remembers what it gives**, also after a newer copy or without the host: for a little longer than these two minutes, and for ten after the end. Otherwise a short break of the Wi-Fi, which takes both connections away, would end every transfer.
+- **Who comes back shows the ticket.** If that is the computer with the copy, also the number of the first connection. It comes from the greeting of both sides, and tells which of several pastes it is for.
+- **Who stops says so, and the other side answers.** That also holds when a file has changed, after Pause, after Cancel, and when InputHop ends. A connection that ends without these words has broken. Without the answer they may have been lost, and are said once more.
+- **Cancel works meanwhile,** in the window of the system or of InputHop.
+- After two minutes in which nothing has come the paste fails. Two minutes are enough for a router that starts again, and a program that waits longer looks as if it hangs.
+- Text does not go on: a program that asks for it stands still, and it comes within a moment anyway.
+- **If another computer is paused meanwhile,** the last copy gets a new ticket. Then a transfer whose connection breaks after that cannot go on, and says that the other computer does not have it any more. Pasting again works.
+- The first builds of 5.0.0 know nothing of it. So all computers need the same one.
 
 ### Windows
 
@@ -179,7 +202,20 @@ The clipboard gets an OLE data object. Text is `CF_UNICODETEXT`. Files are `File
 - **No `CF_HDROP` next to it.** Explorer would take that first and wait for all files without a window. The price: programs that only know paths, like Chrome, cannot paste these files.
 - **Every thread may call the object.** Otherwise COM refuses the call while Windows asks for the text for a program like Notepad, and nothing is inserted there. Word and Explorer would still work, so test with Notepad.
 - **The history of Windows (`Win+V`) and its cloud leave it out:** three marks are next to the data, `ExcludeClipboardContentFromMonitorProcessing` and two more.
-- Windows gives up after 30 seconds without the text, so InputHop gives up after 15.
+- Windows itself would wait 30 seconds for a text. InputHop answers after two: with the text, or with nothing. Firefox asks several times for one paste, and gets these two seconds only once.
+- **A list keeps its numbers while somebody uses it.** Explorer asks for each file by its place in the list. If the folder on the other computer has changed meanwhile, another list would put the content of one file under the name of another. So that paste fails, and InputHop puts a new promise into the clipboard for the next one.
+- **While the connection is broken, the window of Explorer does not hear its own Cancel:** it waits for the next bytes. So the menu of InputHop next to the clock has a Cancel too.
+
+**Files normally come to the disk twice.** InputHop writes them to `%LOCALAPPDATA%\InputHop\Clipboard`, and Explorer copies them from there. So a second paste sends nothing again. But a video of 20 GB needs 20 GB on C:, also if it goes to another drive, and 40 GB if it stays on C:.
+
+**With little room they go straight to Explorer.** InputHop compares the free space on C: with twice the size of the files, and counts what other transfers still need. Large files have to leave 1 GB free besides. If that is not there, nothing is written to C:
+
+- Explorer gets the bytes from the network through 17 MB of memory. If it stands still, because of Pause or a question, the other computer waits. Programs that read many files at once get about 80 MB for all together.
+- A second paste sends everything again, because nothing was kept.
+- If there is no room at the destination, Explorer says so itself.
+- The others do not need this. A Mac and Linux get files by their path, so these have to exist.
+
+Not taken: a file that grows at the destination, as a browser does it. Explorer does not tell where the user pastes.
 
 ### Mac
 
@@ -212,8 +248,9 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 | Part | State |
 |---|---|
 | The core: text and files, both directions, waiting in line, Cancel, checks | written. Tested with whole computers inside one program, on a Mac and on Linux |
-| Mac | written. Tested with a pasteboard of its own, never with a real Finder |
-| Windows | written, only built. Nothing of it has run |
+| Mac | written. Tested with a pasteboard of its own. The owner pasted 7 GB from Windows in a real Finder |
+| Windows | written. The owner pasted text from the Mac, and copied there what the Mac got. Files were never pasted there with success: C: was full |
+| Little room on C:, and going on after a broken connection | written and tested, never with a real Explorer |
 | Linux | written, and tried in KDE without a screen. Details are in the [Roadmap](../Roadmap.md#step-9-shared-clipboard) |
 | The column, the setting, the progress on a Mac | written |
 | Pictures, formatted text | not begun. A copy that has plain text too is sent as plain text |

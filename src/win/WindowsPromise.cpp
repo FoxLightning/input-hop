@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -157,14 +159,45 @@ private:
     std::atomic<size_t> m_next;
 };
 
+// Whether programs are reading files. Not every one of them says when its paste begins and ends.
+class Use
+{
+public:
+    void Begin() { ++m_streams; }
+    // Somebody has asked for a file, and may have got only an error.
+    void Touch() { m_last = GetTickCount64(); }
+    void End()
+    {
+        Touch();
+        --m_streams;
+    }
+    // Whoever has read something has said that this was all.
+    void Forget()
+    {
+        if (!m_streams) m_last = 0;
+    }
+    // Also between two files: the program may ask its user something.
+    [[nodiscard]] bool IsGoingOn() const { return m_streams > 0 || (m_last && GetTickCount64() - m_last < BetweenFilesMs); }
+
+private:
+    static constexpr ULONGLONG BetweenFilesMs = 60'000;
+    std::atomic<int> m_streams{0};
+    std::atomic<ULONGLONG> m_last{0};
+};
+
 // One file, read from the private folder while it still arrives.
 class FileStream final : public ComObject<IStream>
 {
 public:
-    FileStream(std::shared_ptr<Fetch> fetch, size_t entry)
-        : m_fetch(std::move(fetch)), m_entry(entry), m_about(m_fetch->Entries()[entry])
+    FileStream(std::shared_ptr<Fetch> fetch, size_t entry, std::shared_ptr<Use> use)
+        : m_fetch(std::move(fetch)), m_entry(entry), m_about(m_fetch->Entries()[entry]), m_use(std::move(use))
     {
+        m_use->Begin();
+        if (m_fetch->IsDirect(entry)) m_reader = std::make_unique<Fetch::Reader>(m_fetch, entry);
     }
+
+    // See Fetch::Reader.
+    [[nodiscard]] bool IsLate() const { return m_reader && m_reader->IsLate(); }
 
     // Less than asked for means the end of the file, so this waits for all of it. Explorer asks for 256 KB at a time.
     HRESULT STDMETHODCALLTYPE Read(void* to, ULONG size, ULONG* done) override
@@ -174,6 +207,14 @@ public:
         const std::scoped_lock lock(m_mutex);
         const auto wanted = static_cast<DWORD>(std::min<uint64_t>(size, m_about.size - m_at));
         if (wanted == 0) return size == 0 ? S_OK : S_FALSE;
+        if (m_reader)
+        {
+            // There is no room for it on the disk.
+            if (!m_reader->Read(m_at, to, wanted)) return ToResult(m_fetch->Problem());
+            m_at += wanted;
+            if (done) *done = wanted;
+            return wanted == size ? S_OK : S_FALSE;
+        }
         if (!m_fetch->WaitFor(m_entry, m_at + wanted)) return ToResult(m_fetch->Problem());
         if (m_file == INVALID_HANDLE_VALUE)
             m_file = CreateFileW(m_fetch->PathOf(m_entry).c_str(), GENERIC_READ,
@@ -250,12 +291,15 @@ private:
     ~FileStream() override
     {
         if (m_file != INVALID_HANDLE_VALUE) CloseHandle(m_file);
+        m_use->End();
     }
     void* Base(REFIID id) override { return id == __uuidof(ISequentialStream) ? static_cast<ISequentialStream*>(this) : nullptr; }
 
     const std::shared_ptr<Fetch> m_fetch;
     const size_t m_entry;
     const FileEntry m_about;
+    const std::shared_ptr<Use> m_use;
+    std::unique_ptr<Fetch::Reader> m_reader; // Null if it comes to the disk.
     std::mutex m_mutex; // The calls come one after another, but on different threads.
     uint64_t m_at = 0;
     HANDLE m_file = INVALID_HANDLE_VALUE;
@@ -264,7 +308,8 @@ private:
 class Promise final : public ComObject<IDataObject, IDataObjectAsyncCapability>
 {
 public:
-    Promise(const CopyInfo& info, SystemClipboard::GetCopy get) : m_isText(info.kind == CopyKind::Text), m_get(std::move(get))
+    Promise(const CopyInfo& info, SystemClipboard::GetCopy get, std::function<void(IDataObject*)> onOutdated)
+        : m_isText(info.kind == CopyKind::Text), m_get(std::move(get)), m_onOutdated(std::move(onOutdated))
     {
         const Formats& f = Known();
         const auto add = [&](CLIPFORMAT format, DWORD medium = TYMED_HGLOBAL)
@@ -289,7 +334,11 @@ public:
         if (wanted->cfFormat == CF_UNICODETEXT)
         {
             const std::shared_ptr<Fetch> fetch = m_get(true);
-            if (!fetch->WaitForAll()) return ToResult(fetch->Problem());
+            if (!fetch->WaitForAll(fetch->PatienceLeft()))
+            {
+                if (fetch->SetLate()) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+                if (fetch->Failed()) return ToResult(fetch->Problem());
+            }
             const std::wstring text = ToWindowsText(fetch->Text());
             return ToMedium(text.c_str(), (text.size() + 1) * sizeof(wchar_t), *medium);
         }
@@ -336,7 +385,10 @@ public:
     }
     HRESULT STDMETHODCALLTYPE StartOperation(IBindCtx*) override
     {
-        ++m_pastes;
+        const std::scoped_lock lock(m_mutex);
+        // An earlier paste or somebody who only looked had this list, and the files may be others now.
+        if (!m_pastes++ && !m_use->IsGoingOn()) m_isOldList = true;
+        HoldList();
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE InOperation(BOOL* running) override
@@ -347,9 +399,19 @@ public:
     }
     HRESULT STDMETHODCALLTYPE EndOperation(HRESULT result, IBindCtx*, DWORD) override
     {
-        // Another paste of the same copy may still wait for the files.
-        if (--m_pastes > 0 || SUCCEEDED(result)) return S_OK;
-        if (const std::shared_ptr<Fetch> fetch = Listed()) fetch->Cancel();
+        std::shared_ptr<Fetch> fetch;
+        {
+            const std::scoped_lock lock(m_mutex);
+            // Another paste of the same copy may still wait for the files.
+            if (--m_pastes > 0) return S_OK;
+            m_use->Forget();
+            HoldList();
+            fetch = m_listed;
+        }
+        if (!fetch) return S_OK;
+        // The user may have left out some of the files.
+        if (SUCCEEDED(result)) fetch->LeaveRest();
+        else fetch->Cancel();
         return S_OK;
     }
 
@@ -357,14 +419,21 @@ private:
     HRESULT GetList(STGMEDIUM& medium)
     {
         // Also comes without a paste: Explorer looks at the names when somebody opens a menu. So no content yet.
-        std::shared_ptr<Fetch> fetch = m_pastes > 0 ? Listed() : nullptr;
-        // While somebody pastes, the numbers of the files must not change under it.
+        std::shared_ptr<Fetch> fetch;
+        {
+            const std::scoped_lock lock(m_mutex);
+            if (m_pastes > 0 && !m_isOldList) fetch = m_listed;
+        }
         if (!fetch || fetch->Failed()) fetch = m_get(false);
         if (!fetch->WaitForList()) return ToResult(fetch->Problem());
         const std::vector<FileEntry>& entries = fetch->Entries();
         {
             const std::scoped_lock lock(m_mutex);
-            m_listed = fetch;
+            // While somebody pastes, the numbers of the files must not change under it: it would get another file under this name.
+            // Only now: meanwhile somebody else may have got a list.
+            const bool isInUse = m_listed && !m_isOldList && (m_pastes > 0 || m_use->IsGoingOn());
+            if (isInUse && !AreSame(*m_listed, *fetch)) return Outdated();
+            SetList(fetch);
         }
         std::vector<BYTE> data(sizeof(UINT) + entries.size() * sizeof(FILEDESCRIPTORW));
         const auto count = static_cast<UINT>(entries.size());
@@ -397,25 +466,107 @@ private:
         // Programs that read every format ask for -1. That must not start a transfer.
         if (index < 0) return DV_E_LINDEX;
         // The number belongs to the last list.
-        const std::shared_ptr<Fetch> fetch = Listed();
+        std::shared_ptr<Fetch> fetch;
+        {
+            const std::scoped_lock lock(m_mutex);
+            fetch = m_listed;
+            // From now on it must not change, also if the program had it before it said that its paste begins. Who says that also
+            // says when it ends.
+            m_isOldList = false;
+            if (!m_pastes) m_use->Touch();
+        }
         if (!fetch) return DV_E_LINDEX;
         const auto entry = static_cast<size_t>(index);
         if (entry >= fetch->Entries().size() || fetch->Entries()[entry].folder) return DV_E_LINDEX;
+        // Somebody tries again after an error, or there was no room for the files and they have to come once more.
+        const bool isHere = !fetch->IsDirect(entry) && fetch->Look(entry, fetch->Entries()[entry].size) == Arrival::Yes;
+        const bool isOver = fetch->Failed() ? fetch->Problem() != CopyProblem::Cancelled : fetch->IsDirect(entry);
+        if (fetch->Ended() && isOver && !isHere)
+            if (const HRESULT hr = GetAgain(fetch, index); hr != S_OK) return hr;
+        auto* stream = new FileStream(fetch, entry, m_use); // Waits only in Read.
+        // Another paste of the same files has just ended, and with small files the next one may do the same.
+        for (int i = 0; i < MaxLate && stream->IsLate() && !fetch->Failed(); ++i)
+        {
+            stream->Release();
+            if (const HRESULT hr = GetAgain(fetch, index); hr != S_OK) return hr;
+            stream = new FileStream(fetch, entry, m_use);
+        }
         medium.tymed = TYMED_ISTREAM;
-        medium.pstm = new FileStream(fetch, entry); // Waits only in Read.
+        medium.pstm = stream;
         return S_OK;
     }
 
-    [[nodiscard]] std::shared_ptr<Fetch> Listed()
+    HRESULT GetAgain(std::shared_ptr<Fetch>& fetch, LONG index)
     {
+        {
+            // If the other computer has gone, every attempt takes some seconds. After "Skip" all others come one after another.
+            // But if the same file comes again, and not at once, somebody has pressed "Try again".
+            const std::scoped_lock lock(m_mutex);
+            const ULONGLONG now = GetTickCount64();
+            if (m_failure && now - m_failure->at < SameFailureMs)
+            {
+                if (index != m_failure->index)
+                {
+                    m_failure->index = index;
+                    m_failure->answered = now;
+                }
+                if (now - m_failure->answered < SecondAttemptMs) return ToResult(m_failure->problem);
+            }
+        }
+        const std::shared_ptr<Fetch> again = m_get(false);
+        const bool isThere = again->WaitForList();
         const std::scoped_lock lock(m_mutex);
-        return m_listed;
+        if (!isThere)
+        {
+            const ULONGLONG now = GetTickCount64();
+            m_failure = {.index = index, .problem = again->Problem(), .at = now, .answered = now};
+            return ToResult(m_failure->problem);
+        }
+        m_failure.reset();
+        if (!AreSame(*fetch, *again)) return Outdated();
+        SetList(again);
+        fetch = again;
+        return S_OK;
     }
+
+    HRESULT Outdated()
+    {
+        if (m_onOutdated) m_onOutdated(this);
+        return ToResult(CopyProblem::Changed);
+    }
+
+    // Every file has still the same number.
+    static bool AreSame(const Fetch& one, const Fetch& other)
+    {
+        return std::ranges::equal(one.Entries(), other.Entries(), IsUnchanged);
+    }
+
+    // These two need m_mutex.
+    void SetList(const std::shared_ptr<Fetch>& fetch)
+    {
+        m_listed = fetch;
+        m_isOldList = false;
+        HoldList();
+    }
+    void HoldList() { m_hold = m_pastes > 0 && m_listed ? std::make_unique<Fetch::Hold>(m_listed) : nullptr; }
 
     const bool m_isText;
     const SystemClipboard::GetCopy m_get;
+    const std::function<void(IDataObject*)> m_onOutdated;
     std::mutex m_mutex;
     std::shared_ptr<Fetch> m_listed; // The list that Explorer has got last.
+    bool m_isOldList = false; // From before this paste.
+    std::unique_ptr<Fetch::Hold> m_hold; // Of that one, while somebody pastes.
+    struct Failure
+    {
+        LONG index = 0; // Of the file that was asked for last.
+        CopyProblem problem{};
+        ULONGLONG at = 0, answered = 0; // The attempt, and the answer for this file.
+    };
+    static constexpr int MaxLate = 10;
+    static constexpr ULONGLONG SameFailureMs = 30'000, SecondAttemptMs = 500;
+    std::optional<Failure> m_failure; // Of the last attempt to get the files once more.
+    const std::shared_ptr<Use> m_use = std::make_shared<Use>();
     std::vector<FORMATETC> m_formats; // Changes only in the constructor.
     std::atomic<int> m_pastes{0};
 };
@@ -427,4 +578,7 @@ UINT OwnClipboardFormat()
     return format;
 }
 
-IDataObject* MakePromise(const CopyInfo& info, SystemClipboard::GetCopy get) { return new Promise(info, std::move(get)); }
+IDataObject* MakePromise(const CopyInfo& info, SystemClipboard::GetCopy get, std::function<void(IDataObject*)> onOutdated)
+{
+    return new Promise(info, std::move(get), std::move(onOutdated));
+}

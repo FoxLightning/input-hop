@@ -175,6 +175,10 @@ TEST(TextsTest, SaysWhatIsWithTheClipboard)
     EXPECT_EQ(CopyText(state), L"Inserting folder 90%");
     state.getting = {CopyKind::Files, 1};
     EXPECT_EQ(CopyText(state), L"Inserting 1 file 90%");
+    state.broken = true;
+    EXPECT_EQ(CopyText(state), L"Connection lost, 90%");
+    state.getting = {};
+    EXPECT_EQ(CopyText(state), L"Copied folder") << "nothing is inserted there any more";
 }
 
 TEST(TextsTest, SaysWhyNothingWasInserted)
@@ -220,5 +224,7 @@ TEST(TextsTest, TheProgressSaysWhereItComesFrom)
     state.waiting = 0;
     EXPECT_EQ(WaitingText(state), L"");
     EXPECT_EQ(ProgressText(state, L""), L"Inserting 2/3 files");
+    state.broken = true;
+    EXPECT_EQ(ProgressText(state, L"second-pc"), L"Connection lost. Trying again...");
 }
 }

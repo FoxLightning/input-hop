@@ -57,10 +57,18 @@ std::wstring CopyProblemText(const CopyState& own, const std::vector<ClientState
 // For the small window on the computer that gets something: what, from where, and what else is waiting.
 std::wstring ProgressText(const CopyState& state, const std::wstring& from);
 std::wstring WaitingText(const CopyState& state);
-// Only a Mac needs these: a program there does not wait long.
+// Only a Mac needs these: Finder does not wait long.
 constexpr const wchar_t* LateText = L"When it is ready, paste once more.";
 constexpr const wchar_t* ReadyText = L"It is here now. Paste once more.";
+// No program waits long for a text. The others say this next to the clock.
+constexpr const wchar_t* ReadyTextText = L"The copied text is here now. Paste once more.";
 constexpr const wchar_t* ShareClipboardText = L"Shared clipboard";
+constexpr const wchar_t* TextAheadText = L"Send text before it is pasted";
+constexpr const wchar_t* TextAheadHintText =
+    L"A paste never waits then. But a copied password goes to the computer with the cursor too, even if nobody pastes it there.";
+// Only Windows: elsewhere the window with the progress has a button that always works.
+constexpr const wchar_t* BrokenHintText =
+    L"The connection has ended. Inserting goes on when it is back. To cancel: right-click the icon next to the clock.";
 constexpr const wchar_t* CancelText = L"Cancel";
 
 // The updates. offer: what the channel has. state: of this computer.

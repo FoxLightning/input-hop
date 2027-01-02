@@ -14,7 +14,9 @@
 // For a thread with OleInitialize. Any thread may use the object: Explorer reads the files on threads of COM, so that a read that
 // waits for the network holds up nobody else. Older programs like Notepad ask through the thread that has put the object into
 // the clipboard, and then that one waits.
-IDataObject* MakePromise(const CopyInfo& info, SystemClipboard::GetCopy get);
+// onOutdated: the files are others on the other computer now, but somebody may still use the old list. So this object keeps it,
+// and for the next paste another one has to take its place. Called with this object on any thread, and must not wait.
+IDataObject* MakePromise(const CopyInfo& info, SystemClipboard::GetCopy get, std::function<void(IDataObject*)> onOutdated = {});
 
 // Marks everything that InputHop has put into the clipboard.
 UINT OwnClipboardFormat();

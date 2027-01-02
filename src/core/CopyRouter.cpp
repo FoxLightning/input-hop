@@ -100,7 +100,11 @@ void CopyRouter::Forget()
         source->computer.post(grant);
     }
     for (Member& member : m_members)
-        if (member.offered == m_copy->ticket) member.before = member.offered;
+    {
+        if (member.offered != m_copy->ticket) continue;
+        member.before = member.offered;
+        member.calledBefore = member.called;
+    }
     m_late = std::exchange(m_copy, std::nullopt);
     m_lateUntil = std::chrono::steady_clock::now() + LateTime;
 }
@@ -113,6 +117,14 @@ void CopyRouter::TakeCopy(Member& from, const Msg& msg)
         // It is still the last copy of all computers, only nobody else can have it. But an empty clipboard is no copy: some
         // programs take a password away again after a while.
         if (m_copy && (info.count || m_copy->from == from.computer.number)) Forget();
+        if (!info.count) return;
+        // Until it knows that the host has heard of it, it ignores every offer.
+        from.computer.post(TicketMessage(MsgType::Ticket, 0));
+        Msg grant;
+        grant.type = MsgType::Grant;
+        grant.x = 1;
+        grant.y = msg.y;
+        from.computer.post(grant);
         return;
     }
     Forget();
@@ -131,8 +143,9 @@ void CopyRouter::PassCall(Member& from, uint64_t ticket)
     if (!late && (!m_copy || ticket != m_copy->ticket || from.offered != ticket)) return;
     if (from.computer.number != Host && !from.computer.port) return;
     // Each one makes the other computer go through its files. Nobody needs more than one for a paste.
-    if (now - from.called < CallInterval) return;
-    from.called = now;
+    auto& called = late ? from.calledBefore : from.called;
+    if (now - called < CallInterval) return;
+    called = now;
     Msg call;
     call.type = MsgType::Call;
     call.x = static_cast<int32_t>(from.computer.address);
@@ -155,10 +168,10 @@ void CopyRouter::Offer()
         // The source may have found a port only now.
         if (gets && (member.offered == m_copy->ticket ? member.port != port : c.active))
         {
-            member.offered = m_copy->ticket;
+            if (std::exchange(member.offered, m_copy->ticket) != m_copy->ticket) member.called = {};
             member.port = port;
             c.post(TicketMessage(MsgType::Ticket, m_copy->ticket));
-            c.post(OfferMessage(m_copy->info, {source->computer.address, port}));
+            c.post(OfferMessage(m_copy->info, {source->computer.address, port}, m_textAhead));
         }
         else if (member.offered && (!gets || member.offered != m_copy->ticket))
         {

@@ -37,11 +37,12 @@ enum class MsgType : uint8_t {
     // the copy. x and y: the ticket.
     Ticket,
     // The ticket is for the copy with the number x. Without a ticket: give nothing to anybody any more, and end what is going on.
-    // Or x = 1: there is a newer copy elsewhere, and only who has pasted just before that may still have this one.
+    // Or x = 1: there is a newer copy, and only who has pasted just before that may still have this one. Then y is the number of
+    // the newer one if it was made here and cannot be sent, like a picture, otherwise 0.
     Grant,
     // The ticket is for a copy on another computer. a: CopyKind; x: its address, 0: the host itself; y: how many << 16 | its
-    // port, 0: it has to be called. Without a ticket: what was offered is gone. Then x = 1: this computer was paused, and what
-    // it is getting ends too.
+    // port, 0: it has to be called; b = 1: fetch it now, see Settings::textAhead. Without a ticket: what was offered is gone. Then
+    // x = 1: this computer was paused, and what it is getting ends too.
     Offer,
 };
 

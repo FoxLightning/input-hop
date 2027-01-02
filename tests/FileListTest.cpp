@@ -111,8 +111,10 @@ TEST_F(FindFilesTest, FindsAFile)
     Write(files / "a.txt", "content");
     fs::last_write_time(files / "a.txt", FromSeconds(1'000'000'000));
     const CopyList list = Find({files / "a.txt"});
-    EXPECT_THAT(list.entries,
-                ElementsAre(FileEntry{.path = "a.txt", .folder = false, .program = false, .size = 7, .changed = 1'000'000'000}));
+    EXPECT_THAT(
+        list.entries,
+        ElementsAre(FileEntry{
+            .path = "a.txt", .size = 7, .changed = 1'000'000'000, .stamp = StampOf(fs::last_write_time(files / "a.txt"))}));
     EXPECT_EQ(list.info, (CopyInfo{CopyKind::Files, 1}));
     EXPECT_EQ(list.leftOut, 0U);
     EXPECT_THAT(places, ElementsAre(files / "a.txt"));
@@ -638,8 +640,26 @@ CopyList Example()
             .leftOut = 70'000,
             .entries = {{.path = "a.txt", .folder = false, .program = false, .size = 7, .changed = 1'700'000'000},
                         {.path = "\U0001F600", .folder = true, .program = false, .size = 0, .changed = -5},
-                        {.path = "\U0001F600/run", .folder = false, .program = true, .size = UINT64_MAX, .changed = INT64_MIN},
+                        {.path = "\U0001F600/run",
+                         .folder = false,
+                         .program = true,
+                         .size = UINT64_MAX,
+                         .changed = INT64_MIN,
+                         .stamp = INT64_MAX},
                         {.path = "", .folder = true, .program = true, .size = 0, .changed = INT64_MAX}}};
+}
+
+// Another program may write something into the folder at any time.
+TEST(FileListTest, AFolderIsTheSameWithSomethingNewInIt)
+{
+    const FileEntry folder{.path = "f", .folder = true, .changed = 1, .stamp = 1};
+    EXPECT_TRUE(IsUnchanged(folder, {.path = "f", .folder = true, .changed = 2, .stamp = 2}));
+    EXPECT_FALSE(IsUnchanged(folder, {.path = "g", .folder = true, .changed = 1, .stamp = 1}));
+    EXPECT_FALSE(IsUnchanged(folder, {.path = "f", .changed = 1, .stamp = 1}));
+    const FileEntry file{.path = "f", .size = 3, .changed = 1, .stamp = 1};
+    EXPECT_TRUE(IsUnchanged(file, file));
+    EXPECT_FALSE(IsUnchanged(file, {.path = "f", .size = 3, .changed = 1, .stamp = 2}));
+    EXPECT_FALSE(IsUnchanged(file, {.path = "f", .size = 4, .changed = 1, .stamp = 1}));
 }
 
 TEST(PackTest, ComesOutAsItWentIn)
@@ -658,13 +678,16 @@ TEST(PackTest, TheFormatStaysTheSame)
     const CopyList list{.info = {CopyKind::Folder, 0x0102},
                         .from = "pc",
                         .leftOut = 3,
-                        .entries = {{.path = "f", .folder = true, .program = false, .size = 0, .changed = -1},
-                                    {.path = "f/a", .folder = false, .program = true, .size = 0x0A0B, .changed = 1}}};
-    EXPECT_THAT(ListToBytes(list),
-                testing::ElementsAreArray(std::vector<uint8_t>{
-                    3, 2, 1,   2,   0,   'p', 'c',  3,    0, 0, 0, 2, 0,    0,    0, //
-                    1, 0, 'f', 1,   0,   0,   0,    0,    0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, //
-                    3, 0, 'f', '/', 'a', 2,   0x0B, 0x0A, 0, 0, 0, 0, 0,    0,    1,    0,    0,    0,    0,    0,    0, 0}));
+                        .entries = {{.path = "f", .folder = true, .changed = -1, .stamp = 0x0102030405060708},
+                                    {.path = "f/a", .program = true, .size = 0x0A0B, .changed = 1, .stamp = -2}}};
+    EXPECT_THAT(ListToBytes(list), testing::ElementsAreArray(std::vector<uint8_t>{
+                                       // clang-format off
+                    3, 2, 1, 2, 0, 'p', 'c', 3, 0, 0, 0, 2, 0, 0, 0,
+                    1, 0, 'f', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 8, 7, 6, 5, 4, 3, 2, 1,
+                    3, 0, 'f', '/', 'a', 2, 0x0B, 0x0A, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+                    0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+                                       // clang-format on
+                                   }));
 }
 
 TEST(PackTest, TheNameOfTheComputerIsCleaned)

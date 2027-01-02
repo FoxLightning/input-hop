@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -7,6 +8,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -30,6 +32,8 @@ public:
     {
         Put({CopyKind::Files, static_cast<uint16_t>(files.size())}, {}, files);
     }
+    // What was copied is not there when somebody wants to read it.
+    void Lose(bool lost = true) { m_lost = lost; }
     void CopySomethingElse() { Put({CopyKind::None, 1}, {}, {}); }
     void Clear() { Put({}, {}, {}); }
 
@@ -53,6 +57,9 @@ public:
     }
 
     std::atomic<int> reads{0}; // How often something was read here.
+    std::atomic<bool> keeps{true}; // False: there is no room for files.
+    mutable std::atomic<uint64_t> othersNeed{0};
+    std::atomic<std::chrono::milliseconds> readTakes{};
 
     void Watch(std::function<void(const CopyInfo&)> onCopy) override
     {
@@ -68,11 +75,12 @@ public:
     {
         ++reads;
         const std::scoped_lock lock(m_mutex);
-        return m_own.kind == CopyKind::Text ? std::optional(m_text) : std::nullopt;
+        return m_own.kind == CopyKind::Text && !m_lost ? std::optional(m_text) : std::nullopt;
     }
     std::vector<std::filesystem::path> ReadFiles() override
     {
         ++reads;
+        std::this_thread::sleep_for(readTakes.load());
         const std::scoped_lock lock(m_mutex);
         return m_files;
     }
@@ -86,6 +94,11 @@ public:
     {
         const std::scoped_lock lock(m_mutex);
         m_get = {};
+    }
+    [[nodiscard]] bool KeepsFiles(uint64_t /*size*/, uint64_t others) const override
+    {
+        othersNeed = others;
+        return keeps;
     }
     [[nodiscard]] std::filesystem::path Folder() const override { return m_folder; }
 
@@ -109,6 +122,7 @@ private:
     GetCopy m_get;
     CopyInfo m_own, m_offered;
     std::string m_text;
+    std::atomic<bool> m_lost{false};
     std::vector<std::filesystem::path> m_files;
     const std::filesystem::path m_folder =
         std::filesystem::temp_directory_path() / ("InputHopTest-" + std::to_string(std::random_device()()));

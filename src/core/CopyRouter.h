@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -30,6 +31,8 @@ public:
     // All who are there now. Can be called again and again: only what has changed is told.
     // True if the window has to show something new.
     bool SetComputers(const std::vector<Computer>& computers);
+    // See Settings::textAhead. From the next offer on.
+    void SetTextAhead(bool ahead) { m_textAhead = ahead; }
     // A message from this computer. True if the window has to show something new.
     bool Handle(uint32_t from, const Msg& msg);
     [[nodiscard]] CopyState StateOf(uint32_t number) const;
@@ -41,7 +44,7 @@ private:
         uint64_t offered = 0; // The ticket that it knows.
         uint64_t before = 0;  // The one that it knew until there was a newer copy.
         uint16_t port = 0; // Of the source, as it was told then.
-        std::chrono::steady_clock::time_point called = {}; // When it has last called the source.
+        std::chrono::steady_clock::time_point called = {}, calledBefore = {}; // When it has last called the source of each.
         CopyState state;
     };
     struct LastCopy
@@ -60,6 +63,7 @@ private:
     void GiveTicket();
     void Offer();
 
+    std::atomic<bool> m_textAhead{false};
     mutable std::mutex m_mutex;
     std::vector<Member> m_members;
     std::optional<LastCopy> m_copy;

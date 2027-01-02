@@ -69,7 +69,12 @@ public:
     // Those who have another version and can update themselves.
     void UpdateClients();
     // Off: no computer gets what another one has copied.
-    void SetClipboard(bool on) { m_clipboardOn = on; }
+    void SetClipboard(bool on)
+    {
+        if (!on) m_clipboardWasOff = true;
+        m_clipboardOn = on;
+    }
+    void SetTextAhead(bool ahead) { m_router.SetTextAhead(ahead); }
     // From the clipboard of this computer.
     void HandleClipboard(const Msg& msg);
     // What is with the clipboard of this computer.
@@ -99,7 +104,7 @@ private:
     HostInput m_input;
     std::atomic<uint32_t> m_active{0}; // The connection that has the cursor, or 0.
     CopyRouter m_router;
-    std::atomic<bool> m_clipboardOn{true};
+    std::atomic<bool> m_clipboardOn{true}, m_clipboardWasOff{false}; // Since the last look. It may be on again already.
     std::atomic<int> m_transfers{0}; // Connections that are only for the clipboard.
 
     mutable std::mutex m_mutex; // For the next seven. Nothing slow happens while it is locked.

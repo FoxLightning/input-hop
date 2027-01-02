@@ -182,6 +182,7 @@ const wchar_t* PauseText(bool paused) { return paused ? L"Resume" : L"Pause"; }
 
 std::wstring CopyText(const CopyState& state)
 {
+    if (state.getting.kind != CopyKind::None && state.broken) return L"Connection lost," + PercentText(state);
     if (state.getting.kind != CopyKind::None)
         return GettingText(state) + PercentText(state) + (state.waiting ? L", +" + std::to_wstring(state.waiting) : L"");
     if (state.giving.kind != CopyKind::None) return L"Copying " + CountText(state.giving);
@@ -229,6 +230,7 @@ std::wstring CopyProblemText(const CopyState& own, const std::vector<ClientState
 
 std::wstring ProgressText(const CopyState& state, const std::wstring& from)
 {
+    if (state.broken) return L"Connection lost. Trying again...";
     return GettingText(state) + (from.empty() ? L"" : L" from " + from);
 }
 

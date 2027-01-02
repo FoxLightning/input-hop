@@ -28,6 +28,7 @@ public:
     void Withdraw() override;
     // Explorer takes the names from the list.
     [[nodiscard]] bool NeedsNames() const override { return false; }
+    [[nodiscard]] bool KeepsFiles(uint64_t size, uint64_t others) const override;
     [[nodiscard]] std::filesystem::path Folder() const override { return m_folder; }
 
 private:
@@ -36,6 +37,8 @@ private:
     void Post(UINT message) const;
     [[nodiscard]] bool IsOurs() const;
     void Prepare();
+    void Renew(const IDataObject* outdated);
+    [[nodiscard]] IDataObject* Make() const;
     void TryPut();
     void TakeAway();
     void Look();
@@ -65,5 +68,6 @@ private:
     // Only for the clipboard thread.
     IDataObject* m_current = nullptr; // The pointer that OleSetClipboard got: OleIsCurrentClipboard compares it.
     IDataObject* m_waiting = nullptr; // The next one, until the clipboard is free.
+    std::optional<Next> m_promised; // What the last one of these was made of.
     int m_putTries = 0, m_lookTries = 0;
 };

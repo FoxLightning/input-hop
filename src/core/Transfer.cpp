@@ -13,12 +13,21 @@ namespace fs = std::filesystem;
 
 namespace
 {
-enum class FrameType : uint32_t { Ask = 1, List, Want, Wait, Block, End, Skip, Fail };
+enum class FrameType : uint32_t { Ask = 1, List, Want, Wait, Block, End, Skip, Fail, Part };
 
 constexpr size_t BlockSize = 256 * 1024;
 constexpr size_t MaxListSize = 64 << 20;
 constexpr size_t MaxWantSize = (MaxEntries + 7) / 8;
-constexpr std::chrono::milliseconds NewsInterval{250}, TurnInterval{20};
+constexpr std::chrono::milliseconds NewsInterval{250}, TurnInterval{20}, LookInterval{50};
+// For a program that reads a file while it comes: a piece for it is checked before it gets it. Ahead: so much is asked for before
+// it is needed, but only for what was read last, and not if that much lies in the memory already for all files together.
+constexpr uint32_t PieceSize = 1 << 20;
+constexpr uint64_t Ahead = 16 << 20, MostAhead = 64 << 20;
+// On their way at the same time. Few enough that they always fit into the connection: then both sides never wait for each other.
+constexpr size_t MostPieces = 32;
+// Nobody reads any more, but something was never read: the program may have left it out, or it asks its user something. The second
+// one: it has said that the paste is still going on. But it may also have crashed.
+constexpr std::chrono::minutes ReadersPause{1}, LongestQuestion{30};
 
 struct FrameHead
 {
@@ -31,8 +40,19 @@ struct AskData
 {
     uint8_t ticket[8];
     AskRole role;
+    uint8_t first[8]; // Only for AskRole::Again.
 };
-static_assert(sizeof(AskData) == 9, "wire format");
+static_assert(sizeof(AskData) == 17, "wire format");
+constexpr size_t ShortAskSize = 9;
+
+// Of the entry with this number in the list.
+struct PartData
+{
+    uint64_t from, size;
+    uint32_t entry;
+    uint32_t whole; // 1: the hash at the end is that of the file from its start.
+};
+static_assert(sizeof(PartData) == 24, "wire format");
 
 bool SendFrame(Session& session, FrameType type, const uint8_t* data = nullptr, size_t size = 0)
 {
@@ -78,118 +98,208 @@ CopyProblem ToProblem(const Frame& frame)
     return static_cast<CopyProblem>(number);
 }
 
-bool GiveText(Session& session, const std::string& text, const std::function<void()>& onBlock)
+// What a file or a part of it has led to. Empty: go on.
+using GiveStep = std::optional<GiveEnd>;
+
+// The other side reads the last words, answers with End and ends the connection. What still comes from it before that is for
+// nobody, but has to be read: if a connection is closed with something unread in it, the last words may get lost.
+// False if there was no answer: then it may not have heard them.
+bool WaitForTheEnd(Session& session, size_t maxSize)
+{
+    Frame frame;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(SilenceMs);
+    while (ReceiveFrame(session, frame, maxSize) && std::chrono::steady_clock::now() < until)
+        if (frame.type == FrameType::End) return true;
+    return false;
+}
+
+// This computer does not give any more. Without this the other side would wait for another connection.
+GiveEnd StopGiving(Session& session)
+{
+    RefuseToGive(session, CopyProblem::Lost);
+    return GiveEnd::Done;
+}
+
+GiveStep GiveText(Session& session, const std::string& text, const std::function<void()>& onBlock)
 {
     const auto* const data = reinterpret_cast<const uint8_t*>(text.data());
     Hash hash;
     hash.Add(data, text.size());
     for (size_t at = 0; at < text.size(); at += BlockSize)
     {
-        if (!SendFrame(session, FrameType::Block, data + at, std::min(BlockSize, text.size() - at))) return false;
+        if (!SendFrame(session, FrameType::Block, data + at, std::min(BlockSize, text.size() - at))) return GiveEnd::Broken;
         onBlock();
     }
     const Key256 end = hash.Finish();
-    return SendFrame(session, FrameType::End, end.data(), end.size());
+    if (!SendFrame(session, FrameType::End, end.data(), end.size())) return GiveEnd::Broken;
+    return {};
 }
 
-bool GiveFile(Session& session, const FileEntry& entry, const fs::path& place, std::vector<uint8_t>& block,
-              const std::function<void()>& onBlock)
+struct Range
 {
+    uint64_t from = 0, size = 0;
+    bool whole = false; // See PartData.
+};
+
+GiveStep GiveFile(Session& session, const FileEntry& entry, const fs::path& place, const Range& range,
+                  std::vector<uint8_t>& block, const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+{
+    const auto fail = [&](CopyProblem problem) { return RefuseToGive(session, problem) ? GiveEnd::Done : GiveEnd::Silent; };
     std::error_code error;
     const fs::file_time_type before = fs::last_write_time(place, error);
     std::ifstream in(place, std::ios::binary);
-    if (error || !in) return SendFrame(session, FrameType::Skip);
-    // Better now than after ten gigabytes.
-    if (ToSeconds(before) != entry.changed)
+    if (error || !in)
     {
-        SendFail(session, CopyProblem::Changed);
-        return false;
+        if (!SendFrame(session, FrameType::Skip)) return GiveEnd::Broken;
+        return {};
     }
+    // Better now than after ten gigabytes.
+    if (StampOf(before) != entry.stamp) return fail(CopyProblem::Changed);
     Hash hash;
-    for (uint64_t left = entry.size; left;)
+    uint64_t at = range.whole ? 0 : range.from;
+    if (at) in.seekg(static_cast<std::streamoff>(at));
+    auto heard = std::chrono::steady_clock::now();
+    while (at < range.from + range.size)
     {
-        const auto size = static_cast<size_t>(std::min<uint64_t>(left, BlockSize));
-        if (!in.read(reinterpret_cast<char*>(block.data()), static_cast<std::streamsize>(size)))
+        if (!goOn()) return StopGiving(session);
+        const bool isThere = at < range.from; // Only for the hash.
+        const uint64_t left = (isThere ? range.from : range.from + range.size) - at;
+        const auto now = static_cast<size_t>(std::min<uint64_t>(left, BlockSize));
+        if (!in.read(reinterpret_cast<char*>(block.data()), static_cast<std::streamsize>(now))) return fail(CopyProblem::Changed);
+        hash.Add(block.data(), now);
+        at += now;
+        if (isThere)
         {
-            SendFail(session, CopyProblem::Changed);
-            return false;
+            if (std::chrono::steady_clock::now() - heard < PatienceInterval) continue;
+            heard = std::chrono::steady_clock::now();
+            if (!AskForPatience(session)) return GiveEnd::Broken;
+            continue;
         }
-        hash.Add(block.data(), size);
-        if (!SendFrame(session, FrameType::Block, block.data(), size)) return false;
-        left -= size;
+        if (!SendFrame(session, FrameType::Block, block.data(), now)) return GiveEnd::Broken;
         onBlock();
     }
     // Half of it may be from before the change.
-    const uint64_t size = fs::file_size(place, error);
+    const uint64_t whole = fs::file_size(place, error);
     const auto after = error ? fs::file_time_type() : fs::last_write_time(place, error);
-    if (error || size != entry.size || after != before || ToSeconds(after) != entry.changed)
-    {
-        SendFail(session, CopyProblem::Changed);
-        return false;
-    }
+    if (error || whole != entry.size || StampOf(after) != entry.stamp) return fail(CopyProblem::Changed);
     const Key256 end = hash.Finish();
-    return SendFrame(session, FrameType::End, end.data(), end.size());
+    if (!SendFrame(session, FrameType::End, end.data(), end.size())) return GiveEnd::Broken;
+    return {};
 }
 
 bool IsSet(const std::vector<uint8_t>& bits, size_t i) { return bits[i / 8] >> (i % 8) & 1; }
-}
-
-bool SendAsk(Session& session, uint64_t ticket, AskRole role)
+bool IsAnySet(const std::vector<uint8_t>& bits)
 {
-    AskData ask{.ticket = {}, .role = role};
-    std::memcpy(ask.ticket, &ticket, sizeof(ticket));
-    return SendFrame(session, FrameType::Ask, reinterpret_cast<const uint8_t*>(&ask), sizeof(ask));
+    return std::ranges::any_of(bits, [](uint8_t b) { return b != 0; });
 }
 
-bool ReceiveAsk(Session& session, uint64_t& ticket, AskRole& role)
+GiveStep GiveWanted(Session& session, const Given& given, const std::vector<uint8_t>& wanted, std::vector<uint8_t>& block,
+                    const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+{
+    const std::vector<FileEntry>& entries = given.list.entries;
+    if (wanted.size() != (entries.size() + 7) / 8) return GiveEnd::Done;
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        if (!IsSet(wanted, i) || entries[i].folder) continue;
+        const GiveStep end = given.list.info.kind == CopyKind::Text
+                               ? GiveText(session, given.text, onBlock)
+                               : GiveFile(session, entries[i], given.places[i], {.size = entries[i].size}, block, onBlock, goOn);
+        if (end) return end;
+    }
+    return {};
+}
+
+GiveStep GivePart(Session& session, const Given& given, const std::vector<uint8_t>& data, std::vector<uint8_t>& block,
+                  const std::function<void()>& onBlock, const std::function<bool()>& goOn)
+{
+    PartData part;
+    if (data.size() != sizeof(part) || given.list.info.kind == CopyKind::Text) return GiveEnd::Done;
+    std::memcpy(&part, data.data(), sizeof(part));
+    if (part.entry >= given.list.entries.size()) return GiveEnd::Done;
+    const FileEntry& entry = given.list.entries[part.entry];
+    if (entry.folder || part.from > entry.size || part.size > entry.size - part.from) return GiveEnd::Done;
+    const Range range{.from = part.from, .size = part.size, .whole = part.whole == 1};
+    return GiveFile(session, entry, given.places[part.entry], range, block, onBlock, goOn);
+}
+
+bool SendPart(Session& session, size_t entry, const Range& range)
+{
+    const PartData part{
+        .from = range.from, .size = range.size, .entry = static_cast<uint32_t>(entry), .whole = range.whole ? 1U : 0U};
+    return SendFrame(session, FrameType::Part, reinterpret_cast<const uint8_t*>(&part), sizeof(part));
+}
+}
+
+bool SendAsk(Session& session, const Ask& ask)
+{
+    AskData data{.ticket = {}, .role = ask.role, .first = {}};
+    std::memcpy(data.ticket, &ask.ticket, sizeof(ask.ticket));
+    std::memcpy(data.first, &ask.first, sizeof(ask.first));
+    return SendFrame(session, FrameType::Ask, reinterpret_cast<const uint8_t*>(&data),
+                     ask.role == AskRole::Again ? sizeof(data) : ShortAskSize);
+}
+
+bool ReceiveAsk(Session& session, Ask& ask)
 {
     Frame frame;
-    AskData ask;
-    if (!ReceiveFrame(session, frame, sizeof(ask)) || frame.type != FrameType::Ask || frame.data.size() != sizeof(ask))
+    AskData data{};
+    if (!ReceiveFrame(session, frame, sizeof(data)) || frame.type != FrameType::Ask || frame.data.size() < ShortAskSize)
         return false;
-    std::memcpy(&ask, frame.data.data(), sizeof(ask));
-    std::memcpy(&ticket, ask.ticket, sizeof(ticket));
-    role = ask.role;
-    return role == AskRole::Wants || role == AskRole::Has;
+    std::memcpy(&data, frame.data.data(), frame.data.size());
+    std::memcpy(&ask.ticket, data.ticket, sizeof(ask.ticket));
+    std::memcpy(&ask.first, data.first, sizeof(ask.first));
+    ask.role = data.role;
+    if (ask.role == AskRole::Again) return frame.data.size() == sizeof(data);
+    return frame.data.size() == ShortAskSize && (ask.role == AskRole::Wants || ask.role == AskRole::Has);
 }
 
-void RefuseToGive(Session& session, CopyProblem problem)
+bool RefuseToGive(Session& session, CopyProblem problem)
 {
-    // Until the other side has read it and ends the connection.
-    Frame frame;
-    if (SendFail(session, problem)) ReceiveFrame(session, frame, 0);
+    return SendFail(session, problem) && WaitForTheEnd(session, MaxWantSize);
+}
+
+void RefuseToTake(Session& session)
+{
+    // The list may still come.
+    if (SendFrame(session, FrameType::End)) WaitForTheEnd(session, MaxListSize);
 }
 
 bool AskForPatience(Session& session) { return SendFrame(session, FrameType::Wait); }
 
-void Give(Session& session, const Given& given, const std::function<void()>& onBlock)
+GiveEnd Give(Session& session, const Given& given, const std::function<void()>& onBlock, const std::function<bool()>& goOn)
 {
     const std::vector<uint8_t> list = ListToBytes(given.list);
-    if (!SendFrame(session, FrameType::List, list.data(), list.size())) return;
-    Frame frame;
-    do
-        if (!ReceiveFrame(session, frame, MaxWantSize)) return;
-    while (frame.type == FrameType::Wait);
-    const std::vector<FileEntry>& entries = given.list.entries;
-    if (frame.type != FrameType::Want || frame.data.size() != (entries.size() + 7) / 8) return;
-
-    const std::vector<uint8_t> wanted = std::move(frame.data);
-    std::vector<uint8_t> block(BlockSize); // One for all files.
-    for (size_t i = 0; i < entries.size(); ++i)
+    GiveEnd gone = GiveEnd::Silent;
+    if (!SendFrame(session, FrameType::List, list.data(), list.size())) return gone;
+    std::vector<uint8_t> block(given.list.info.kind == CopyKind::Text ? 0 : BlockSize); // One for all files.
+    auto heard = std::chrono::steady_clock::now();
+    for (;;)
     {
-        if (!IsSet(wanted, i) || entries[i].folder) continue;
-        if (given.list.info.kind == CopyKind::Text ? !GiveText(session, given.text, onBlock)
-                                                   : !GiveFile(session, entries[i], given.places[i], block, onBlock))
-            break;
+        while (!WaitReadable(session.socket, static_cast<long>(LookInterval.count())))
+        {
+            if (!goOn()) return StopGiving(session);
+            if (std::chrono::steady_clock::now() - heard > std::chrono::milliseconds(SilenceMs)) return gone;
+        }
+        Frame frame;
+        if (!ReceiveFrame(session, frame, MaxWantSize)) return gone;
+        gone = GiveEnd::Broken;
+        GiveStep end;
+        switch (frame.type)
+        {
+        case FrameType::Wait: break;
+        case FrameType::Want: end = GiveWanted(session, given, frame.data, block, onBlock, goOn); break;
+        case FrameType::Part: end = GivePart(session, given, frame.data, block, onBlock, goOn); break;
+        default: return GiveEnd::Done; // End, or it does not keep to the rules.
+        }
+        if (end) return *end;
+        heard = std::chrono::steady_clock::now();
     }
-    // The other side ends the connection when it has everything.
-    ReceiveFrame(session, frame, 0);
 }
 
 Fetch::Fetch(uint64_t ticket, const CopyInfo& info, fs::path folder, std::shared_ptr<Fetch> old, std::function<void()> onNews,
-             bool everything, bool names)
+             bool everything, bool names, std::function<bool(uint64_t)> keeps)
     : m_ticket(ticket), m_isText(info.kind == CopyKind::Text), m_hasNames(names), m_folder(std::move(folder)),
-      m_onNews(std::move(onNews)), m_info(info), m_old(LastWithFiles(old))
+      m_onNews(std::move(onNews)), m_keeps(std::move(keeps)), m_info(info), m_old(LastWithFiles(old))
 {
     if (everything) m_begun = m_madeAt;
 }
@@ -199,7 +309,17 @@ Fetch::~Fetch() { DeleteFiles(); }
 void Fetch::DeleteFiles()
 {
     std::error_code error;
-    if (!m_folder.empty()) fs::remove_all(m_folder, error);
+    if (m_folder.empty()) return;
+    fs::remove_all(m_folder, error);
+    fs::remove_all(HalfMade(), error);
+}
+
+// Where DoWithout puts what MakePlaces had begun.
+fs::path Fetch::HalfMade() const
+{
+    fs::path folder = m_folder;
+    folder += "-half";
+    return folder;
 }
 
 void Fetch::Abandon()
@@ -218,25 +338,37 @@ std::shared_ptr<Fetch> Fetch::LastWithFiles(const std::shared_ptr<Fetch>& fetch)
     if (!fetch) return nullptr;
     const std::scoped_lock lock(fetch->m_mutex);
     const bool over = fetch->m_state == State_::Done || fetch->m_state == State_::Failed;
-    const bool deleted = fetch->m_problem == CopyProblem::Cancelled || fetch->m_problem == CopyProblem::NoSpace;
-    return over && !fetch->m_entries.empty() && !deleted ? fetch : fetch->m_old;
+    return over && !fetch->m_entries.empty() && !fetch->IsDeleted() ? fetch : fetch->m_old;
 }
 
 // What the thread with the connection does.
 
-void Fetch::Receive(Session& session, const std::function<bool()>& myTurn)
+bool Fetch::Receive(Session& session, const std::function<bool()>& myTurn)
 {
+    bool again = false, ended = false;
     {
         const std::scoped_lock lock(m_mutex);
-        if (m_state != State_::Connecting) return;
-        m_socket = session.socket;
+        ended = m_state == State_::Done || m_state == State_::Failed;
+        again = m_state == State_::Listed;
+        if (!ended)
+        {
+            m_socket = session.socket;
+            m_isConnected = true;
+        }
+        if (!ended && !again) m_firstNumber = session.number;
+    }
+    if (ended)
+    {
+        RefuseToTake(session);
+        return true;
     }
     PrepareForInput(session.socket, IsText() ? TextSilenceMs : SilenceMs);
+    m_wasUseful = !again;
     std::vector<uint8_t> wanted;
-    bool fine = TakeList(session, wanted);
+    bool fine = again ? TakeListAgain(session, wanted) : TakeList(session, wanted);
     auto heard = Clock::now();
-    // Text does not wait for files.
-    while (fine && (!Begun() || (!IsText() && !myTurn())))
+    // Text does not wait for files, and a program that reads files while they come has its own pace.
+    while (fine && (!Begun() || (!IsText() && !m_direct && !myTurn())))
     {
         std::this_thread::sleep_for(TurnInterval);
         {
@@ -251,31 +383,64 @@ void Fetch::Receive(Session& session, const std::function<bool()>& myTurn)
         }
         fine = !Ended() && KeepWaiting(session, heard);
     }
-    if (fine && std::ranges::any_of(wanted, [](uint8_t bits) { return bits != 0; }))
-    {
-        fine = SendFrame(session, FrameType::Want, wanted.data(), wanted.size());
-        for (size_t i = 0; fine && i < m_entries.size(); ++i)
-        {
-            bool there = false;
-            {
-                const std::scoped_lock lock(m_mutex);
-                there = m_there[i];
-                m_current = i;
-                m_currentBytes = 0;
-            }
-            fine = there || TakeFile(session, i);
-        }
-    }
+    fine = fine && (m_direct ? ServeReaders(session) : TakeFiles(session, wanted));
     if (fine) Finish();
     // These do nothing if it is known already what was wrong.
     else if (!Listed()) DoWithout(CopyProblem::Lost);
-    else Fail(CopyProblem::Lost);
+    else if (IsText() || !Begun()) Fail(CopyProblem::Lost);
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_socket = NoSocket;
+        m_isConnected = false;
+        ended = m_state != State_::Listed;
+        // Otherwise it would never end with a computer that always answers and gives nothing.
+        if (m_wasUseful || !m_brokenSince) m_brokenSince = Clock::now();
+    }
+    // So that the other side does not come back. After Cancel the connection has gone, and it finds out when it does.
+    if (ended) SendFrame(session, FrameType::End);
+    else m_onNews();
+    TidyUp();
+    return ended;
+}
+
+// The other side has said why there is nothing. It hears that this has arrived, so the connection has to stay for a moment.
+void Fetch::TakeFail(CopyProblem problem)
+{
     {
         const std::scoped_lock lock(m_mutex);
         m_socket = NoSocket;
     }
+    // What has come once is still here.
+    if (problem == CopyProblem::Gone && !Listed()) DoWithout(problem);
+    else Fail(problem);
+}
+
+void Fetch::GiveUp()
+{
+    Fail(CopyProblem::Lost);
     TidyUp();
 }
+
+void Fetch::Break()
+{
+    const std::scoped_lock lock(m_mutex);
+    if (m_socket != NoSocket) Shutdown(m_socket);
+}
+
+std::optional<Fetch::Clock::time_point> Fetch::BrokenSince() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_state == State_::Listed && !m_isConnected ? m_brokenSince : std::nullopt;
+}
+
+uint64_t Fetch::FirstNumber() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_firstNumber;
+}
+
+// Nothing of it is kept then, not even what was complete. Needs m_mutex.
+bool Fetch::IsDeleted() const { return m_problem == CopyProblem::Cancelled || m_problem == CopyProblem::NoSpace; }
 
 // What is not complete, or not wanted any more.
 void Fetch::TidyUp()
@@ -284,7 +449,7 @@ void Fetch::TidyUp()
     {
         const std::scoped_lock lock(m_mutex);
         if (m_state != State_::Failed || IsText() || m_abandoned) return;
-        half = m_problem == CopyProblem::Cancelled || m_problem == CopyProblem::NoSpace ? SIZE_MAX : m_current;
+        half = IsDeleted() ? SIZE_MAX : m_current;
         if (half < m_there.size() && m_there[half]) return;
     }
     std::error_code error;
@@ -292,17 +457,26 @@ void Fetch::TidyUp()
     else if (half < m_entries.size()) fs::remove(PathOf(half), error);
 }
 
-// The other side gives up when it hears nothing. False if it has gone.
-bool Fetch::KeepWaiting(Session& session, Clock::time_point& heard) const
+// The other side gives up when it hears nothing. False if it has gone, or does not give any more.
+bool Fetch::KeepWaiting(Session& session, Clock::time_point& heard)
 {
+    // It has nothing to say now, except that.
+    if (WaitReadable(session.socket, 0))
+    {
+        Frame frame;
+        if (ReceiveFrame(session, frame, 1)) TakeFail(frame.type == FrameType::Fail ? ToProblem(frame) : CopyProblem::Refused);
+        return false;
+    }
     const auto now = Clock::now();
     if (now - heard <= PatienceInterval) return true;
     heard = now;
+    m_wasUseful = true;
     m_onNews();
     return SendFrame(session, FrameType::Wait);
 }
 
-bool Fetch::TakeList(Session& session, std::vector<uint8_t>& wanted)
+// False if there is none.
+bool Fetch::ReceiveList(Session& session, CopyList& list)
 {
     Frame frame;
     do
@@ -314,17 +488,22 @@ bool Fetch::TakeList(Session& session, std::vector<uint8_t>& wanted)
     while (frame.type == FrameType::Wait);
     if (frame.type == FrameType::Fail)
     {
-        // What has come once is still here.
-        if (const CopyProblem problem = ToProblem(frame); problem == CopyProblem::Gone) DoWithout(problem);
-        else Fail(problem);
+        TakeFail(ToProblem(frame));
         return false;
     }
+    if (frame.type == FrameType::List && ListFromBytes(frame.data, list)) return true;
+    Fail(CopyProblem::Refused);
+    return false;
+}
+
+bool Fetch::TakeList(Session& session, std::vector<uint8_t>& wanted)
+{
     CopyList list;
+    if (!ReceiveList(session, list)) return false;
     std::vector<bool> takes;
-    ListProblem problem = ListProblem::Refused;
     // What was offered as files must not turn out to be text, and the other way round: the system was told already.
-    if (frame.type == FrameType::List && ListFromBytes(frame.data, list) && (list.info.kind == CopyKind::Text) == IsText())
-        problem = CheckList(list, OwnNameRules, takes);
+    const ListProblem problem =
+        (list.info.kind == CopyKind::Text) == IsText() ? CheckList(list, OwnNameRules, takes) : ListProblem::Refused;
     if (problem != ListProblem::None)
     {
         Fail(problem == ListProblem::TooLarge ? CopyProblem::TooLarge : CopyProblem::Refused);
@@ -332,6 +511,27 @@ bool Fetch::TakeList(Session& session, std::vector<uint8_t>& wanted)
     }
     auto heard = Clock::now();
     return MakePlaces(list, takes, wanted, [&] { return KeepWaiting(session, heard); });
+}
+
+// After a broken connection. Everything that was taken from the first list has to be the same, otherwise half of a file would be
+// from another one.
+bool Fetch::TakeListAgain(Session& session, std::vector<uint8_t>& wanted)
+{
+    CopyList list;
+    if (!ReceiveList(session, list)) return false;
+    wanted.assign((list.entries.size() + 7) / 8, 0);
+    size_t known = 0;
+    for (size_t i = 0; i < list.entries.size() && known < m_entries.size(); ++i)
+    {
+        if (!IsUnchanged(m_entries[known], list.entries[i])) continue;
+        const std::scoped_lock lock(m_mutex);
+        m_numbers[known] = i;
+        if (!m_there[known] && !m_lost[known]) wanted[i / 8] = static_cast<uint8_t>(wanted[i / 8] | 1 << (i % 8));
+        ++known;
+    }
+    if (known == m_entries.size()) return true;
+    Fail(CopyProblem::Changed);
+    return false;
 }
 
 // Makes the folders and the files, still empty. So the file system itself says which names it takes, and whether two are the
@@ -359,6 +559,7 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
     std::vector<uint16_t> topOf;
     std::map<std::string, size_t> byPath;
     std::vector<bool> have;
+    std::vector<size_t> numbers;
     std::set<std::string> lost; // Folders.
     for (size_t i = 0; i < list.entries.size(); ++i)
     {
@@ -392,15 +593,17 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
         entries.push_back(entry);
         topOf.push_back(tops);
         have.push_back(there);
+        numbers.push_back(i);
         if (there) continue;
         wanted[i / 8] = static_cast<uint8_t>(wanted[i / 8] | 1 << (i % 8));
         total += entry.size;
     }
 
+    const bool direct = !IsText() && m_keeps && !m_keeps(total);
     if (!IsText())
     {
         const fs::space_info space = fs::space(m_folder, error);
-        if (!error && space.available < total)
+        if (!direct && !error && space.available < total)
         {
             Fail(CopyProblem::NoSpace);
             return false;
@@ -417,7 +620,11 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
         m_entries = std::move(entries);
         m_topOf = std::move(topOf);
         m_byPath = std::move(byPath);
+        m_kept = have;
         m_there = std::move(have);
+        m_numbers = std::move(numbers);
+        m_read.assign(direct ? m_entries.size() : 0, 0);
+        m_direct = direct;
         m_total = total;
         m_from = list.from;
         m_info = {list.info.kind, tops};
@@ -429,8 +636,8 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
     return true;
 }
 
-// The same file came with an earlier paste.
-bool Fetch::TakeOver(const FileEntry& entry, const fs::path& place) const
+// The same file came with an earlier paste. Empty: no.
+fs::path Fetch::FindOld(const FileEntry& entry) const
 {
     // Nothing in these changes any more, see LastWithFiles.
     for (const Fetch* old = m_old.get(); old; old = old->m_old.get())
@@ -442,10 +649,17 @@ bool Fetch::TakeOver(const FileEntry& entry, const fs::path& place) const
         std::error_code error;
         if (fs::file_size(own, error) != entry.size || error || ToSeconds(fs::last_write_time(own, error)) != entry.changed)
             continue;
-        fs::create_hard_link(own, place, error);
-        if (!error) return true;
+        return own;
     }
-    return false;
+    return {};
+}
+
+bool Fetch::TakeOver(const FileEntry& entry, const fs::path& place) const
+{
+    const fs::path old = FindOld(entry);
+    std::error_code error;
+    if (!old.empty()) fs::create_hard_link(old, place, error);
+    return !old.empty() && !error;
 }
 
 void Fetch::FinishFile(const FileEntry& entry, const fs::path& place)
@@ -456,22 +670,61 @@ void Fetch::FinishFile(const FileEntry& entry, const fs::path& place)
     fs::last_write_time(place, FromSeconds(entry.changed), error);
 }
 
+// The content of everything that is still missing.
+bool Fetch::TakeFiles(Session& session, std::vector<uint8_t>& wanted)
+{
+    const auto take = [&](size_t entry)
+    {
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_current = entry;
+            m_currentBytes = m_partEntry == entry ? m_partSize : 0;
+        }
+        return TakeFile(session, entry);
+    };
+    // The rest of the one that was on its way.
+    if (m_partEntry && m_partSize)
+    {
+        const size_t entry = *m_partEntry, number = m_numbers[entry];
+        wanted[number / 8] = static_cast<uint8_t>(wanted[number / 8] & ~(1 << (number % 8)));
+        const Range rest{.from = m_partSize, .size = m_entries[entry].size - m_partSize, .whole = true};
+        if (!SendPart(session, number, rest) || !take(entry)) return false;
+    }
+    if (!IsAnySet(wanted)) return true;
+    if (!SendFrame(session, FrameType::Want, wanted.data(), wanted.size())) return false;
+    for (size_t i = 0; i < m_entries.size(); ++i)
+        if (IsSet(wanted, m_numbers[i]) && !take(i)) return false;
+    return true;
+}
+
 bool Fetch::TakeFile(Session& session, size_t index)
 {
     const FileEntry& entry = m_entries[index];
     const fs::path place = IsText() ? fs::path() : PathOf(index);
+    if (m_partEntry != index) m_partSize = 0;
+    if (!m_partSize) m_partHash = {};
+    m_partEntry = index;
+    std::error_code error;
     std::ofstream out;
-    if (!IsText()) out.open(place, std::ios::binary);
+    if (!IsText())
+    {
+        if (m_partSize && fs::file_size(place, error) != m_partSize)
+        {
+            // Somebody has changed it here.
+            Fail(CopyProblem::Disk);
+            return false;
+        }
+        out.open(place, std::ios::binary | (m_partSize ? std::ios::app : std::ios::trunc));
+    }
     std::string text;
-    Hash hash;
-    uint64_t size = 0;
+    uint64_t& size = m_partSize;
     Frame frame;
     for (;;)
     {
         if (!ReceiveFrame(session, frame, BlockSize) || (IsText() && Clock::now() - m_madeAt > TextTimeout)) return false;
         switch (frame.type)
         {
-        case FrameType::Wait: continue;
+        case FrameType::Wait: m_wasUseful = true; continue; // It reads what is here already.
         case FrameType::Block:
             size += frame.data.size();
             if (frame.data.empty() || size > entry.size)
@@ -479,13 +732,12 @@ bool Fetch::TakeFile(Session& session, size_t index)
                 Fail(CopyProblem::Refused);
                 return false;
             }
-            hash.Add(frame.data.data(), frame.data.size());
+            m_partHash.Add(frame.data.data(), frame.data.size());
             if (IsText()) text.append(frame.data.begin(), frame.data.end());
             // Whoever waits for these bytes reads them from the disk.
             else if (!out.write(reinterpret_cast<const char*>(frame.data.data()), static_cast<std::streamsize>(frame.data.size()))
                      || !out.flush())
             {
-                std::error_code error;
                 const fs::space_info space = fs::space(m_folder, error);
                 Fail(!error && space.available < BlockSize ? CopyProblem::NoSpace : CopyProblem::Disk);
                 return false;
@@ -493,7 +745,7 @@ bool Fetch::TakeFile(Session& session, size_t index)
             Advance(frame.data.size());
             continue;
         case FrameType::End:
-            if (const Key256 end = hash.Finish(); size != entry.size || !std::ranges::equal(frame.data, end))
+            if (const Key256 end = m_partHash.Finish(); size != entry.size || !std::ranges::equal(frame.data, end))
             {
                 Fail(CopyProblem::Changed);
                 return false;
@@ -506,13 +758,10 @@ bool Fetch::TakeFile(Session& session, size_t index)
             }
             break;
         case FrameType::Skip:
-        {
             out.close();
-            std::error_code error;
             fs::remove(place, error);
             break;
-        }
-        case FrameType::Fail: Fail(ToProblem(frame)); return false;
+        case FrameType::Fail: TakeFail(ToProblem(frame)); return false;
         default: Fail(CopyProblem::Refused); return false;
         }
         break;
@@ -528,12 +777,250 @@ bool Fetch::TakeFile(Session& session, size_t index)
             m_bytes += entry.size - size;
         }
     }
+    m_partEntry.reset();
+    m_wasUseful = true;
     TellWaiting();
     return true;
 }
 
+// What one Reader needs next.
+struct Fetch::Piece
+{
+    uint64_t reader = 0;
+    uint32_t jumps = 0;
+    size_t entry = 0;
+    uint64_t from = 0;
+    uint32_t size = 0;
+};
+
+// Needs m_mutex. True: the files were read, as far as somebody wanted them.
+bool Fetch::NobodyReads() const
+{
+    if (!m_readers.empty()) return false;
+    if (!m_users || m_isEnough) return true;
+    for (size_t i = 0; i < m_entries.size(); ++i)
+        if (!m_there[i] && !m_lost[i])
+            return Clock::now() - std::max(m_lastReader, m_begun.value_or(m_madeAt)) > (m_holds ? LongestQuestion : ReadersPause);
+    return true;
+}
+
+// Needs m_mutex. One for each in turn, so that none has to wait for all the others.
+std::vector<Fetch::Piece> Fetch::NextPieces(size_t most)
+{
+    std::vector<Piece> next;
+    uint64_t ahead = 0;
+    for (const auto& [number, reader] : m_readers) ahead += reader->m_asked - std::min(reader->m_asked, reader->m_at);
+    // The round goes on where the last one has ended.
+    auto at = m_readers.upper_bound(m_lastServed);
+    for (size_t idle = 0; next.size() < most && idle < m_readers.size(); ++at)
+    {
+        if (at == m_readers.end()) at = m_readers.begin();
+        const auto& [number, reader] = *at;
+        const uint64_t whole = m_entries[reader->m_entry].size;
+        uint64_t end = reader->m_wanted;
+        if (number == m_lastRead && ahead < MostAhead) end = std::max(end, std::min(whole, reader->m_at + Ahead));
+        if (reader->m_asked >= end || m_lost[reader->m_entry])
+        {
+            ++idle;
+            continue;
+        }
+        const auto size = static_cast<uint32_t>(std::min<uint64_t>(PieceSize, whole - reader->m_asked));
+        next.push_back({number, reader->m_jumps, reader->m_entry, reader->m_asked, size});
+        reader->m_asked += size;
+        ahead += size;
+        m_lastServed = number;
+        idle = 0;
+    }
+    return next;
+}
+
+// Until nobody reads any more. Several pieces are on their way at the same time, and come in the same order.
+bool Fetch::ServeReaders(Session& session)
+{
+    {
+        // What a broken connection still had to bring does not come.
+        const std::scoped_lock lock(m_mutex);
+        for (const auto& [number, reader] : m_readers) reader->m_asked = reader->m_have;
+    }
+    std::deque<Piece> asked;
+    auto heard = Clock::now();
+    for (;;)
+    {
+        std::vector<Piece> next;
+        uint64_t seen = 0;
+        {
+            const std::scoped_lock lock(m_mutex);
+            if (m_state != State_::Listed) return false;
+            next = NextPieces(MostPieces - asked.size());
+            m_isOver = next.empty() && asked.empty() && NobodyReads();
+            if (m_isOver) return true;
+            seen = m_changes;
+        }
+        for (const Piece& piece : next)
+        {
+            if (!SendPart(session, m_numbers[piece.entry], {.from = piece.from, .size = piece.size})) return false;
+            asked.push_back(piece);
+        }
+        if (asked.empty())
+        {
+            WaitForChange(seen, LookInterval);
+            if (!KeepWaiting(session, heard)) return false;
+            continue;
+        }
+        if (!TakePiece(session, asked.front())) return false;
+        asked.pop_front();
+        heard = Clock::now();
+    }
+}
+
+bool Fetch::TakePiece(Session& session, const Piece& piece)
+{
+    std::vector<uint8_t> data;
+    data.reserve(piece.size);
+    Hash hash;
+    Frame frame;
+    do
+    {
+        if (!ReceiveFrame(session, frame, BlockSize)) return false;
+        if (frame.type == FrameType::Fail)
+        {
+            TakeFail(ToProblem(frame));
+            return false;
+        }
+        if (frame.type != FrameType::Block) continue;
+        if (frame.data.empty() || frame.data.size() > piece.size - data.size()) break;
+        hash.Add(frame.data.data(), frame.data.size());
+        data.insert(data.end(), frame.data.begin(), frame.data.end());
+    }
+    while (frame.type == FrameType::Block || frame.type == FrameType::Wait);
+    const bool skipped = frame.type == FrameType::Skip;
+    if (!skipped && (frame.type != FrameType::End || data.size() != piece.size || !std::ranges::equal(frame.data, hash.Finish())))
+    {
+        Fail(frame.type == FrameType::End ? CopyProblem::Changed : CopyProblem::Refused);
+        return false;
+    }
+
+    m_wasUseful = true;
+    bool news = false;
+    {
+        const std::scoped_lock lock(m_mutex);
+        if (m_state != State_::Listed) return false;
+        m_current = piece.entry;
+        const uint64_t end = piece.from + piece.size, whole = m_entries[piece.entry].size;
+        if (skipped && !m_lost[piece.entry])
+        {
+            m_lost[piece.entry] = true;
+            ++m_leftOut;
+        }
+        const uint64_t read = skipped ? whole : end;
+        if (read > m_read[piece.entry]) m_bytes += read - std::exchange(m_read[piece.entry], read);
+        if (!skipped && end == whole) m_there[piece.entry] = true;
+        const auto reader = m_readers.find(piece.reader);
+        if (!skipped && reader != m_readers.end() && reader->second->m_jumps == piece.jumps)
+        {
+            reader->second->m_bytes.push_back({piece.from, std::move(data)});
+            reader->second->m_have = end;
+        }
+        const auto now = Clock::now();
+        news = now - m_toldAt > NewsInterval;
+        if (news) m_toldAt = now;
+    }
+    TellWaiting();
+    if (news) m_onNews();
+    return true;
+}
+
+Fetch::Hold::Hold(std::shared_ptr<Fetch> fetch) : m_fetch(std::move(fetch))
+{
+    const std::scoped_lock lock(m_fetch->m_mutex);
+    ++m_fetch->m_holds;
+}
+
+Fetch::Hold::~Hold()
+{
+    const std::scoped_lock lock(m_fetch->m_mutex);
+    --m_fetch->m_holds;
+}
+
+bool Fetch::IsOver() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_isOver;
+}
+
+void Fetch::LeaveRest()
+{
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_isEnough = true;
+    }
+    TellWaiting();
+}
+
+Fetch::Reader::Reader(std::shared_ptr<Fetch> fetch, size_t entry) : m_fetch(std::move(fetch)), m_entry(entry)
+{
+    const std::scoped_lock lock(m_fetch->m_mutex);
+    m_isLate = m_fetch->m_isOver || m_fetch->m_state != State_::Listed;
+    m_number = ++m_fetch->m_readerNumber;
+    m_fetch->m_readers.emplace(m_number, this);
+}
+
+Fetch::Reader::~Reader()
+{
+    {
+        const std::scoped_lock lock(m_fetch->m_mutex);
+        m_fetch->m_readers.erase(m_number);
+        m_fetch->m_lastReader = Clock::now();
+    }
+    m_fetch->TellWaiting();
+}
+
+bool Fetch::Reader::Read(uint64_t at, void* to, size_t size)
+{
+    m_fetch->Begin();
+    {
+        const std::scoped_lock lock(m_fetch->m_mutex);
+        const uint64_t start = m_bytes.empty() ? m_have : m_bytes.front().from;
+        if (at < start || at > m_have)
+        {
+            m_bytes.clear();
+            m_have = m_asked = at;
+            ++m_jumps;
+        }
+        m_at = at;
+        m_wanted = at + size;
+        m_fetch->m_lastRead = m_number;
+    }
+    auto* const out = static_cast<uint8_t*>(to);
+    bool moved = true;
+    for (size_t done = 0;;)
+    {
+        // The thread with the connection looks what it has to ask for. Only then: otherwise two readers would wake each other.
+        if (std::exchange(moved, false)) m_fetch->TellWaiting();
+        std::unique_lock lock(m_fetch->m_mutex);
+        if (m_fetch->m_problem == CopyProblem::Cancelled) return false;
+        while (!m_bytes.empty() && (done < size || m_bytes.front().from + m_bytes.front().data.size() <= m_at))
+        {
+            const Bytes& first = m_bytes.front();
+            const uint64_t offset = m_at - first.from;
+            const size_t now = offset < first.data.size() ? std::min<size_t>(size - done, first.data.size() - offset) : 0;
+            if (now) std::memcpy(out + done, &first.data[offset], now);
+            done += now;
+            m_at += now;
+            moved = moved || now;
+            if (m_at >= first.from + first.data.size()) m_bytes.pop_front();
+        }
+        if (done == size) return true;
+        if (m_fetch->m_state != State_::Listed || m_fetch->m_lost[m_entry]) return false;
+        if (moved) continue;
+        const uint64_t seen = m_fetch->m_changes;
+        m_fetch->m_changed.wait(lock, [&] { return m_fetch->m_changes != seen; });
+    }
+}
+
 void Fetch::Advance(uint64_t bytes)
 {
+    m_wasUseful = true;
     bool news = false;
     {
         const std::scoped_lock lock(m_mutex);
@@ -576,8 +1063,10 @@ void Fetch::Fail(CopyProblem problem)
     {
         const std::scoped_lock lock(m_mutex);
         if (m_state == State_::Done || m_state == State_::Failed) return;
-        m_state = State_::Failed;
-        m_problem = problem;
+        // Nobody reads any more, and whoever has read has got it all. If a program still wants another file, that is a new one.
+        const bool isEnough = problem == CopyProblem::Lost && m_direct && m_bytes && m_readers.empty();
+        m_state = isEnough ? State_::Done : State_::Failed;
+        m_problem = !isEnough ? problem : m_leftOut ? CopyProblem::LeftOut : CopyProblem::None;
         m_endedAt = Clock::now();
         // Wakes the thread with the connection.
         if (m_socket != NoSocket) Shutdown(m_socket);
@@ -594,9 +1083,16 @@ void Fetch::DoWithout(CopyProblem problem)
         if (m_state != State_::Connecting) return;
         old = m_old;
     }
-    if (old && !IsText())
+    // First this: whoever waits for the list must not get one that is good for nothing.
+    if (old && !IsText()
+        && std::ranges::all_of(old->m_entries, [this](const FileEntry& e) { return e.folder || !e.size || !FindOld(e).empty(); }))
     {
         const CopyList list{.info = old->m_info, .from = old->From(), .leftOut = 0, .entries = old->m_entries};
+        // If the list had come, a part of the files may be there already, and MakePlaces would take them for names that do not
+        // work here. Deleting them may take a while, so that comes with the others.
+        std::error_code error;
+        fs::rename(m_folder, HalfMade(), error);
+        if (error) fs::remove_all(m_folder, error);
         std::vector<uint8_t> wanted;
         if (MakePlaces(list, std::vector<bool>(list.entries.size(), true), wanted, [] { return true; })
             && std::ranges::none_of(wanted, [](uint8_t bits) { return bits != 0; }))
@@ -653,7 +1149,7 @@ Arrival Fetch::Look(size_t entry, uint64_t end) const
 {
     const std::scoped_lock lock(m_mutex);
     if (m_entries.empty() && m_state != State_::Failed) return Arrival::NotYet;
-    if (entry >= m_entries.size() || m_problem == CopyProblem::Cancelled) return Arrival::Never;
+    if (entry >= m_entries.size() || IsDeleted()) return Arrival::Never;
     const bool whole = end >= m_entries[entry].size;
     if (m_there[entry] || (!whole && !m_lost[entry] && m_current == entry && m_currentBytes >= end)) return Arrival::Yes;
     return m_lost[entry] || m_state == State_::Failed || m_state == State_::Done ? Arrival::Never : Arrival::NotYet;
@@ -683,12 +1179,34 @@ bool Fetch::WaitFor(size_t entry, uint64_t end)
     }
 }
 
-bool Fetch::WaitForAll()
+bool Fetch::WaitForAll(std::chrono::milliseconds most)
 {
     Begin();
     std::unique_lock lock(m_mutex);
-    m_changed.wait(lock, [&] { return m_state == State_::Done || m_state == State_::Failed; });
+    m_changed.wait_for(lock, most, [&] { return m_state == State_::Done || m_state == State_::Failed; });
     return m_state == State_::Done;
+}
+
+std::chrono::milliseconds Fetch::PatienceLeft()
+{
+    const std::scoped_lock lock(m_mutex);
+    const auto now = Clock::now();
+    if (!m_waitedFor) m_waitedFor = now;
+    return std::max(std::chrono::milliseconds{0},
+                    std::chrono::duration_cast<std::chrono::milliseconds>(*m_waitedFor + TextPatience - now));
+}
+
+bool Fetch::SetLate()
+{
+    const std::scoped_lock lock(m_mutex);
+    if (m_state == State_::Done || m_state == State_::Failed) return false;
+    return m_late = true;
+}
+
+bool Fetch::WasLate() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_late;
 }
 
 fs::path Fetch::PathFor(size_t entry, const FileEntry& about) const
@@ -732,6 +1250,7 @@ CopyState Fetch::State() const
     if (m_state == State_::Connecting || m_topOf.empty()) return state;
     state.current = m_topOf[std::min(m_current, m_topOf.size() - 1)];
     state.percent = static_cast<uint8_t>(m_total ? m_bytes * 100 / m_total : 100);
+    state.broken = m_state == State_::Listed && m_brokenSince && !m_isConnected;
     return state;
 }
 
@@ -739,6 +1258,13 @@ std::string Fetch::From() const
 {
     const std::scoped_lock lock(m_mutex);
     return m_from;
+}
+
+uint64_t Fetch::RoomForTheRest() const
+{
+    const std::scoped_lock lock(m_mutex);
+    if (m_state != State_::Listed || !m_begun || IsText()) return 0;
+    return (m_total - std::min(m_bytes, m_total)) * (m_direct ? 1 : 2);
 }
 
 Fetch::Clock::time_point Fetch::EndedAt() const

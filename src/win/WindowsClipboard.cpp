@@ -12,7 +12,7 @@ namespace fs = std::filesystem;
 namespace
 {
 constexpr wchar_t ClassName[] = L"InputHopClipboard";
-constexpr UINT MsgPut = WM_APP + 1;
+constexpr UINT MsgPut = WM_APP + 1, MsgRenew = WM_APP + 2;
 constexpr UINT_PTR PutTimer = 1, LookTimer = 2;
 // For one copy Windows often tells about several changes, with up to 0.1 s between them.
 constexpr UINT QuietMs = 200;
@@ -101,6 +101,7 @@ LRESULT CALLBACK WindowsClipboard::Procedure(HWND window, UINT message, WPARAM w
     switch (message)
     {
     case MsgPut: self->Prepare(); return 0;
+    case MsgRenew: self->Renew(reinterpret_cast<const IDataObject*>(lParam)); return 0;
     case WM_CLIPBOARDUPDATE:
         self->m_lookTries = 0;
         SetTimer(window, LookTimer, QuietMs, nullptr);
@@ -168,8 +169,26 @@ void WindowsClipboard::Prepare()
     if (m_waiting) m_waiting->Release();
     m_waiting = nullptr;
     m_putTries = 0;
+    m_promised.reset();
     if (!next->get) return TakeAway();
-    m_waiting = MakePromise(next->info, std::move(next->get));
+    m_promised = std::move(next);
+    m_waiting = Make();
+    TryPut();
+}
+
+// The promise may live longer than this window: a program keeps it as long as it wants to. So only its number goes along.
+IDataObject* WindowsClipboard::Make() const
+{
+    return MakePromise(m_promised->info, m_promised->get, [window = m_window](IDataObject* outdated)
+                       { PostMessageW(window, MsgRenew, 0, reinterpret_cast<LPARAM>(outdated)); });
+}
+
+// The same copy, but for the next paste it has the files as they are now.
+void WindowsClipboard::Renew(const IDataObject* outdated)
+{
+    if (outdated != m_current || m_waiting || !m_promised || !IsOurs()) return;
+    m_putTries = 0;
+    m_waiting = Make();
     TryPut();
 }
 
@@ -315,4 +334,14 @@ std::vector<fs::path> WindowsClipboard::ReadFiles()
     CloseClipboard();
     for (fs::path& file : files) file = WithoutLimit(file);
     return files;
+}
+
+// They are there twice after a paste to the same disk. And Windows itself gets into trouble on a disk that is full.
+bool WindowsClipboard::KeepsFiles(uint64_t size, uint64_t others) const
+{
+    constexpr uint64_t Small = 64 << 20, Rest = 1 << 30;
+    std::error_code error;
+    const fs::space_info space = fs::space(m_folder, error);
+    const uint64_t available = space.available - std::min<uint64_t>(space.available, others);
+    return error || (available / 2 >= size && (size < Small || available - 2 * size >= Rest));
 }

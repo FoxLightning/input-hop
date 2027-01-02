@@ -14,6 +14,8 @@ struct Settings
     bool checkUpdates = true;
     bool testChannel = false; // Every computer has its own.
     bool shareClipboard = true; // On a host it is for all computers, on a client only for this one.
+    // A text goes to the computer with the cursor before somebody pastes it. Matters only on the host, and is for all computers.
+    bool textAhead = false;
 };
 
 // Keeps texts by their names. Every system has its own place for them.

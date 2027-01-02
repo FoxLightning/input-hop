@@ -70,6 +70,7 @@ void HostServer::Run(const Key256& master, const std::atomic<bool>& stop)
 
     m_quiet = Status::Waiting;
     m_nextTry = {};
+    m_clipboardWasOff = false;
     while (!stop)
     {
         TakeNews();
@@ -236,6 +237,7 @@ void HostServer::GiveClients()
 // Who is there, and where the cursor is. The router tells them what follows from it.
 void HostServer::RouteCopies()
 {
+    const bool wasOff = m_clipboardWasOff.exchange(false);
     const bool on = m_clipboardOn;
     const uint32_t active = m_active;
     std::vector<CopyRouter::Computer> computers;
@@ -244,7 +246,7 @@ void HostServer::RouteCopies()
                          .address = 0,
                          .port = m_port,
                          .active = active == CopyRouter::Host,
-                         .paused = !on,
+                         .paused = !on || wasOff,
                          .post = [this](const Msg& msg) { m_clipboard.Handle(msg); }});
     {
         const std::scoped_lock lock(m_mutex);
@@ -252,12 +254,12 @@ void HostServer::RouteCopies()
             if (const ConnectionPtr connection = FindOnline(known.id))
             {
                 const int32_t port = connection->clipboardPort;
-                const bool wasOff = connection->clipboardWasOff.exchange(false);
+                const bool clientWasOff = connection->clipboardWasOff.exchange(false);
                 computers.push_back({.number = connection->number,
                                      .address = connection->address,
                                      .port = static_cast<uint16_t>(std::max(port, 0)),
                                      .active = active == connection->number,
-                                     .paused = known.stopped || !on || port < 0 || wasOff,
+                                     .paused = known.stopped || !on || port < 0 || clientWasOff,
                                      .post = [connection](const Msg& msg) { connection->link.Post(msg); }});
             }
     }

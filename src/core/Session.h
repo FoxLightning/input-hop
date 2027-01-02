@@ -18,6 +18,7 @@ struct Session
 {
     Socket socket = NoSocket;
     CipherStream tx, rx;
+    uint64_t number = 0; // Of this connection. Both sides know it, and no other has the same.
 };
 
 // The beginning of every connection: both sides find out whether they have the same protocol and the same code.

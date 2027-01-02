@@ -71,7 +71,7 @@ What both windows share:
 | Swapped Ctrl and Win | on the host, in the settings of each client. `HostInput` swaps them |
 | The texts for the list of the clients | `src/core/Texts` |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, `clipboard`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal. `ctrlAsCommand` was used up to 4.1.1, do not give this name another meaning.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, `clipboard`, `textAhead`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal. `ctrlAsCommand` was used up to 4.1.1, do not give this name another meaning.
 
 On a Mac the window is the one of a client, and **Switch to host** is gray: see step 6.
 
@@ -160,16 +160,18 @@ Tried on 2027-01-01 and 02:
 
 - **The tests** on a Mac and on Linux, with a host and two clients inside one program.
 - **Linux** in a KDE session without a screen: Plasma 6.6.7 with Dolphin, KWrite and Klipper, on ARM. Text and files in both directions, a folder with umlauts, 500 MB at a limited speed, 20,000 small files, Cancel, a broken connection, a new copy during a paste, the end of InputHop during a paste, a restart of KWin. Not tried: a real computer, a newer kernel, GTK programs, programs through Xwayland, KDE Connect.
-- **Mac** only with a pasteboard of its own, never in Finder.
-- **Windows** is only built. Nothing of the clipboard has run there.
+- **The owner, with a Mac and a Windows host:** 7 GB from Windows to the Mac in 74 seconds, and text from the Mac to Windows. Files from the Mac to Windows failed, because C: was full. Since then they go straight to Explorer in that case, and a transfer goes on after a broken connection. Both of these have not been tried on real computers.
+- **Mac** otherwise only with a pasteboard of its own.
+- **Windows** otherwise only in Wine, where `InputHopTests.exe` runs. Some tests fail there because of Wine: it does not reset a connection after `shutdown`, so those that break one see it too late, and it does not know some scan codes. Under Rosetta it also ends now and then with `invalid gdt selector`. The part that Explorer asks was therefore also run on a Mac, with AddressSanitizer and ThreadSanitizer and with four programs that paste at the same time while the files change.
 
 To be done by hand, in this order:
 
-1. **Windows.** Run `InputHopTests.exe`. Then paste text from another computer in **Notepad**, not only in Word: both ask in different ways. Paste files in Explorer: one, a folder, one of some gigabytes. Cancel in its window. Look whether `Win+V` stays empty.
+1. **Windows.** Run `InputHopTests.exe`. Then paste text from another computer in **Notepad**, not only in Word: both ask in different ways. Paste files in Explorer: one, a folder, one of some gigabytes. Cancel in its window. Look whether `Win+V` stays empty. Then with less free space on C: than the file needs: nothing may come to `%LOCALAPPDATA%\InputHop\Clipboard`. There also press **Pause** in the window of Explorer for a minute, paste where there is no room, and press **Try again** after an error.
 2. **Mac.** Copy files on another computer and open the menu **Edit** in Finder without a paste: nothing may begin. Paste a small and a large one. For a large one the window of InputHop says `Paste once more`. Cancel, and paste again. Quit InputHop while a promise is in the clipboard: it must not wait.
 3. **Linux with KDE.** The same in Dolphin, with its progress and Cancel. Paste text in Firefox, Kate and Konsole.
 4. **Two clients,** once with the firewall of one of them closed. Windows may ask about the firewall on a client now.
 5. Move the mouse on a client during a large transfer, on Wi-Fi: it has to stay smooth.
+6. **Turn the Wi-Fi off for ten seconds** during a large paste, in both directions. The paste has to go on by itself, and the file has to be the same as the original.
 
 ## Not checked, small things
 

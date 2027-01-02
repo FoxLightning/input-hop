@@ -51,9 +51,10 @@ void Bridge::Start(const Settings& settings, const Key256& master)
 void Bridge::Stop()
 {
     if (!m_thread.joinable()) return;
+    // First, as long as there are connections: whoever is getting something from here has to hear that no more comes.
+    m_clipboard.Stop();
     m_stop = true;
     m_link.Interrupt();
-    m_clipboard.Stop();
     m_thread.join();
     m_onStatus(Status::Stopped);
 }
@@ -63,6 +64,7 @@ void Bridge::Update(const Settings& settings)
     m_speedPercent = settings.speedPercent;
     // In this order: an offer must not come before it can be taken.
     m_clipboard.SetOn(settings.shareClipboard);
+    m_host.SetTextAhead(settings.textAhead);
     m_host.SetClipboard(settings.shareClipboard);
 }
 

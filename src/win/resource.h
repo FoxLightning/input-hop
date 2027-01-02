@@ -13,3 +13,5 @@
 #define IDC_CLIPBOARD 19
 #define IDC_RATE 20
 #define IDC_RATE_LABEL 21
+#define IDC_TEXT_AHEAD 22
+#define IDC_TEXT_AHEAD_HINT 23

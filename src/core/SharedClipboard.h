@@ -4,13 +4,14 @@
 #include <deque>
 #include <functional>
 #include <list>
-
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -53,6 +54,10 @@ public:
         CopyState state;
         std::string from;
         std::chrono::milliseconds time{0};
+        // How many texts came so late that no program waited for them any more, and what was wrong with the last one. Not on a Mac,
+        // see MacClipboard::OnReady.
+        uint32_t lateTexts = 0;
+        CopyProblem lateProblem = CopyProblem::None;
     };
     [[nodiscard]] Progress Now() const;
     // Ends the transfer that Now shows. The next one begins.
@@ -71,6 +76,7 @@ private:
         uint64_t ticket = 0;
         CopyInfo info;
         Place place;
+        bool ahead = false; // A text that has to be here before somebody pastes it.
     };
     struct Giving
     {
@@ -89,19 +95,30 @@ private:
     void CloseDown();
     void Listen(const TimePtr& time);
     bool Work(const TimePtr& time, std::function<void()> work);
-    void Forget(std::shared_ptr<Fetch> fetch);
+
     void OnCopy(const CopyInfo& info);
+    [[nodiscard]] Msg CopiedMessage() const;
     void TakeOffer(const Promise& promise);
     void TellPort(int32_t port) const;
     [[nodiscard]] Place PlaceOf(const Promise& promise) const;
-    std::shared_ptr<Fetch> Get(const TimePtr& time, const Promise& promise, bool everything);
+    enum class Wanted {
+        List,
+        Everything,
+        Ahead // Everything, but nobody has pasted yet.
+    };
+    std::shared_ptr<Fetch> Get(const TimePtr& time, const Promise& promise, Wanted wanted);
     void Run(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch);
-    bool GetDirectly(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch);
+    [[nodiscard]] bool KeepsFiles(uint64_t size) const;
+    bool GetDirectly(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch, Place& last);
     void GetByCall(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch);
     void Receive(const TimePtr& time, Session& session, const std::shared_ptr<Fetch>& fetch);
-    void GiveTo(const TimePtr& time, Session& session, uint64_t ticket);
-    void GiveKnown(const TimePtr& time, Session& session, uint64_t ticket);
-    void Call(const TimePtr& time, Place place, uint64_t ticket);
+    std::shared_ptr<Fetch> TakeCalled(const TimePtr& time, const Ask& ask, bool& isBusy);
+    GiveEnd GiveTo(const TimePtr& time, Session& session, uint64_t ticket);
+    GiveEnd GiveKnown(const TimePtr& time, Session& session, uint64_t ticket, const std::function<bool()>& goOn);
+    std::shared_ptr<const Given> FindGiven(const TimePtr& time, Session& session, uint64_t ticket, bool& isThere);
+    void ForgetGiven();
+    void WaitForGivers(std::chrono::milliseconds most);
+    void Call(const TimePtr& time, Place place, uint64_t ticket, const std::function<void()>& onConnected);
     void EndAll(bool giving);
     void Tell();
     [[nodiscard]] std::shared_ptr<Fetch> Shown() const;
@@ -122,6 +139,7 @@ private:
     bool m_isHost = false;
     std::function<void(const Msg&)> m_toHost;
 
+    std::mutex m_copiedMutex; // Held while the host hears about a copy: the newer one has to come last.
     mutable std::mutex m_mutex; // For the rest. Never held while a message goes out: the router may answer at once.
     TimePtr m_time; // Null while it does not work.
     std::set<Socket> m_sockets; // Of the transfers.
@@ -142,14 +160,26 @@ private:
     uint64_t m_lateTicket = 0;
     Clock::time_point m_lateUntil;
     std::list<Giving> m_giving;
-    std::set<Socket> m_givingTo;
-    std::set<std::pair<Ip4, uint16_t>> m_calling; // To these it is connecting just now.
+    std::map<Socket, std::shared_ptr<std::atomic<bool>>> m_givingTo; // True: it has to end.
+    // What somebody is getting. If the connection breaks, it is given on, also if there is a newer copy or no host meanwhile.
+    struct Kept
+    {
+        uint64_t ticket = 0;
+        std::shared_ptr<const Given> given;
+        int running = 0;
+        Clock::time_point until; // If nobody comes back.
+    };
+    std::list<Kept> m_kept;
+    std::set<std::tuple<Ip4, uint16_t, uint64_t>> m_calling; // To these it is connecting just now, for these tickets.
     std::optional<Clock::time_point> m_announced; // The host does not know yet what was copied here last.
+    std::optional<Clock::time_point> m_unheard; // It was copied while there was no host, or just before it went.
     // What was copied elsewhere.
     uint64_t m_promised = 0; // The ticket of what the system clipboard has from here.
     bool m_outdated = false; // That cannot be fetched any more, except by a transfer that is going on.
     Place m_place; // Where that is. May change later.
     std::shared_ptr<Fetch> m_fetch; // The last one.
+    // Nobody has pasted this one yet, so nobody hears about it, also not if it fails.
+    std::weak_ptr<Fetch> m_unasked;
     std::deque<std::shared_ptr<Fetch>> m_line; // Files: one after another.
     std::vector<std::shared_ptr<Fetch>> m_running; // All that have not ended yet.
     std::vector<std::shared_ptr<Fetch>> m_called; // The computers with these copies should connect.
@@ -157,6 +187,8 @@ private:
     std::filesystem::path m_folder; // For the files, a new one every time that it is turned on.
     uint32_t m_folders = 0;
     CopyProblem m_problem = CopyProblem::None;
+    uint32_t m_lateTexts = 0;
+    CopyProblem m_lateProblem = CopyProblem::None;
 
     std::mutex
         m_promiseMutex; // Held while the system gets a promise or loses it, so that none comes after the end. Before m_mutex.

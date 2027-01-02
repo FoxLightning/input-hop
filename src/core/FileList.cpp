@@ -86,6 +86,7 @@ private:
         const fs::file_time_type time = fs::last_write_time(place, error);
         if (error) return LeaveOut();
         entry.changed = ToSeconds(time);
+        entry.stamp = StampOf(time);
 
         m_list.entries.push_back(std::move(entry));
         m_places.push_back(place);
@@ -231,6 +232,13 @@ fs::file_time_type FromSeconds(int64_t seconds)
     return fs::file_time_type(std::chrono::duration_cast<fs::file_time_type::duration>(time - YearsBetweenClocks()));
 }
 
+int64_t StampOf(fs::file_time_type time) { return static_cast<int64_t>(time.time_since_epoch().count()); }
+
+bool IsUnchanged(const FileEntry& before, const FileEntry& now)
+{
+    return before.folder ? now.folder && before.path == now.path : before == now;
+}
+
 uint64_t TotalSize(const std::vector<FileEntry>& entries)
 {
     uint64_t total = 0;
@@ -311,6 +319,7 @@ std::vector<uint8_t> ListToBytes(const CopyList& list)
         out.Number(static_cast<uint8_t>((e.folder ? 1 : 0) | (e.program ? 2 : 0)));
         out.Number(e.size);
         out.Number(e.changed);
+        out.Number(e.stamp);
     }
     return std::move(out.data);
 }
@@ -333,6 +342,7 @@ bool ListFromBytes(const std::vector<uint8_t>& data, CopyList& list)
         e.program = what & 2;
         e.size = in.Number<uint64_t>();
         e.changed = in.Number<int64_t>();
+        e.stamp = in.Number<int64_t>();
         list.entries.push_back(std::move(e));
     }
     return in.AtEnd();

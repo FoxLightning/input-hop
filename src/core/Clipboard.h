@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -47,6 +48,10 @@ public:
     // Whether programs see the files in Folder with their own eyes. Otherwise they have numbers there: nothing has to be made
     // before the content comes, and two names cannot be in each other's way.
     [[nodiscard]] virtual bool NeedsNames() const { return true; }
+    // Whether files of this size together come to Folder. Otherwise a program reads them while they come, see Fetch::Reader, and
+    // they are nowhere on the disk. Only for a system whose programs read through InputHop. others: so much room is needed for what
+    // is on its way already.
+    [[nodiscard]] virtual bool KeepsFiles(uint64_t /*size*/, uint64_t /*others*/) const { return true; }
     // Only for files from other computers. InputHop deletes what it finds there.
     [[nodiscard]] virtual std::filesystem::path Folder() const = 0;
 };
