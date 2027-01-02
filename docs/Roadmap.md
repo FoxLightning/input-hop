@@ -1,6 +1,6 @@
 # Roadmap
 
-What is done, what comes next, and what you need to know to continue. Written on 2026-12-31, last changed on 2027-01-01, so that another person or agent can take over without the earlier conversation. When a step is finished, update this page in the same commit.
+What is done, what comes next, and what you need to know to continue. Written on 2026-12-31, last changed on 2027-01-02, so that another person or agent can take over without the earlier conversation. When a step is finished, update this page in the same commit.
 
 ## Goal
 
@@ -18,7 +18,7 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 5. Linux | written for KDE Plasma on Wayland. Works as the second computer. **Next: try it as the computer with the mouse** |
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
 | 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Built for all three systems, and works on a Mac as a client. On Windows the new window was only tried with invented clients. **Next: try it with a real mouse, see below** |
-| 8. Installers and updates | written for 4.1.0, see [ADR 007](ADR/007_Updates.md). The branch `updates` shows which version each channel has. **Next: try it on a real Windows and a real Mac** |
+| 8. Installers and updates | written for 4.1.0, on Linux after 5.0.0, see [ADR 007](ADR/007_Updates.md). The branch `updates` shows which version each channel has. **Next: try it on real computers** |
 | 9. Shared clipboard | text and files are written for 5.0.0 with protocol 5, see [ADR 008](ADR/008_Clipboard.md). **Next: try it on real computers, see below.** Then pictures and formatted text |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
@@ -142,6 +142,12 @@ Checked on 2027-01-01: the tests on the Mac and on Linux, and in Wine the MSI (i
 4. Back to the released version: choose the channel **Release** in the settings, on every computer.
 5. An update that fails. On Windows: pull the network cable, and break the installation, for example with a file in the folder that is in use. The old version has to come back. In Wine it did not. On a Mac: stop the host while the new app starts.
 
+Linux, since 2027-01-02: the program installs itself into the folder of the user and updates itself. Tried on Ubuntu 26.04 with two test versions and a server on the same computer, without a screen and with an imitation of the portal: install, **Update**, and the new one starts as the old one was. The changes of `UpdateSystem` for Windows and the Mac were not built. To be done by hand:
+
+1. Publish a version after 5.0.0. It is the first one with `InputHop-linux`, and the link in the README works only when it is in the release channel.
+2. In a real KDE: remove the package, install the new one, connect. KDE must ask for the mouse and keyboard with the name and the icon of InputHop.
+3. Publish the next one. **Update** on a Linux host and **Update clients** with a Linux client: it has to connect again without a question.
+
 ### What is known for later
 
 From the earlier plan. The part about the certificate was tried, the rest comes from documentation and reports of others.
@@ -172,13 +178,13 @@ To be done by hand, in this order:
 4. **Two clients,** once with the firewall of one of them closed. Windows may ask about the firewall on a client now.
 5. Move the mouse on a client during a large transfer, on Wi-Fi: it has to stay smooth.
 6. **Turn the Wi-Fi off for ten seconds** during a large paste, in both directions. The paste has to go on by itself, and the file has to be the same as the original.
-7. **More than 64 GB at once,** from Windows to a Mac and back. Nobody has tried it yet. Compare the speed in the window of the host with the one that Explorer shows.
-8. **The limits** in the settings of the host, on Windows and on Linux: set 1 GB, and a larger paste has to fail on every computer. Set it back, and it has to work without a restart.
+7. **The files that have come.** Written on 2027-01-02, on Windows only, where all tests pass. The parts for the Mac and Linux were not even compiled: run `./build.sh test` and `./build.sh linux` first. Then set 1 minute in the settings on each system, paste a file, wait, and look whether it has gone from the folder of InputHop. Paste it again. Press **Clean** during a long paste in Explorer and in Dolphin: that paste must not notice it.
+8. **More than 64 GB at once,** from Windows to a Mac and back. Nobody has tried it yet. Compare the speed in the window of the host with the one that Explorer shows.
+9. **The limits** in the settings of the host, on Windows and on Linux: set 1 GB, and a larger paste has to fail on every computer. Set it back, and it has to work without a restart.
 
 ## Not checked, small things
 
 - `InputHop.exe` in the MSI is made with clang-cl on a Mac since 4.1.1. Before, it was made with mingw-w64, and Microsoft Defender blocked it, see [ADR 006](ADR/006_BuildsOnAMac.md#why-not-mingw-w64-any-more). The new one was only tried in Wine: the MSI installs, the window opens, and 215 of 216 tests pass. The other one needs scan codes that Wine does not know. On a real Windows, open the MSI with Defender on and run `InputHopTests.exe`.
-- `dist/InputHop-linux.deb` was installed and started on Ubuntu 26.04 without a screen. It has not been tried in a real KDE.
 - On a Mac, try by hand: Caps Lock, media keys, double click, an ISO keyboard.
 - The lower latency that came with 4.1.3 was only tried with the tests, on the Mac and Linux, and built for Windows. To be tried by hand:
   - On Windows 11 as the host: close the window, then move the cursor on a client. It must be as smooth as with the window open. `KeepThreadFast` forbids Windows to slow InputHop down, otherwise a pause of 4 ms may take 16.

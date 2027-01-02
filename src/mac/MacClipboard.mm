@@ -18,8 +18,9 @@ constexpr NSTimeInterval WaitStep = 0.05;
 constexpr int64_t ReadStep = 100 * NSEC_PER_MSEC;
 // The number moves a moment before the content is there. Whoever empties the pasteboard leaves it so.
 constexpr int LooksAtNothing = 2;
-// A slow disk takes 50 MB a second.
-constexpr std::chrono::seconds CopyGigabyte{20};
+// Finder may still copy files out of our folder, to a slow disk for a long time. It does not tell when it is done.
+constexpr uint64_t SlowDisk = 5 << 20; // In a second.
+std::chrono::seconds TimeToCopy(uint64_t size) { return std::chrono::seconds(size / SlowDisk); }
 // A program that reads every change of the pasteboard would otherwise begin a new attempt after every failure, without end.
 constexpr std::chrono::milliseconds PauseBeforeAgain[] = {std::chrono::seconds(0), std::chrono::seconds(2),
                                                           std::chrono::seconds(10), std::chrono::seconds(60)};
@@ -115,14 +116,16 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
         if (!promise->fetch->Ended() || promise->fetch->Failed()) return;
         const std::vector<fs::path> files = promise->fetch->Tops();
         std::error_code error;
-        if (!files.empty() && !fs::exists(files.front(), error)) WritePromise(CopyInfo(promise->info), GetCopy(promise->get));
+        // InputHop itself may have deleted them too.
+        if (promise->fetch->IsDropped() || (!files.empty() && !fs::exists(files.front(), error)))
+            WritePromise(CopyInfo(promise->info), GetCopy(promise->get));
     }
 
     void Keep(const std::shared_ptr<Fetch>& fetch)
     {
         const auto known = std::ranges::find(kept, fetch, &Kept::fetch);
         if (known != kept.end()) known->since = Clock::now();
-        else kept.push_back({fetch, Clock::now(), CopyGigabyte * (TotalSize(fetch->Entries()) >> 30)});
+        else kept.push_back({fetch, Clock::now(), TimeToCopy(TotalSize(fetch->Entries()))});
     }
 
     // Deleting thousands of files takes a while, and the main thread has other things to do.
@@ -344,6 +347,8 @@ MacClipboard::MacClipboard(fs::path folder, NSPasteboard* pasteboard, MacPatienc
 }
 
 MacClipboard::~MacClipboard() { Unwatch(); }
+
+std::chrono::seconds MacClipboard::MayStillRead(uint64_t size) const { return TimeToCopy(size); }
 
 void MacClipboard::OnReady(std::function<void()> ready) { m_shared->onReady = std::move(ready); }
 

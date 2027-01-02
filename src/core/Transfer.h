@@ -88,6 +88,13 @@ constexpr std::chrono::seconds AwakeTime{180};
 
 enum class Arrival { Yes, NotYet, Never };
 
+// Where the files of a transfer go.
+enum class Room {
+    Disk,   // To the folder.
+    Direct, // Nowhere: a program reads them while they come, see Fetch::Reader.
+    None    // They would have to be on the disk, but there is no room for them.
+};
+
 // This computer gets a copy. For several threads at once: one has the connection, others wait for what comes.
 class Fetch
 {
@@ -97,10 +104,10 @@ public:
     // onNews: progress, a few times a second, and the end. On the thread with the connection.
     // everything: the content is wanted at once. Otherwise only the list, until somebody begins.
     // names: the files have their names in the folder, and the folders are there too. Otherwise see SystemClipboard::NeedsNames.
-    // keeps: see SystemClipboard::KeepsFiles. Empty: the files always come to the folder.
+    // roomFor: where files of this size together go. Empty: always to the folder.
     // limits: a list with more than that is refused.
     Fetch(uint64_t ticket, const CopyInfo& info, std::filesystem::path folder, std::shared_ptr<Fetch> old,
-          std::function<void()> onNews, bool everything = true, bool names = true, std::function<bool(uint64_t)> keeps = {},
+          std::function<void()> onNews, bool everything = true, bool names = true, std::function<Room(uint64_t)> roomFor = {},
           const CopyLimits& limits = {});
     ~Fetch();
     Fetch(const Fetch&) = delete;
@@ -143,6 +150,14 @@ public:
     void Cancel() { Fail(CopyProblem::Cancelled); }
     // The same, but leaves the files until this object goes: with many files it takes a while to delete them.
     void Abandon();
+    // The files are not needed any more: from now on it is as if they were gone, and a later paste has to get them again.
+    // DeleteFiles has to follow, and may take a while. False: there are none, they still come, or somebody has a Hold or has had
+    // one within this time.
+    bool Drop(std::chrono::milliseconds unused);
+    [[nodiscard]] bool IsDropped() const;
+    void DeleteFiles();
+    // How many bytes are in the folder.
+    [[nodiscard]] uint64_t SizeOnDisk() const;
 
     // For the window.
     [[nodiscard]] uint64_t Ticket() const { return m_ticket; }
@@ -200,7 +215,7 @@ private:
     [[nodiscard]] std::filesystem::path FindOld(const FileEntry& entry) const;
     bool TakeOver(const FileEntry& entry, const std::filesystem::path& place) const;
     [[nodiscard]] bool IsDeleted() const;
-    void DeleteFiles();
+    [[nodiscard]] uint64_t CountBytes() const;
     [[nodiscard]] std::filesystem::path HalfMade() const;
     [[nodiscard]] std::filesystem::path PathFor(size_t entry, const FileEntry& about) const;
     void TidyUp();
@@ -216,7 +231,7 @@ private:
     const bool m_isText, m_hasNames;
     const std::filesystem::path m_folder;
     const std::function<void()> m_onNews;
-    const std::function<bool(uint64_t)> m_keeps;
+    const std::function<Room(uint64_t)> m_roomFor;
     const CopyLimits m_limits;
     const Clock::time_point m_madeAt = Clock::now();
 
@@ -266,13 +281,16 @@ private:
     uint64_t m_readerNumber = 0, m_lastRead = 0; // The one that has read last.
     uint64_t m_lastServed = 0; // The one that something was asked for last.
     int m_holds = 0;
+    Clock::time_point m_heldAt; // When the last one has gone.
+    bool m_dropped = false;
     bool m_isEnough = false; // See LeaveRest.
     bool m_isOver = false; // No new Reader gets anything.
     Clock::time_point m_lastReader; // When the last one has gone.
     std::vector<uint64_t> m_read; // For each entry that is direct: how much of it has come.
 };
 
-// A paste is going on, also when the program reads nothing for a while: it may have asked its user something.
+// A paste is going on, also when the program reads nothing for a while: it may have asked its user something. Until it goes the
+// files stay.
 class Fetch::Hold
 {
 public:

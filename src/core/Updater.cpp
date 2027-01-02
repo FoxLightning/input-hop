@@ -29,8 +29,8 @@ Version Updater::OwnVersion() { return ParseVersion(INPUTHOP_VERSION); }
 Updater::Updater(Bridge& bridge, SettingsStore& store, UpdateSystem& system, std::function<void()> onChange, Version own,
                  const Key256& publicKey)
     : m_bridge(bridge), m_store(store), m_system(system), m_onChange(std::move(onChange)), m_own(own), m_publicKey(publicKey),
-      m_package(system.Package()), m_test(LoadSettings(store).testChannel), m_released(ReadVersion(store, Released)),
-      m_orderedTest(m_test)
+      m_package(system.Package()), m_canInstall(system.CanInstall()), m_test(LoadSettings(store).testChannel),
+      m_released(ReadVersion(store, Released)), m_orderedTest(m_test)
 {
     const Version tried = ReadVersion(store, Updating);
     // If it is this one, Works is for later: on a Mac the version before still waits for it.
@@ -44,7 +44,7 @@ Updater::Updater(Bridge& bridge, SettingsStore& store, UpdateSystem& system, std
 
 UpdateState Updater::State() const
 {
-    if (m_package.empty()) return UpdateState::ByHand;
+    if (!m_canInstall) return UpdateState::ByHand;
     if (m_ordered) return UpdateState::Working;
     // When its channel offers another one, the failure is old.
     const bool old = m_orderedTest == m_test && Offers() && m_release.version != m_failed;
@@ -98,7 +98,7 @@ void Updater::TakeNews()
 // Also after a click the channel is read first: what the window shows may be an hour old.
 void Updater::Order(Version version, bool test)
 {
-    if (m_package.empty() || m_ordered) return;
+    if (!m_canInstall || m_ordered) return;
     m_ordered = version;
     m_orderedTest = test;
     Changed();
@@ -195,7 +195,7 @@ UpdateView Updater::View() const
     const UpdateState state = State();
     if (Offers() || state == UpdateState::Working)
     {
-        view.button = m_package.empty() ? DownloadText : UpdateButtonText;
+        view.button = state == UpdateState::Working || Installs() ? UpdateButtonText : DownloadText;
         view.enabled = state != UpdateState::Working;
         view.newProtocol = Offers() && Major(m_release.version) != Major(m_own);
     }
@@ -209,8 +209,8 @@ UpdateView Updater::View() const
 void Updater::Press()
 {
     if (!View().enabled) return;
-    if (m_package.empty()) m_system.OpenPage(PageUrl(m_release.version));
-    else Order(m_release.version, m_test);
+    if (Installs()) Order(m_release.version, m_test);
+    else m_system.Open(HasPackage() ? PackageUrl(m_release.version, m_package) : PageUrl(m_release.version));
 }
 
 // As in Order: a client takes only what the channel has now, so an old order would do nothing there.

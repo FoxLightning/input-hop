@@ -24,6 +24,8 @@ TEST(SettingsTest, NothingIsStoredOnTheFirstStart)
     EXPECT_EQ(s.code, L"");
     EXPECT_EQ(s.address, L"");
     EXPECT_EQ(s.speedPercent, 100);
+    EXPECT_EQ(s.keepMinutes, 10);
+    EXPECT_EQ(s.leaveFreeGb, 3);
 }
 
 TEST(SettingsTest, LoadsWhatWasSaved)
@@ -36,6 +38,8 @@ TEST(SettingsTest, LoadsWhatWasSaved)
     saved.address = L"192.168.1.10";
     saved.speedPercent = 150;
     saved.id = {1, 2, 0xFE};
+    saved.keepMinutes = 0;
+    saved.leaveFreeGb = 20;
     SaveSettings(store, saved);
 
     const Settings s = LoadSettings(store);
@@ -45,6 +49,8 @@ TEST(SettingsTest, LoadsWhatWasSaved)
     EXPECT_EQ(s.address, L"192.168.1.10");
     EXPECT_EQ(s.speedPercent, 150);
     EXPECT_EQ(s.id, saved.id);
+    EXPECT_EQ(s.keepMinutes, 0);
+    EXPECT_EQ(s.leaveFreeGb, 20);
 }
 
 // The names and values of InputHop 3.0.0, and the id of 4.0.0. If this test fails, people lose their settings.
@@ -63,7 +69,8 @@ TEST(SettingsTest, KeepsTheNames)
     EXPECT_THAT(store.texts,
                 ElementsAre(Pair(L"address", L"desk"), Pair(L"channel", L"test"), Pair(L"clipboard", L"1"),
                             Pair(L"code", GoodCode), Pair(L"id", L"0ab10000000000000000000000000000"),
-                            Pair(L"limitFiles", L"100000"), Pair(L"limitGb", L"256"), Pair(L"role", L"guest"), Pair(L"side", L"2"),
+                            Pair(L"keepMinutes", L"10"), Pair(L"leaveFreeGb", L"3"), Pair(L"limitFiles", L"100000"),
+                            Pair(L"limitGb", L"256"), Pair(L"role", L"guest"), Pair(L"side", L"2"),
                             Pair(L"speed", L"100"), Pair(L"textAhead", L"0"), Pair(L"updates", L"1")));
 }
 
@@ -160,6 +167,14 @@ TEST(SettingsTest, ParsesTheRate)
     const std::pair<const wchar_t*, int> cases[] = {{L"144", 144},   {L" 60 Hz", 60}, {L"0", 30},
                                                     {L"8000", 1000}, {L"", 70},       {L"fast", 70}};
     for (const auto& [text, expected] : cases) EXPECT_EQ(ParseRate(text, 70), expected) << testing::PrintToString(text);
+}
+
+TEST(SettingsTest, ParsesTheRulesForFiles)
+{
+    const std::pair<const wchar_t*, int> minutes[] = {{L"30", 30}, {L"0", 0}, {L"-5", 0}, {L"99999", 1440}, {L"", 70}};
+    for (const auto& [text, expected] : minutes) EXPECT_EQ(ParseKeepMinutes(text, 70), expected) << testing::PrintToString(text);
+    const std::pair<const wchar_t*, int> free[] = {{L"5", 5}, {L"0", 1}, {L"99999", 1000}, {L"", 70}, {L"all", 70}};
+    for (const auto& [text, expected] : free) EXPECT_EQ(ParseLeaveFree(text, 70), expected) << testing::PrintToString(text);
 }
 
 TEST(SettingsTest, SaysWhatIsMissing)

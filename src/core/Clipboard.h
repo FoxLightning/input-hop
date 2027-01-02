@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -10,6 +11,12 @@
 #include "Copy.h"
 
 class Fetch;
+
+// Whether so much room is there, and leaveFree stays free besides. All in bytes.
+constexpr bool HasRoom(uint64_t available, uint64_t needed, uint64_t leaveFree)
+{
+    return available >= leaveFree && available - leaveFree >= needed;
+}
 
 // The clipboard of the system. Every system has its own, and the tests have an invented one.
 class SystemClipboard
@@ -50,8 +57,11 @@ public:
     [[nodiscard]] virtual bool NeedsNames() const { return true; }
     // Whether files of this size together come to Folder. Otherwise a program reads them while they come, see Fetch::Reader, and
     // they are nowhere on the disk. Only for a system whose programs read through InputHop. others: so much room is needed for what
-    // is on its way already.
-    [[nodiscard]] virtual bool KeepsFiles(uint64_t /*size*/, uint64_t /*others*/) const { return true; }
+    // is on its way already. leaveFree: so much has to stay free.
+    [[nodiscard]] virtual bool KeepsFiles(uint64_t /*size*/, uint64_t /*others*/, uint64_t /*leaveFree*/) const { return true; }
+    // How long a program may still read files of this size after they have come. Only for a system that does not tell when it is
+    // done: the others have a Fetch::Hold meanwhile.
+    [[nodiscard]] virtual std::chrono::seconds MayStillRead(uint64_t /*size*/) const { return {}; }
     // Only for files from other computers. InputHop deletes what it finds there.
     [[nodiscard]] virtual std::filesystem::path Folder() const = 0;
 };

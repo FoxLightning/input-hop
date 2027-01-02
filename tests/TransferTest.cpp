@@ -422,6 +422,38 @@ TEST_F(TransferTest, TheFolderIsDeletedWithTheFetch)
     }
 }
 
+TEST_F(TransferTest, FilesAreDroppedOnlyWhenNobodyNeedsThem)
+{
+    WriteAll(source / "large", Content(300'000));
+    WriteAll(source / "small", "small");
+    Copy({source / "large", source / "small"});
+    ASSERT_TRUE(Paste());
+    EXPECT_EQ(fetch->SizeOnDisk(), 300'005U);
+    EXPECT_FALSE(fetch->Drop(1h)) << "they have just come";
+    {
+        const Fetch::Hold hold(fetch);
+        EXPECT_FALSE(fetch->Drop(0ms));
+    }
+    EXPECT_FALSE(fetch->Drop(1h)) << "somebody had them a moment ago";
+    EXPECT_FALSE(fetch->IsDropped());
+    EXPECT_EQ(fetch->Look(0, 1), Arrival::Yes);
+
+    EXPECT_TRUE(fetch->Drop(0ms));
+    EXPECT_TRUE(fetch->IsDropped());
+    EXPECT_EQ(fetch->Look(0, 1), Arrival::Never);
+    EXPECT_EQ(fetch->SizeOnDisk(), 0U);
+    EXPECT_FALSE(fetch->Drop(0ms)) << "only once";
+    fetch->DeleteFiles();
+    EXPECT_FALSE(fs::exists(folder));
+
+    // Another paste must not rely on them.
+    const auto old = fetch;
+    blocks = 0;
+    ASSERT_TRUE(Paste(old));
+    EXPECT_GT(blocks, 0);
+    EXPECT_EQ(ReadAll(folder / "small"), "small");
+}
+
 TEST_F(TransferTest, CancelInTheMiddleOfAFileEndsBothSides)
 {
     constexpr int Total = 40;
@@ -438,6 +470,27 @@ TEST_F(TransferTest, CancelInTheMiddleOfAFileEndsBothSides)
     EXPECT_EQ(fetch->Problem(), CopyProblem::Cancelled);
     EXPECT_FALSE(fetch->WaitFor(0, 1)) << "the user does not want it any more";
     EXPECT_LT(blocks, Total);
+}
+
+// The disk is slow here, for example. So the connection is full, and the giver waits for room in it.
+TEST_F(TransferTest, AfterCancelTheGiverDoesNotWaitForRoom)
+{
+    WriteAll(source / "large", "");
+    fs::resize_file(source / "large", 256 * uintmax_t{LargestBlock});
+    Copy({source / "large"});
+    NewFetch();
+    onNews = [this]
+    {
+        while (!fetch->Ended() && fetch->Look(0, 1) == Arrival::Yes) std::this_thread::sleep_for(1ms);
+    };
+    StartGetting();
+    StartGiving();
+    ASSERT_TRUE(fetch->WaitFor(0, 1));
+    for (int before = -1; before != blocks; std::this_thread::sleep_for(200ms)) before = blocks;
+    fetch->Cancel();
+    ASSERT_TRUE(Ends(getting));
+    Close(std::exchange(getter.socket, NoSocket));
+    EXPECT_EQ(giving.wait_for(2s), std::future_status::ready) << "it waits until its time is over";
 }
 
 TEST_F(TransferTest, CancelAfterTheEndDoesNothing)
@@ -1192,7 +1245,7 @@ protected:
             [this](uint64_t size)
             {
                 asked = size;
-                return false;
+                return Room::Direct;
             });
         user = Fetch::Share(fetch);
     }
@@ -1255,6 +1308,8 @@ TEST_F(DirectTest, NothingComesToTheDisk)
     EXPECT_TRUE(got.get());
     EXPECT_EQ(fetch->Problem(), CopyProblem::None);
     EXPECT_EQ(fetch->State().percent, 100);
+    EXPECT_EQ(fetch->SizeOnDisk(), 0U);
+    EXPECT_FALSE(fetch->Drop(0ms)) << "there is nothing to delete";
     EXPECT_TRUE(Ends(giving));
 }
 
@@ -1934,7 +1989,7 @@ TEST_F(GetterTest, TheLimitsCanBeOthers)
         ConnectAgain();
         folder = root / ("limited-" + std::to_string(++folders));
         fetch = std::make_shared<Fetch>(
-            Ticket, CopyInfo{CopyKind::Files, 1}, folder, nullptr, [] {}, true, true, std::function<bool(uint64_t)>(), limits);
+            Ticket, CopyInfo{CopyKind::Files, 1}, folder, nullptr, [] {}, true, true, std::function<Room(uint64_t)>(), limits);
         StartGetting();
         return Send(giver, Type::List, ListToBytes(ListOf({FileOf("a", 1), FileOf("b", 1)})));
     };

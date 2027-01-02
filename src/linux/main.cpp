@@ -4,12 +4,9 @@
 #include <QComboBox>
 #include <QDBusConnection>
 #include <QDBusMessage>
-#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QDir>
 #include <QElapsedTimer>
-#include <QFile>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -17,8 +14,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
+#include <QProcess>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
@@ -35,6 +31,8 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iostream>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -44,18 +42,17 @@
 #include "Bridge.h"
 #include "ClientTable.h"
 #include "ComputerRow.h"
+#include "Installation.h"
 #include "LinuxCapture.h"
 #include "LinuxClipboard.h"
 #include "LinuxDesktop.h"
+#include "LinuxUpdates.h"
 #include "RemoteControl.h"
 #include "Texts.h"
 #include "Updater.h"
 
 namespace
 {
-// Also the name of the .desktop file: this is how the desktop finds the name and the icon for its questions.
-const QString AppId = QStringLiteral("io.github.foxlightning.inputhop");
-const QString AppName = QStringLiteral("InputHop");
 // How often and for how long to try again after a failure in the desktop.
 constexpr int MaxRetries = 5, RetryPauseMs = 3000, StableMs = 60'000;
 
@@ -77,57 +74,6 @@ public:
 private:
     QSettings m_file{QSettings::IniFormat, QSettings::UserScope, AppName, QStringLiteral("settings")};
 };
-
-// The package can only be installed by the user, so this is only for the news.
-class LinuxUpdates final : public UpdateSystem
-{
-public:
-    [[nodiscard]] std::string Package() const override { return {}; }
-    void Fetch(const std::string& url, std::function<void(std::string)> done) override
-    {
-        QNetworkRequest request(QUrl(QString::fromStdString(url)));
-        request.setTransferTimeout();
-        QNetworkReply* const reply = m_web.get(request);
-        QObject::connect(reply, &QNetworkReply::finished, reply,
-                         [reply, done = std::move(done)]
-                         {
-                             reply->deleteLater();
-                             done(reply->error() == QNetworkReply::NoError ? reply->readAll().toStdString() : std::string());
-                         });
-    }
-    bool Install(const std::string& /*package*/) override { return false; }
-    void OpenPage(const std::string& url) override { QDesktopServices::openUrl(QUrl(QString::fromStdString(url))); }
-
-private:
-    QNetworkAccessManager m_web;
-};
-
-QString AutostartPath()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/autostart/") + AppId
-         + QStringLiteral(".desktop");
-}
-
-bool AutostartEnabled() { return QFile::exists(AutostartPath()); }
-
-void SetAutostart(bool enable)
-{
-    QFile file(AutostartPath());
-    if (!enable)
-    {
-        file.remove();
-        return;
-    }
-    QDir().mkpath(QFileInfo(file).path());
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
-    // In this format a quoted path needs a backslash before these characters, and the file itself needs one more.
-    QString exe = QCoreApplication::applicationFilePath();
-    for (const char c : {'\\', '"', '`', '$'}) exe.replace(QLatin1Char(c), QStringLiteral("\\\\") + QLatin1Char(c));
-    exe.replace(u'%', QStringLiteral("%%"));
-    file.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=%1\nIcon=%2\nExec=\"%3\" --tray\n")
-                   .arg(AppName, AppId, exe)
-                   .toUtf8());
-}
 
 // Only networks with a gateway: this leaves out the virtual ones of Docker and of virtual machines.
 std::set<std::string> NetworksWithGateway()
@@ -177,6 +123,8 @@ public:
     Window();
     ~Window() override { Halt(); }
     void Start();
+    // After an update, when this window is gone: the arguments for the new InputHop.
+    [[nodiscard]] std::optional<QStringList> Next() const { return m_next; }
 
 public slots:
     // Also called when the program is started once more.
@@ -204,6 +152,8 @@ private:
     void OnStatus(Status status);
     void ClientsChanged();
     void ShowUpdate();
+    void PressUpdate();
+    void Restart();
 
     IniStore m_store;
     LinuxDesktop m_desktop;
@@ -219,7 +169,7 @@ private:
                     [this](Status status) { QMetaObject::invokeMethod(this, [this, status] { OnStatus(status); }); },
                     // Later, also from the window's own thread: a button may still be in use.
                     [this] { QMetaObject::invokeMethod(this, [this] { ClientsChanged(); }, Qt::QueuedConnection); }};
-    LinuxUpdates m_updates;
+    LinuxUpdates m_updates{[this] { Restart(); }};
     Updater m_updater{m_bridge, m_store, m_updates,
                       [this] { QMetaObject::invokeMethod(this, [this] { ClientsChanged(); }, Qt::QueuedConnection); }};
     QTimer m_updateTimer;
@@ -260,6 +210,7 @@ private:
     QSystemTrayIcon m_tray;
     uint32_t m_lateTexts = 0; // Of which the user has heard.
     Awake m_awake;
+    std::optional<QStringList> m_next;
 };
 
 Window::Window()
@@ -330,11 +281,12 @@ Window::Window()
         connect(row->settings, &QPushButton::clicked, this, &Window::EditSettings);
     }
     for (const ComputerRow* row : {m_hostRow, m_addressRow}) row->action->setDefault(true);
-    connect(m_updateButton, &QPushButton::clicked, this, [this] { m_updater.Press(); });
+    connect(m_updateButton, &QPushButton::clicked, this, &Window::PressUpdate);
     connect(m_updateClients, &QPushButton::clicked, this, [this] { m_updater.UpdateClients(); });
     connect(&m_updateTimer, &QTimer::timeout, this, [this] { m_updater.Look(); });
     m_updateTimer.start(3600'000);
     ShowUpdate();
+    m_updater.Works();
     m_updater.Look();
 
     m_pingTimer.setInterval(1000);
@@ -514,6 +466,33 @@ void Window::ShowUpdate()
         });
 }
 
+// On a host another protocol needs a question: whoever still has the old one cannot connect any more.
+void Window::PressUpdate()
+{
+    const std::vector<ClientState> clients = m_bridge.Host().Clients();
+    if (m_isHost && !clients.empty() && m_updater.View().newProtocol)
+    {
+        QString names;
+        for (const ClientState& c : clients)
+            if (c.update) names += u'\n' + NameOf(c.client);
+        if (!names.isEmpty()) names.prepend(QString::fromWCharArray(NotYetText));
+        const QString text = FromWide(ProtocolText(m_updater.Offer(), Updater::OwnVersion())) + names
+                           + QString::fromWCharArray(UpdateAnywayText);
+        constexpr auto Both = QMessageBox::Yes | QMessageBox::No;
+        if (QMessageBox::warning(this, AppName, text, Both, QMessageBox::No) != QMessageBox::Yes) return;
+    }
+    m_updater.Press();
+}
+
+// The new one shows what this one shows now.
+void Window::Restart()
+{
+    m_next.emplace();
+    if (m_running) *m_next += QStringLiteral("--tray");
+    if (isVisible()) *m_next += QStringLiteral("--show");
+    QCoreApplication::exit();
+}
+
 void Window::Toggle()
 {
     if (!m_running) return Start();
@@ -654,6 +633,18 @@ void Window::EditSettings()
     auto* files = number(s.limits.files, LargestLimits.files);
     // And these only on the host.
     for (QWidget* part : std::initializer_list<QWidget*>{ahead, aheadHint, gigabytes, files}) part->setEnabled(m_isHost);
+    auto* keep = new QLineEdit(QString::number(s.keepMinutes));
+    auto* leaveFree = new QLineEdit(QString::number(s.leaveFreeGb));
+    auto* received = new QLabel(QString::fromStdWString(ReceivedFilesText(m_bridge.Clipboard().SizeOfFiles())));
+    auto* clean = new QPushButton(QString::fromWCharArray(CleanText));
+    // Otherwise Return in a field would press it.
+    clean->setAutoDefault(false);
+    connect(clean, &QPushButton::clicked, &dialog,
+            [this, received]
+            {
+                m_bridge.Clipboard().CleanFiles();
+                received->setText(QString::fromStdWString(CleanedText(m_bridge.Clipboard().SizeOfFiles())));
+            });
     auto* channel = new QComboBox;
     for (const wchar_t* name : ChannelNames) channel->addItem(QString::fromWCharArray(name));
     channel->setCurrentIndex(s.testChannel);
@@ -669,6 +660,9 @@ void Window::EditSettings()
     form->addRow(aheadHint);
     form->addRow(QString::fromWCharArray(LimitGigabytesText), gigabytes);
     form->addRow(QString::fromWCharArray(LimitFilesText), files);
+    form->addRow(QString::fromWCharArray(KeepFilesText), keep);
+    form->addRow(QString::fromWCharArray(LeaveFreeText), leaveFree);
+    form->addRow(received, clean);
     form->addRow(updates);
     form->addRow(QString::fromWCharArray(ChannelText), channel);
     form->addRow(buttons);
@@ -681,6 +675,8 @@ void Window::EditSettings()
     s.shareClipboard = clipboard->isChecked();
     s.textAhead = ahead->isChecked();
     s.limits = {.gigabytes = gigabytes->value(), .files = files->value()};
+    s.keepMinutes = ParseKeepMinutes(keep->text().toStdWString(), s.keepMinutes);
+    s.leaveFreeGb = ParseLeaveFree(leaveFree->text().toStdWString(), s.leaveFreeGb);
     SaveSettings(m_store, s);
     m_bridge.Update(s);
     m_updater.SetChannel(channel->currentIndex() == 1);
@@ -692,6 +688,16 @@ int main(int argc, char** argv)
 {
     // The code is in the settings: other users of this computer must not read it.
     umask(S_IRWXG | S_IRWXO);
+    if (argc == 2 && std::string(argv[1]) == InstallArgument)
+    {
+        // Also without a desktop.
+        const QCoreApplication app(argc, argv);
+        const bool installed = InstallThis();
+        if (installed) std::cout << "InputHop is installed. Open it from the application menu.\n";
+        else std::cerr << "InputHop could not be copied to " << InstalledExe().toStdString() << ".\n";
+        return installed ? 0 : 1;
+    }
+
     // Before the rest: Qt tells the portals who is asking, and they remember the first answer.
     QApplication::setApplicationName(AppName);
     QApplication::setDesktopFileName(AppId);
@@ -712,11 +718,25 @@ int main(int argc, char** argv)
         return 0;
     }
 
-    Window window;
-    bus.registerObject(QStringLiteral("/"), &window, QDBusConnection::ExportScriptableSlots);
-    if (QApplication::arguments().contains(QStringLiteral("--tray"))) QTimer::singleShot(0, &window, &Window::Start);
-    else window.Open();
-    return QApplication::exec();
+    int code = 0;
+    std::optional<QStringList> next;
+    {
+        Window window;
+        bus.registerObject(QStringLiteral("/"), &window, QDBusConnection::ExportScriptableSlots);
+        const QStringList arguments = QApplication::arguments();
+        const bool tray = arguments.contains(QStringLiteral("--tray"));
+        if (tray) QTimer::singleShot(0, &window, &Window::Start);
+        if (!tray || arguments.contains(QStringLiteral("--show"))) window.Open();
+        code = QApplication::exec();
+        next = window.Next();
+    }
+    if (next)
+    {
+        // The new one needs the name on the bus. The settings are written by now, and the connection has ended.
+        bus.unregisterService(AppId);
+        if (!QProcess::startDetached(InstalledExe(), *next)) return 1;
+    }
+    return code;
 }
 
 #include "main.moc"

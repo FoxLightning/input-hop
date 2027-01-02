@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=InputHop
-Comment=One mouse and keyboard for two computers
-Exec=@CMAKE_INSTALL_FULL_BINDIR@/InputHop
-Icon=io.github.foxlightning.inputhop
-Categories=Utility;

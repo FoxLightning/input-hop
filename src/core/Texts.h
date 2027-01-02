@@ -72,6 +72,13 @@ constexpr const wchar_t* TextAheadHintText =
 // The limits for files, next to their fields.
 constexpr const wchar_t* LimitGigabytesText = L"Largest paste, GB (1-10000):";
 constexpr const wchar_t* LimitFilesText = L"Largest paste, files (1-500000):";
+// The files from other computers that are on the disk of this one.
+constexpr const wchar_t* KeepFilesText = L"Delete received files after, minutes (0: only at the next copy):";
+constexpr const wchar_t* LeaveFreeText = L"Always leave free on the disk, GB:";
+constexpr const wchar_t* CleanText = L"Clean";
+std::wstring ReceivedFilesText(uint64_t size);
+// After Clean. left: what is still coming or being read.
+std::wstring CleanedText(uint64_t left);
 // Only Windows: elsewhere the window with the progress has a button that always works.
 constexpr const wchar_t* BrokenHintText =
     L"The connection has ended. Inserting goes on when it is back. To cancel: right-click the icon next to the clock.";

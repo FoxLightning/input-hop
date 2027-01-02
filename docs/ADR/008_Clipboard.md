@@ -36,9 +36,10 @@
 24. **A transfer goes on after a broken connection**, see [below](#when-the-connection-breaks). Only the same paste: another paste after a failure begins with the file that was not complete from its start.
 25. **A program must not stand still for a text.** Decided on 2027-01-02. It waits two seconds at most. The text still comes, and the next paste has it at once. InputHop says so: on a Mac in its small window, elsewhere with a message next to the clock.
 26. **A setting sends text before it is pasted**, and it is off. Decided on 2027-01-02. With it a paste never waits: the text goes to the computer with the cursor as soon as that one hears about the copy. The price: a copied password goes there too, also if nobody pastes it. So only the user can turn it on. It is on the host and holds for all computers, like **Shared clipboard**. Files never go ahead.
-27. **Up to 256 GB can be pasted at once**, not only 64. Decided on 2027-01-02.
-28. **The window shows how fast a paste is**, see [below](#the-window). Decided on 2027-01-02.
-29. **The limits for files are in the settings**, see [Limits](#how-it-is-written). Decided on 2027-01-02.
+27. **Files that have come do not stay for ever.** Decided on 2027-01-02, because they took the last room on C:. They are deleted when nobody has read them for 10 minutes, and some of the disk always stays free, 3 GB at first. Both numbers and a button **Clean** are in the settings of every computer: its disk is its own matter, so the host does not decide it for the others. See [below](#how-long-files-stay).
+28. **Up to 256 GB can be pasted at once**, not only 64. Decided on 2027-01-02.
+29. **The window shows how fast a paste is**, see [below](#the-window). Decided on 2027-01-02.
+30. **The limits for files are in the settings**, see [Limits](#how-it-is-written). Decided on 2027-01-02.
 
 | Data | Common format |
 |---|---|
@@ -141,7 +142,7 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 
 | What happens | What InputHop does |
 |---|---|
-| The same copy is pasted again on the same computer | Nothing is sent again. What was fetched stays until the next copy. Only files that have changed on the other computer since then are fetched again |
+| The same copy is pasted again on the same computer | Nothing is sent again. What was fetched stays for a while, see [below](#how-long-files-stay). Only files that have changed on the other computer since then are fetched again |
 | It is pasted again while the first transfer is still going | No second transfer. Both pastes wait for the same one |
 | It is pasted on a third computer | That one fetches it from the computer with the copy, not from the second one |
 | The cursor leaves during a transfer | The transfer goes on, and its row keeps the progress |
@@ -190,7 +191,16 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 
 **A paste at the moment of a new copy** still gets the old one: the computer with it keeps the old ticket for ten seconds.
 
-**What has come is kept until the next copy,** on a Mac [longer](#mac), so the same paste again sends only what has changed. After Cancel it is deleted at once. After a failure the files that were complete stay, and the next paste fetches only the others.
+**What has come is kept for a while,** so the same paste again sends only what has changed. After Cancel it is deleted at once. After a failure the files that were complete stay, and the next paste fetches only the others.
+
+### How long files stay
+
+They go at the next copy, or earlier when nobody has read them for the time in the settings. 0 minutes: only at the next copy. **Clean** does not wait for that time.
+
+- **Never while they are being read.** Windows says when Explorer begins and ends a paste, and for other programs an open stream counts. On Linux an open file counts. So a paused copy keeps its files.
+- **Finder does not tell.** So on a Mac large files stay longer: as long as a disk with 5 MB a second needs for them, 17 minutes for 5 GB. **Clean** does not look at that, and may be too early after a paste to a slow disk.
+- **They can still be pasted afterwards,** and then they come once more. But if the computer with the copy has gone, its copy disappears from the clipboard together with them.
+- **Too little room:** Windows gives the files straight to Explorer, see [below](#windows). A Mac and Linux need them on the disk, so there the paste fails. Files up to 64 MB come all the same: they make no difference, and otherwise nothing could be pasted on a disk that is nearly full.
 
 ### When the connection breaks
 
@@ -221,7 +231,7 @@ The clipboard gets an OLE data object. Text is `CF_UNICODETEXT`. Files are `File
 
 **Files normally come to the disk twice.** InputHop writes them to `%LOCALAPPDATA%\InputHop\Clipboard`, and Explorer copies them from there. So a second paste sends nothing again. But a video of 20 GB needs 20 GB on C:, also if it goes to another drive, and 40 GB if it stays on C:.
 
-**With little room they go straight to Explorer.** InputHop compares the free space on C: with twice the size of the files, and counts what other transfers still need. Large files have to leave 1 GB free besides. If that is not there, nothing is written to C:
+**With little room they go straight to Explorer.** InputHop compares the free space on C: with twice the size of the files, and counts what other transfers still need. Besides, as much has to stay free as the settings say, 3 GB at first. If that is not there, nothing is written to C:
 
 - Explorer gets the bytes from the network through 17 MB of memory. If it stands still, because of Pause or a question, the other computer waits. Programs that read many files at once get about 80 MB for all together.
 - A second paste sends everything again, because nothing was kept.
@@ -236,7 +246,7 @@ The pasteboard gets one promise for each file. The program that pastes waits for
 
 - **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more. If something else was copied in the meantime, they are lost.
 - The mark `com.apple.is-remote-clipboard` keeps Finder from fetching the files when somebody only opens its menu.
-- **Finder does not say when it has copied the files out of the folder of InputHop.** So after a newer copy they stay for another hour, or 15 minutes if there are others too, and 20 seconds more for each GB. That is enough for a disk with 50 MB a second.
+- **Finder does not say when it has copied the files out of the folder of InputHop.** So large files stay longer, also after a newer copy, see [above](#how-long-files-stay).
 - macOS does not ask twice for a promise that was not kept. After Cancel or a failure InputHop writes it again.
 - Spotlight and other programs that keep a history leave out what has the mark `org.nspasteboard.TransientType`.
 - At its end a program is asked for everything that it has promised. InputHop takes the promise back before that.

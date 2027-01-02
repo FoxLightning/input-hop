@@ -3,9 +3,11 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <thread>
+#include <vector>
 
 #include "Loopback.h"
 
@@ -65,6 +67,30 @@ TEST_F(NetTest, ShutdownWakesAThreadThatWaitsForData)
     EXPECT_FALSE(received.get());
     Close(a);
     Close(b);
+}
+
+TEST_F(NetTest, AfterAbortNobodyWaitsForRoom)
+{
+    using namespace std::chrono_literals;
+    Socket a = NoSocket, b = NoSocket;
+    ASSERT_NO_FATAL_FAILURE(MakePair(a, b));
+    PrepareForInput(a, 5000);
+    std::atomic<int> sent{0};
+    auto sending = std::async(std::launch::async,
+                              [a, &sent]
+                              {
+                                  const std::vector<char> block(65'536);
+                                  while (SendAll(a, block.data(), block.size())) ++sent;
+                              });
+    for (int before = -1; before != sent; std::this_thread::sleep_for(200ms)) before = sent;
+    Abort(b);
+    // A thread may still be reading what has come before.
+    std::vector<char> rest(65'536);
+    while (ReceiveSome(b, rest.data(), rest.size())) {}
+    Close(b);
+    EXPECT_EQ(sending.wait_for(1s), std::future_status::ready);
+    sending.get();
+    Close(a);
 }
 
 TEST_F(NetTest, ConnectStopsWhenAsked)

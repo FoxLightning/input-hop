@@ -68,6 +68,7 @@ InputHop reads a small file from GitHub over HTTPS at the start and every hour, 
 - **The package has to match the hash** in that file before it is opened.
 - **Every file has a number that only grows.** InputHop remembers the last one, so nobody can show it an old file again. A new installation does not know a number yet: until its first check an old signed file would be accepted.
 - **On a Mac the new app also needs the same certificate** as the one before. Otherwise it does not replace it.
+- **On Linux and Windows InputHop is in a folder of yours**, so it can replace itself without the administrator. Any program running as you could replace it too.
 - **The first download is not protected by this.** Take it only from the project page.
 - **Whoever has the two keys** of the owner can put any program on every computer with InputHop, after a click on **Update** there or on the PC with the mouse. They are in the keychain of the owner's Mac.
 
@@ -75,7 +76,7 @@ InputHop reads a small file from GitHub over HTTPS at the start and every hour, 
 
 - **Several second computers from each other.** All of them know the same code. One that records the network traffic can read what you type on another, and it can pretend to be the PC with the mouse. Connect only computers that you trust equally.
 - **Copied passwords.** What you copy goes to the computer where you paste it, passwords included. InputHop marks it there, so that `Win+V`, Klipper and Spotlight do not keep it. Other programs may ignore the mark: KDE Connect sends a copied text to a connected phone, also before you paste. On the computer where you copied it, the history works as always. All computers know the same code, so one that records the network traffic can read it too. Do not want that? Turn **Shared clipboard** off in the settings: on the host it is off for all computers, on a client only for that one.
-- **Files from other computers are not encrypted on the disk.** They stay in a folder of InputHop until the next copy, and on a Mac for an hour or more after it, see the [README](../README.md#more).
+- **Files from other computers are not encrypted on the disk.** They stay in a folder of InputHop until the next copy, but not longer than 10 minutes after they were read last. On a Mac large ones stay longer, because Finder does not tell when it has copied them. You can change this time in the settings of each computer, and **Clean** deletes them at once. Where the folder is: [README](../README.md#more).
 - **The saved code is not encrypted.** On Windows it is in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences, on Linux in `~/.config/InputHop/settings.ini`. Any program running as you can read it. On Linux the same file keeps the token that lets InputHop control this computer without asking again. Delete the line `restoreToken` there, and it will ask.
 - **A locked host on Linux.** KDE lets the cursor cross from the lock screen, so whoever sits there can use the second computer. The host itself stays locked. Lock both.
 - **An infected computer.** If either computer has malware, InputHop does not help.

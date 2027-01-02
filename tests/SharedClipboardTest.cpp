@@ -52,10 +52,7 @@ public:
         {
             Shutdown(way->client);
             Shutdown(way->host);
-            way->there.join();
-            way->back.join();
-            Close(way->client);
-            Close(way->host);
+            End(*way);
         }
         Close(m_listener);
     }
@@ -71,6 +68,7 @@ public:
     std::atomic<bool> half{false}; // The same once, but only the client notices. Is false again when it is done.
     std::atomic<uint64_t> passed{0}; // How many bytes in both directions.
     std::atomic<uint64_t> most{UINT64_MAX}; // A new connection breaks when the host has sent more than that.
+    std::atomic<bool> spareNext{false}; // But not the next one.
     std::atomic<int> connections{0};
 
 private:
@@ -79,8 +77,30 @@ private:
         Socket client, host;
         uint64_t most = UINT64_MAX;
         std::atomic<bool> half{false};
+        std::atomic<int> passing{2}; // How many of the two threads have not ended yet.
         std::thread there, back;
     };
+
+    static void End(Way& way)
+    {
+        way.there.join();
+        way.back.join();
+        Close(way.client);
+        Close(way.host);
+    }
+
+    // Not only at the end of the test: whoever is just sending may hear only by this that nobody reads any more, see Abort.
+    void CloseEnded()
+    {
+        std::erase_if(m_ways,
+                      [](const auto& way)
+                      {
+                          // With half the host must not notice anything.
+                          if (way->passing || way->half) return false;
+                          End(*way);
+                          return true;
+                      });
+    }
 
     void Accept()
     {
@@ -96,6 +116,7 @@ private:
                 }
                 half = false;
             }
+            CloseEnded();
             if (!WaitReadable(m_listener, 20)) continue;
             Ip4 peer = 0;
             const Socket client = AcceptLocal(m_listener, peer);
@@ -116,14 +137,14 @@ private:
             Way& way = *m_ways.back();
             way.client = client;
             way.host = host;
-            way.most = most;
+            way.most = spareNext.exchange(false) ? UINT64_MAX : most.load();
             ++connections;
             way.there = std::thread([&, client, host] { Pass(client, host, way); });
             way.back = std::thread([&, client, host] { Pass(host, client, way); });
         }
     }
 
-    void Pass(Socket from, Socket to, const Way& way)
+    void Pass(Socket from, Socket to, Way& way)
     {
         uint64_t left = from == way.host ? way.most : UINT64_MAX;
         std::vector<char> block(65'536);
@@ -132,11 +153,17 @@ private:
             if (slow) std::this_thread::sleep_for(10ms);
             while (held && !m_over) std::this_thread::sleep_for(1ms);
             passed += size;
-            if (size > left || !SendAll(to, block.data(), size)) break;
+            if (size > left || !SendAll(to, block.data(), size))
+            {
+                // This is for nobody any more. But what goes the other way still arrives: it may be the last words.
+                if (from == way.client || !way.half) Abort(from);
+                break;
+            }
             left -= size;
         }
         for (const Socket s : {from, to})
             if (s == way.client || !way.half) Shutdown(s);
+        --way.passing;
     }
 
     const uint16_t m_host;
@@ -1159,6 +1186,117 @@ TEST_F(SharedClipboardTest, ACancelledTransferLeavesNothingBehind)
     EXPECT_TRUE(WaitFor([&] { return !HasFiles(second); }));
 }
 
+// The files that have come.
+
+TEST_F(SharedClipboardTest, FilesGoWhenNobodyHasReadThemForAWhile)
+{
+    SharedClipboard& clipboard = second.bridge.Clipboard();
+    host.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    const auto fetch = second.clipboard.Paste();
+    ASSERT_TRUE(fetch->WaitForAll());
+    EXPECT_EQ(clipboard.SizeOfFiles(), 2U);
+    const fs::path a = fetch->Tops().at(0);
+    {
+        // A program takes its time.
+        const Fetch::Hold hold(fetch);
+        clipboard.SetFileRules(200ms, 0);
+        std::this_thread::sleep_for(600ms);
+        EXPECT_EQ(ReadAll(a), "a");
+        // And this system does not tell when a program is done.
+        second.clipboard.mayStillRead = 1h;
+    }
+    std::this_thread::sleep_for(600ms);
+    EXPECT_EQ(ReadAll(a), "a");
+    second.clipboard.mayStillRead = 0s;
+    EXPECT_TRUE(WaitFor([&] { return clipboard.SizeOfFiles() == 0 && !fs::exists(a); }));
+
+    // They can still be pasted, and come once more.
+    EXPECT_EQ(second.clipboard.Offered(), TwoFiles);
+    clipboard.SetFileRules(0ms, 0);
+    const auto again = second.clipboard.Paste();
+    ASSERT_TRUE(again->WaitForAll());
+    EXPECT_EQ(ReadAll(again->Tops().at(0)), "a");
+    std::this_thread::sleep_for(300ms);
+    EXPECT_EQ(clipboard.SizeOfFiles(), 2U) << "only at the next copy";
+}
+
+TEST_F(SharedClipboardTest, CleanDeletesAllThatNobodyUses)
+{
+    SharedClipboard& clipboard = second.bridge.Clipboard();
+    first.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    // The system may have an older one for longer.
+    const auto old = second.clipboard.Paste();
+    ASSERT_TRUE(old->WaitForAll());
+    first.clipboard.CopyText("between");
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
+    const auto coming = BeginSlowly(host, second);
+    ASSERT_TRUE(coming);
+    EXPECT_GT(clipboard.SizeOfFiles(), 2U);
+    clipboard.CleanFiles();
+    EXPECT_TRUE(old->IsDropped());
+    EXPECT_TRUE(WaitFor([&] { return !fs::exists(old->PathOf(0)); }));
+    EXPECT_GT(clipboard.SizeOfFiles(), 0U) << "it still comes";
+    network.slow = false;
+    ASSERT_TRUE(coming->WaitForAll());
+    EXPECT_EQ(clipboard.SizeOfFiles(), LargeSize);
+    clipboard.CleanFiles();
+    EXPECT_EQ(clipboard.SizeOfFiles(), 0U);
+    EXPECT_TRUE(WaitFor([&] { return !fs::exists(coming->PathOf(0)); }));
+    EXPECT_EQ(second.clipboard.Offered(), OneFile);
+}
+
+// The other computer has gone, and what was here was the last of it.
+TEST_F(SharedClipboardTest, WhatIsNowhereAnyMoreCannotBePasted)
+{
+    first.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    ASSERT_TRUE(second.clipboard.Paste()->WaitForAll());
+    first.bridge.Stop();
+    ASSERT_TRUE(WaitFor([&] { return !host.bridge.Host().Clients().at(0).connected; }));
+    for (int i = 0; i < 3; ++i) LetTheHostLook();
+    EXPECT_EQ(second.clipboard.Offered(), TwoFiles) << "it is here";
+    second.bridge.Clipboard().CleanFiles();
+    EXPECT_EQ(second.clipboard.Offered(), Nothing);
+}
+
+TEST_F(SharedClipboardTest, LargeFilesLeaveRoomOnTheDisk)
+{
+    constexpr uintmax_t Size = 65 << 20;
+    WriteAll(files / "a", "a");
+    WriteAll(files / "large", "begin");
+    fs::resize_file(files / "large", Size);
+    // More than any disk has.
+    second.bridge.Clipboard().SetFileRules(0ms, UINT64_MAX);
+    GoToSecond();
+    host.clipboard.CopyFiles({files / "large"});
+    ASSERT_TRUE(GetsOffer(second, OneFile));
+    const auto large = second.clipboard.Paste();
+    EXPECT_FALSE(large->WaitForAll());
+    EXPECT_EQ(large->Problem(), CopyProblem::NoSpace);
+    host.clipboard.CopyFiles({files / "a", files / "a"});
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    EXPECT_TRUE(second.clipboard.Paste()->WaitForAll()) << "a small one makes no difference";
+}
+
+// InputHop has crashed, and since then nobody has started the connection.
+TEST(LeftFilesTest, WhatAnEarlierInputHopHasLeftCanBeCleaned)
+{
+    FakeClipboard system;
+    SharedClipboard clipboard(system, [] {}, 1, 1, ThisComputer);
+    EXPECT_EQ(clipboard.SizeOfFiles(), 0U);
+    fs::create_directories(system.Folder() / "old" / "1");
+    WriteAll(system.Folder() / "old" / "1" / "0", "12345");
+    EXPECT_EQ(clipboard.SizeOfFiles(), 5U);
+    clipboard.CleanFiles();
+    EXPECT_EQ(clipboard.SizeOfFiles(), 0U);
+    EXPECT_TRUE(WaitFor([&] { return fs::is_empty(system.Folder()); }));
+}
+
 // On and off.
 
 TEST_F(SharedClipboardTest, AClientWithTheClipboardOffGivesAndGetsNothing)
@@ -1786,14 +1924,14 @@ TEST_F(BrokenNetworkTest, ItCanBreakAgainBeforeTheRestIsWanted)
 {
     const auto fetch = BeginSlowly(second, host);
     Break(fetch);
-    // The first one is for the input. Without it the client does not know where its host is.
-    int before = network.connections;
-    network.down = false;
-    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    // The first one is for the input. Without it the client does not know where its host is. The next one may come right after
+    // it, so the network has to know before that which one breaks.
     constexpr size_t Greeting = 20 + sizeof(Msg) + CipherStream::TagSize;
+    network.spareNext = true;
     network.most = Greeting;
-    before = network.connections;
-    ASSERT_TRUE(WaitFor([&] { return network.connections > before; }));
+    const int before = network.connections;
+    network.down = false;
+    ASSERT_TRUE(WaitFor([&] { return network.connections > before + 1; }));
     std::this_thread::sleep_for(100ms);
     EXPECT_FALSE(fetch->Ended());
     network.most = UINT64_MAX;

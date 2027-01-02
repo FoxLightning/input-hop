@@ -62,6 +62,7 @@ void Bridge::Stop()
 void Bridge::Update(const Settings& settings)
 {
     m_speedPercent = settings.speedPercent;
+    m_clipboard.SetFileRules(std::chrono::minutes(settings.keepMinutes), static_cast<uint64_t>(settings.leaveFreeGb) << 30);
     // In this order: an offer must not come before it can be taken.
     m_clipboard.SetOn(settings.shareClipboard);
     m_host.SetTextAhead(settings.textAhead);

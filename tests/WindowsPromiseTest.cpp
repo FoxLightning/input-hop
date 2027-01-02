@@ -303,6 +303,34 @@ TEST_F(WindowsPromiseTest, WithoutRoomTheFilesComeStraightFromTheOtherComputer)
     EXPECT_EQ(copies.size(), 3U);
 }
 
+// Nobody has used the files for a while, and then somebody pastes again.
+TEST_F(WindowsPromiseTest, FilesThatWereCleanedComeOnceMore)
+{
+    std::ofstream(files / "a.txt", std::ios::binary) << "abc";
+    Promise(GivenCopy::Files({files / "a.txt"}));
+    {
+        Operation operation(object);
+        ASSERT_EQ(List().size(), 1U);
+        ASSERT_TRUE(copies.back()->fetch->WaitForAll());
+        EXPECT_FALSE(copies.back()->fetch->Drop(0ms)) << "Explorer is still at it";
+    }
+    // Other programs do not say when their paste begins and ends.
+    IStream* stream = Open(0);
+    ASSERT_TRUE(stream);
+    EXPECT_FALSE(copies.back()->fetch->Drop(0ms));
+    EXPECT_EQ(ReadAll(stream), "abc");
+    stream->Release();
+    EXPECT_EQ(copies.size(), 1U);
+
+    EXPECT_TRUE(copies.back()->fetch->Drop(0ms));
+    copies.back()->fetch->DeleteFiles();
+    stream = Open(0);
+    ASSERT_TRUE(stream);
+    EXPECT_EQ(ReadAll(stream), "abc");
+    stream->Release();
+    EXPECT_EQ(copies.size(), 2U);
+}
+
 // The button in the window of Explorer after an error.
 TEST_F(WindowsPromiseTest, AfterAnErrorItCanBeTriedAgain)
 {

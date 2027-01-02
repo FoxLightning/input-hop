@@ -41,4 +41,7 @@ size_t ReceiveSome(Socket s, void* data, size_t size);
 bool WaitReadable(Socket s, long ms);
 // Ends the connection, so that a thread waiting for data wakes up. The socket still has to be closed.
 void Shutdown(Socket s);
+// The same, but what is still on its way is for nobody. With Shutdown alone the other side may go on sending until its own time
+// is over, because on Linux it does not always hear about the end.
+void Abort(Socket s);
 void Close(Socket s);

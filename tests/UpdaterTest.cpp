@@ -24,8 +24,8 @@ constexpr Version V410 = 0x04010000, V420 = 0x04020000, V500 = 0x05000000;
 // A computer with its window: what comes from the other threads is done in Pump.
 struct Updated : Computer
 {
-    Updated(uint16_t port, FakeGitHub& web, Version own, std::string package = "InputHop.msi")
-        : Computer(port), system(web, std::move(package)),
+    Updated(uint16_t port, FakeGitHub& web, Version own, bool canInstall = true)
+        : Computer(port), system(web, canInstall),
           updater(bridge, store, system, [this] { ++changes; }, own, web.publicKey)
     {
     }
@@ -75,7 +75,7 @@ protected:
     }
 
     FakeGitHub web;
-    Updated host{port, web, V410}, first{port, web, V410}, second{port, web, V410, ""};
+    Updated host{port, web, V410}, first{port, web, V410}, second{port, web, V410, false};
 };
 
 TEST_F(UpdaterTest, OffersWhateverIsDifferent)
@@ -165,14 +165,27 @@ TEST_F(UpdaterTest, NothingIsReadWhenItIsTurnedOff)
     EXPECT_FALSE(updater.View().test) << "what is released by now is not known";
 }
 
-TEST_F(UpdaterTest, WhoCannotInstallOpensThePage)
+TEST_F(UpdaterTest, WhoCannotInstallDownloadsThePackage)
 {
     web.Put("release", V420);
     second.updater.Look();
     second.Pump();
     EXPECT_EQ(second.updater.View().button, L"Download...");
     second.updater.Press();
-    EXPECT_EQ(second.system.opened, PageUrl(V420));
+    EXPECT_EQ(second.system.opened, PackageUrl(V420, "InputHop.msi"));
+    EXPECT_TRUE(second.system.installed.empty());
+}
+
+// On Linux: a release up to 5.0.0 has only a package that the administrator has to install.
+TEST_F(UpdaterTest, AReleaseWithNothingForThisSystemOpensThePage)
+{
+    web.files[ChannelUrl("release")] = web.Sign("{\"channel\":\"release\",\"issue\":1,\"version\":\"4.2.0\",\"other\":\"00\"}");
+    host.updater.Look();
+    host.Pump();
+    EXPECT_EQ(host.updater.View().button, L"Download...");
+    host.updater.Press();
+    EXPECT_EQ(host.system.opened, PageUrl(V420));
+    EXPECT_TRUE(host.updater.View().enabled) << "nothing is being installed";
 }
 
 TEST_F(UpdaterTest, TheClientsKeepTheirChannel)

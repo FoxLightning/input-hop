@@ -386,6 +386,28 @@ TEST_F(LinuxFileMountTest, ABrokenTransferIsAnErrorAndTheNextPasteTriesAgain)
     EXPECT_THAT(Asked(), ElementsAre(false, false));
 }
 
+// Nobody has used the files for a while. Dolphin does not ask again, it has only the paths.
+TEST_F(LinuxFileMountTest, FilesThatWereCleanedComeOnceMore)
+{
+    Promise({Write("a.txt", "one"), Write("b.txt", "two")});
+    {
+        Reader a(place / "a.txt");
+        EXPECT_EQ(a.Read(100, 0), 3);
+        EXPECT_TRUE(Transfer().WaitForAll());
+        EXPECT_FALSE(Transfer().Drop(0ms)) << "it is still open";
+    }
+    // The kernel tells it a moment later. Drop says yes only once, and WaitFor asks once more at the end.
+    EXPECT_TRUE(WaitFor([&] { return Transfer().Drop(0ms) || Transfer().IsDropped(); }));
+    Transfer().DeleteFiles();
+    Reader b(place / "b.txt"), a(place / "a.txt");
+    EXPECT_EQ(b.Read(100, 0), 3);
+    EXPECT_EQ(b.got, "two");
+    EXPECT_EQ(a.Read(100, 0), 3);
+    EXPECT_FALSE(Transfer().Drop(0ms));
+    EXPECT_THAT(Asked(), ElementsAre(false, false)) << "one transfer for both";
+    EXPECT_EQ(outdated, 0);
+}
+
 TEST_F(LinuxFileMountTest, AfterCancelThereIsNothingAndItCanBePastedAgain)
 {
     const std::string content = Content(600'000);

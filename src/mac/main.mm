@@ -131,6 +131,9 @@ NSStackView* Lines(NSArray<NSView*>* views)
     NSTextField* _speedField;
     NSButton* _loginBox;
     NSButton* _clipboardBox;
+    NSTextField* _keepField;
+    NSTextField* _leaveFreeField;
+    NSTextField* _receivedLabel;
     NSButton* _updatesBox;
     NSPopUpButton* _channelList;
 
@@ -360,7 +363,14 @@ NSStackView* Lines(NSArray<NSView*>* views)
 - (void)buildSettingsWindow
 {
     _speedField = [NSTextField textFieldWithString:@""];
-    SetWidth(_speedField, 60);
+    _keepField = [NSTextField textFieldWithString:@""];
+    _leaveFreeField = [NSTextField textFieldWithString:@""];
+    for (NSTextField* field in @[ _speedField, _keepField, _leaveFreeField ]) SetWidth(field, 60);
+    NSTextField* keepLabel = [NSTextField wrappingLabelWithString:FromWide(KeepFilesText)];
+    keepLabel.preferredMaxLayoutWidth = SettingsWindowWidth - 70;
+    SetWidth(keepLabel, SettingsWindowWidth - 70);
+    _receivedLabel = Label(L"");
+    NSButton* clean = [NSButton buttonWithTitle:FromWide(CleanText) target:self action:@selector(cleanFiles)];
     _loginBox = [NSButton checkboxWithTitle:@"Start at login" target:nil action:nil];
     _clipboardBox = [NSButton checkboxWithTitle:FromWide(ShareClipboardText) target:nil action:nil];
     _updatesBox = [NSButton checkboxWithTitle:FromWide(CheckUpdatesText) target:nil action:nil];
@@ -375,6 +385,9 @@ NSStackView* Lines(NSArray<NSView*>* views)
         [NSStackView stackViewWithViews:@[ [NSTextField labelWithString:@"Cursor speed, %:"], _speedField ]],
         _loginBox,
         _clipboardBox,
+        Ends(keepLabel, _keepField, SettingsWindowWidth),
+        Ends(Label(LeaveFreeText), _leaveFreeField, SettingsWindowWidth),
+        Ends(_receivedLabel, clean, SettingsWindowWidth),
         _updatesBox,
         [NSStackView stackViewWithViews:@[ Label(ChannelText), _channelList ]],
         Ends([[NSView alloc] init], [NSStackView stackViewWithViews:@[ cancel, ok ]], SettingsWindowWidth),
@@ -392,11 +405,21 @@ NSStackView* Lines(NSArray<NSView*>* views)
         _speedField.stringValue = FromWide(std::to_wstring(settings.speedPercent));
         _loginBox.state = [self startsAtLogin] ? NSControlStateValueOn : NSControlStateValueOff;
         _clipboardBox.state = settings.shareClipboard ? NSControlStateValueOn : NSControlStateValueOff;
+        _keepField.stringValue = FromWide(std::to_wstring(settings.keepMinutes));
+        _leaveFreeField.stringValue = FromWide(std::to_wstring(settings.leaveFreeGb));
         _updatesBox.state = settings.checkUpdates ? NSControlStateValueOn : NSControlStateValueOff;
         [_channelList selectItemAtIndex:settings.testChannel];
         [_settingsWindow makeFirstResponder:_speedField];
     }
+    _receivedLabel.stringValue = FromWide(ReceivedFilesText(_bridge->Clipboard().SizeOfFiles()));
     [_settingsWindow makeKeyAndOrderFront:nil];
+}
+
+// Finder does not tell whether it is still copying them. So after a paste to a slow disk this is too early.
+- (void)cleanFiles
+{
+    _bridge->Clipboard().CleanFiles();
+    _receivedLabel.stringValue = FromWide(CleanedText(_bridge->Clipboard().SizeOfFiles()));
 }
 
 - (void)closeSettings
@@ -469,6 +492,8 @@ NSStackView* Lines(NSArray<NSView*>* views)
     settings.speedPercent = ParseSpeed(Wide(_speedField.stringValue), settings.speedPercent);
     settings.checkUpdates = _updatesBox.state == NSControlStateValueOn;
     settings.shareClipboard = _clipboardBox.state == NSControlStateValueOn;
+    settings.keepMinutes = ParseKeepMinutes(Wide(_keepField.stringValue), settings.keepMinutes);
+    settings.leaveFreeGb = ParseLeaveFree(Wide(_leaveFreeField.stringValue), settings.leaveFreeGb);
     SaveSettings(_store, settings);
     _bridge->Update(settings);
     _updater->SetChannel(_channelList.indexOfSelectedItem == 1);

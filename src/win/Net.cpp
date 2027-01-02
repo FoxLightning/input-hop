@@ -171,6 +171,9 @@ void Shutdown(Socket s)
     CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
 }
 
+// Windows resets the connection by itself if something comes after SD_BOTH.
+void Abort(Socket s) { Shutdown(s); }
+
 void Close(Socket s)
 {
     HANDLE priority = nullptr;

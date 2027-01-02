@@ -74,12 +74,12 @@ HANDLE PrepareInstall(const std::wstring& msi, const std::wstring& exe, const st
 }
 
 // The MSI would put a second InputHop next to another copy, and the firewall and the autostart would still know only that one.
-std::string WindowsUpdates::Package() const
+bool WindowsUpdates::CanInstall() const
 {
     wchar_t own[MAX_PATH];
     GetModuleFileNameW(nullptr, own, MAX_PATH);
     std::error_code error;
-    return fs::equivalent(own, InstalledExe(), error) ? "InputHop.msi" : "";
+    return fs::equivalent(own, InstalledExe(), error);
 }
 
 void WindowsUpdates::Fetch(const std::string& url, std::function<void(std::string)> done)
@@ -106,7 +106,7 @@ bool WindowsUpdates::Install(const std::string& package)
     return true;
 }
 
-void WindowsUpdates::OpenPage(const std::string& url)
+void WindowsUpdates::Open(const std::string& url)
 {
     ShellExecuteW(nullptr, L"open", std::wstring(url.begin(), url.end()).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
