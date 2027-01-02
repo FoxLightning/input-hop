@@ -14,7 +14,7 @@ namespace
 {
 struct Widths
 {
-    int name, place, status, action, settings;
+    int name, place, status, copy, action, settings;
 };
 
 // As on Windows, or more if the font of this desktop needs it.
@@ -34,9 +34,12 @@ const Widths& Columns()
             for (const wchar_t* t : longest) least = std::max(least, QPushButton(QString::fromWCharArray(t)).sizeHint().width());
             return least;
         };
-        return Widths{text(178, {L"192.168.100.100, v10.10.10 Test"}), text(84, {PositionText(Side::Right), ThisPcText}),
+        return Widths{text(178, {L"192.168.100.100, v10.10.10 Test"}),
+                      text(84, {PositionText(Side::Right), ThisPcText}),
                       text(126, {L"Connected, out of reach", L"Connected, 100.0 ms", NotAllowedText}),
-                      button(84, {StartText(false, true), PauseText(true)}), button(74, {SettingsText})};
+                      text(172, {LongestCopyText}),
+                      button(84, {StartText(false, true), PauseText(true)}),
+                      button(74, {SettingsText})};
     }();
     return widths;
 }
@@ -90,8 +93,9 @@ QPushButton* Button(int width)
 }
 
 ComputerRow::ComputerRow(QWidget* address)
-    : place(PlainLabel(Columns().place)), status(PlainLabel(Columns().status)), action(Button(Columns().action)),
-      settings(Button(Columns().settings)), m_name(Selectable(Columns().name)), m_ip(Selectable(Columns().name))
+    : place(PlainLabel(Columns().place)), status(PlainLabel(Columns().status)), copy(PlainLabel(Columns().copy)),
+      action(Button(Columns().action)), settings(Button(Columns().settings)), m_name(Selectable(Columns().name)),
+      m_ip(Selectable(Columns().name))
 {
     settings->setText(QString::fromWCharArray(SettingsText));
     setFocusProxy(m_name);
@@ -114,6 +118,7 @@ ComputerRow::ComputerRow(QWidget* address)
     layout->addLayout(who);
     layout->addWidget(place);
     layout->addWidget(status);
+    layout->addWidget(copy);
     layout->addWidget(action);
     layout->addWidget(settings);
 }

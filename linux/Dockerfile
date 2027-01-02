@@ -4,5 +4,5 @@
 FROM ubuntu@sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential ca-certificates cmake file ninja-build pkg-config \
-        libei-dev libeis-dev qt6-base-dev \
+        fuse3 libei-dev libeis-dev libfuse3-dev libwayland-dev qt6-base-dev wayland-protocols \
     && rm -rf /var/lib/apt/lists/*

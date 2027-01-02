@@ -8,6 +8,29 @@
 
 #include "Net.h"
 
+// A listening socket on a free port, only for this computer.
+inline Socket ListenAnywhere(uint16_t& port)
+{
+    std::random_device random;
+    std::uniform_int_distribution<int> ports(20'000, 60'000);
+    Socket listener = NoSocket;
+    for (int i = 0; i < 100 && listener == NoSocket; ++i)
+    {
+        port = static_cast<uint16_t>(ports(random));
+        listener = Listen(port, ThisComputer);
+    }
+    EXPECT_NE(listener, NoSocket);
+    return listener;
+}
+
+// One that is free now.
+inline uint16_t LoopbackPort()
+{
+    uint16_t port = 0;
+    Close(ListenAnywhere(port));
+    return port;
+}
+
 // Makes connected sockets inside this computer.
 class LoopbackTest : public testing::Test
 {
@@ -20,21 +43,6 @@ protected:
         WSAStartup(MAKEWORD(2, 2), &data);
     }
 #endif
-
-    // A listening socket on a free port, only for this computer.
-    static Socket ListenAnywhere(uint16_t& port)
-    {
-        std::random_device random;
-        std::uniform_int_distribution<int> ports(20'000, 60'000);
-        Socket listener = NoSocket;
-        for (int i = 0; i < 100 && listener == NoSocket; ++i)
-        {
-            port = static_cast<uint16_t>(ports(random));
-            listener = Listen(port, ThisComputer);
-        }
-        EXPECT_NE(listener, NoSocket);
-        return listener;
-    }
 
     static void MakePair(Socket& a, Socket& b)
     {

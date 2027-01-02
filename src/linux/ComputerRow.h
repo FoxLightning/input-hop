@@ -16,7 +16,7 @@ public:
     void SetIp(const QString& ip);
 
     // Plain text, not HTML.
-    QLabel *place, *status;
+    QLabel *place, *status, *copy;
     QPushButton *action, *settings;
 
     static constexpr int Gap = 6;

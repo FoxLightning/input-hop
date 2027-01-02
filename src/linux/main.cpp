@@ -31,16 +31,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Bridge.h"
 #include "ClientTable.h"
 #include "ComputerRow.h"
 #include "LinuxCapture.h"
+#include "LinuxClipboard.h"
 #include "LinuxDesktop.h"
 #include "RemoteControl.h"
 #include "Texts.h"
@@ -194,6 +197,7 @@ private:
     // notice: what the system wants from the user. It needs more words than fit in the row.
     void ShowStatus(Status status, const QString& notice = {});
     void ShowComputers();
+    void ShowLateText();
     void MeasurePing();
     void OnStatus(Status status);
     void ClientsChanged();
@@ -202,8 +206,13 @@ private:
     IniStore m_store;
     LinuxDesktop m_desktop;
     LinuxCapture m_capture{m_desktop};
+    // The files in the cache, and the folder where other programs see them in a place that only this user has.
+    LinuxClipboard m_clipboard{
+        std::filesystem::path(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString()) / "InputHop"
+            / "Clipboard",
+        std::filesystem::path(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation).toStdString()) / "inputhop"};
     RemoteControl m_remote{m_desktop, m_store};
-    Bridge m_bridge{m_desktop, m_capture,
+    Bridge m_bridge{m_desktop, m_capture, m_clipboard,
                     // Called from the thread of the connection.
                     [this](Status status) { QMetaObject::invokeMethod(this, [this, status] { OnStatus(status); }); },
                     // Later, also from the window's own thread: a button may still be in use.
@@ -247,6 +256,7 @@ private:
     QMenu m_menu;
     QAction* m_menuStart = nullptr;
     QSystemTrayIcon m_tray;
+    uint32_t m_lateTexts = 0; // Of which the user has heard.
 };
 
 Window::Window()
@@ -425,14 +435,38 @@ void Window::ShowStatus(Status status, const QString& notice)
 
 void Window::ShowComputers()
 {
-    const bool away = std::ranges::any_of(m_bridge.Host().Clients(), &ClientState::active);
+    const std::vector<ClientState> clients = m_bridge.Host().Clients();
+    const bool away = std::ranges::any_of(clients, &ClientState::active);
     // While it runs, the system is asking the user. Otherwise it has refused.
     const QString text = m_running && !m_notice.isEmpty() ? QString::fromWCharArray(NotAllowedText)
                        : m_isHost                         ? FromWide(HostText(m_status, !away))
                                                           : FromWide(ConnectionText(m_status, m_ping));
     for (const ComputerRow* row : {m_hostRow, m_addressRow}) row->status->setText(text);
-    m_problem->setText(IsProblem(m_status) ? QString::fromWCharArray(StatusText(m_status)) : m_notice);
+    const CopyState copy = m_isHost ? m_bridge.Host().OwnCopy() : m_bridge.Clipboard().Now().state;
+    for (const ComputerRow* row : {m_hostRow, m_ownRow}) row->copy->setText(FromWide(CopyText(copy)));
+    const auto nameOf = [](const KnownClient& client) { return NameOf(client).toStdWString(); };
+    // What the desktop cannot do is known anyway. What has just failed is news.
+    QString clipboard = FromWide(CopyProblemText(copy, clients, nameOf));
+    if (clipboard.isEmpty() && m_running && LoadSettings(m_store).shareClipboard)
+    {
+        if (!m_clipboard.Works())
+            clipboard = QStringLiteral("This desktop does not let InputHop share the clipboard. KDE Plasma 6.4 and newer do.");
+        else if (!m_clipboard.CanMount())
+            clipboard = QStringLiteral("Files from other computers cannot be pasted here. Install the package fuse3.");
+    }
+    m_problem->setText(IsProblem(m_status)   ? QString::fromWCharArray(StatusText(m_status))
+                       : !m_notice.isEmpty() ? m_notice
+                                             : clipboard);
     KeepFocus([this] { m_clients->Refresh(); });
+}
+
+// The program that pasted did not wait for the text, and shows nothing.
+void Window::ShowLateText()
+{
+    const SharedClipboard::Progress now = m_bridge.Clipboard().Now();
+    if (now.lateTexts == std::exchange(m_lateTexts, now.lateTexts)) return;
+    m_tray.showMessage(AppName, now.lateProblem == CopyProblem::None ? QString::fromWCharArray(ReadyTextText)
+                                                                     : FromWide(CopyProblemText(now.lateProblem)));
 }
 
 void Window::MeasurePing()
@@ -453,6 +487,7 @@ void Window::ClientsChanged()
     SaveClients(m_store, m_bridge.Host().List());
     m_updater.TakeNews();
     ShowComputers();
+    ShowLateText();
     ShowUpdate();
 }
 
@@ -597,6 +632,14 @@ void Window::EditSettings()
     speed->setEnabled(!m_isHost);
     auto* updates = new QCheckBox(QString::fromWCharArray(CheckUpdatesText));
     updates->setChecked(s.checkUpdates);
+    auto* clipboard = new QCheckBox(QString::fromWCharArray(ShareClipboardText));
+    clipboard->setChecked(s.shareClipboard);
+    auto* ahead = new QCheckBox(QString::fromWCharArray(TextAheadText));
+    ahead->setChecked(s.textAhead);
+    auto* aheadHint = new QLabel(QString::fromWCharArray(TextAheadHintText));
+    aheadHint->setWordWrap(true);
+    // And this only on the host.
+    for (QWidget* part : {static_cast<QWidget*>(ahead), static_cast<QWidget*>(aheadHint)}) part->setEnabled(m_isHost);
     auto* channel = new QComboBox;
     for (const wchar_t* name : ChannelNames) channel->addItem(QString::fromWCharArray(name));
     channel->setCurrentIndex(s.testChannel);
@@ -607,6 +650,9 @@ void Window::EditSettings()
     auto* form = new QFormLayout(&dialog);
     form->addRow(QStringLiteral("Cursor speed, %:"), speed);
     form->addRow(autostart);
+    form->addRow(clipboard);
+    form->addRow(ahead);
+    form->addRow(aheadHint);
     form->addRow(updates);
     form->addRow(QString::fromWCharArray(ChannelText), channel);
     form->addRow(buttons);
@@ -616,6 +662,8 @@ void Window::EditSettings()
     s = LoadSettings(m_store);
     s.speedPercent = ParseSpeed(speed->text().toStdWString(), s.speedPercent);
     s.checkUpdates = updates->isChecked();
+    s.shareClipboard = clipboard->isChecked();
+    s.textAhead = ahead->isChecked();
     SaveSettings(m_store, s);
     m_bridge.Update(s);
     m_updater.SetChannel(channel->currentIndex() == 1);

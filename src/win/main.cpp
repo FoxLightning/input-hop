@@ -19,6 +19,7 @@
 #include "Bridge.h"
 #include "Texts.h"
 #include "WindowsCapture.h"
+#include "WindowsClipboard.h"
 #include "WindowsDesktop.h"
 #include "WindowsUpdates.h"
 #include "resource.h"
@@ -33,16 +34,16 @@ constexpr wchar_t AppName[] = L"InputHop";
 constexpr wchar_t WindowClass[] = L"InputHopWindow";
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr DWORD WindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-constexpr int ClientWidth = 600, ClientHeight = 292; // Without the rows of the list.
+constexpr int ClientWidth = 778, ClientHeight = 308; // Without the rows of the list.
 constexpr int UpdateHeight = 40; // More than without an update.
 constexpr UINT_PTR PingTimer = 1, UpdateTimer = 2;
 
 // clang-format off
 enum ControlId
 {
-    IdTrayOpen = 113, IdTrayExit, // Another version may be running and gets IdTrayOpen: it must stay 113.
+    IdTrayOpen = 113, IdTrayExit, IdTrayCancel, // Another version may be running and gets IdTrayOpen: it must stay 113.
     IdRole = 200, IdRoleHint, IdSwitchRole, IdCodeLabel, IdCode, IdNewCode, IdHostLabel, IdAddress, IdStatus, IdStart,
-    IdProblem, IdName, IdIp, IdThisPc, IdSettings, IdListLabel, IdHint, IdUpdateText, IdUpdate, IdUpdateClients,
+    IdProblem, IdName, IdIp, IdThisPc, IdCopy, IdSettings, IdListLabel, IdHint, IdUpdateText, IdUpdate, IdUpdateClients,
     IdRows = 1000 // The parts of the first row, then those of the second one, and so on.
 };
 // clang-format on
@@ -66,44 +67,46 @@ constexpr DWORD Selectable = ES_READONLY | ES_AUTOHSCROLL;
 
 // clang-format off
 const ControlDef Controls[] = {
-    {IdRole, Anchor::Window, L"STATIC", L"", 0, 16, 12, 430, 18, 0},
-    {IdRoleHint, Anchor::Window, L"STATIC", L"", 0, 16, 31, 430, 18, 0},
-    {IdSwitchRole, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 464, 16, 120, 28, 0},
+    {IdRole, Anchor::Window, L"STATIC", L"", 0, 16, 12, 608, 18, 0},
+    {IdRoleHint, Anchor::Window, L"STATIC", L"", 0, 16, 31, 608, 18, 0},
+    {IdSwitchRole, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 642, 16, 120, 28, 0},
 
-    {IdCodeLabel, Anchor::Window, L"STATIC", CodeLabelText, 0, 16, 64, 568, 18, 0},
+    {IdCodeLabel, Anchor::Window, L"STATIC", CodeLabelText, 0, 16, 64, 746, 18, 0},
     {IdCode, Anchor::Window, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_UPPERCASE, 16, 84, 262, 24, 0},
     {IdNewCode, Anchor::Window, L"BUTTON", NewCodeText, WS_TABSTOP, 286, 83, 138, 26, 1},
 
-    {IdHostLabel, Anchor::Window, L"STATIC", L"", 0, 16, 126, 568, 18, 0},
+    {IdHostLabel, Anchor::Window, L"STATIC", L"", 0, 16, 126, 746, 18, 0},
     {IdAddress, Anchor::HostRow, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 7, 262, 24, 2},
     {IdStatus, Anchor::HostRow, L"STATIC", L"", 0, 290, 11, 126, 18, 0},
-    {IdStart, Anchor::HostRow, L"BUTTON", L"", BS_DEFPUSHBUTTON | WS_TABSTOP, 420, 5, 84, 28, 0},
-    {IdProblem, Anchor::HostRow, L"STATIC", L"", 0, 16, 42, 568, 18, 0},
+    {IdStart, Anchor::HostRow, L"BUTTON", L"", BS_DEFPUSHBUTTON | WS_TABSTOP, 598, 5, 84, 28, 0},
+    {IdProblem, Anchor::HostRow, L"STATIC", L"", 0, 16, 42, 746, 34, 0},
 
     {IdName, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 2, 178, 17, 0},
     {IdIp, Anchor::OwnRow, L"EDIT", L"", Selectable | WS_TABSTOP, 16, 19, 178, 17, 0},
     {IdThisPc, Anchor::OwnRow, L"STATIC", ThisPcText, 0, 200, 11, 84, 18, 1},
-    {IdSettings, Anchor::OwnRow, L"BUTTON", SettingsText, WS_TABSTOP, 510, 5, 74, 28, 0},
+    {IdCopy, Anchor::OwnRow, L"STATIC", L"", SS_ENDELLIPSIS, 420, 11, 172, 18, 0},
+    {IdSettings, Anchor::OwnRow, L"BUTTON", SettingsText, WS_TABSTOP, 688, 5, 74, 28, 0},
 
-    {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 212, 568, 18, 0},
-    {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 568, 36, 0},
-    {IdUpdateText, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 568, 36, 0},
+    {IdListLabel, Anchor::Window, L"STATIC", L"", 0, 16, 228, 746, 18, 0},
+    {IdHint, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 746, 36, 0},
+    {IdUpdateText, Anchor::BelowList, L"STATIC", L"", 0, 16, 12, 746, 36, 0},
     {IdUpdate, Anchor::BelowList, L"BUTTON", L"", WS_TABSTOP, 16, 56, 130, 28, 0},
     {IdUpdateClients, Anchor::BelowList, L"BUTTON", UpdateClientsText, WS_TABSTOP, 154, 56, 130, 28, 0},
 };
 
 // A client in the list. Here id is the part, and y counts from the top of the row.
-enum RowPart { RowName, RowIp, RowPosition, RowStatus, RowPause, RowSettings, RowParts };
+enum RowPart { RowName, RowIp, RowPosition, RowStatus, RowCopy, RowPause, RowSettings, RowParts };
 const ControlDef RowControls[RowParts] = {
     {RowName, Anchor::Window, L"EDIT", L"", Selectable, 16, 2, 178, 17, 1},
     {RowIp, Anchor::Window, L"EDIT", L"", Selectable, 16, 19, 178, 17, 1},
     {RowPosition, Anchor::Window, L"STATIC", L"", 0, 200, 11, 84, 18, 1},
     {RowStatus, Anchor::Window, L"STATIC", L"", 0, 290, 11, 126, 18, 1},
-    {RowPause, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 420, 5, 84, 28, 1},
-    {RowSettings, Anchor::Window, L"BUTTON", SettingsText, WS_TABSTOP, 510, 5, 74, 28, 1},
+    {RowCopy, Anchor::Window, L"STATIC", L"", SS_ENDELLIPSIS, 420, 11, 172, 18, 1},
+    {RowPause, Anchor::Window, L"BUTTON", L"", WS_TABSTOP, 598, 5, 84, 28, 1},
+    {RowSettings, Anchor::Window, L"BUTTON", SettingsText, WS_TABSTOP, 688, 5, 74, 28, 1},
 };
 // clang-format on
-constexpr int HostRowTop = 146, ListTop = 232, RowHeight = 40;
+constexpr int HostRowTop = 146, ListTop = 248, RowHeight = 40;
 // The window must fit on the screen. The others appear when one of these is forgotten.
 constexpr size_t MaxRows = 8;
 
@@ -152,7 +155,8 @@ std::wstring NameOf(const KnownClient& client)
     return size > 0 ? std::wstring(name, static_cast<size_t>(size)) : UnnamedText;
 }
 
-std::wstring SettingsPath()
+// Everything that InputHop stores.
+const std::wstring& DataFolder()
 {
     static const std::wstring path = []
     {
@@ -162,10 +166,12 @@ std::wstring SettingsPath()
         CoTaskMemFree(dir);
         p += L"\\" + std::wstring(AppName);
         CreateDirectoryW(p.c_str(), nullptr);
-        return p + L"\\settings.ini";
+        return p;
     }();
     return path;
 }
+
+std::wstring SettingsPath() { return DataFolder() + L"\\settings.ini"; }
 
 class IniStore final : public SettingsStore
 {
@@ -301,7 +307,11 @@ void ShowHost(const std::vector<ClientState>& clients)
 {
     const bool away = std::ranges::any_of(clients, &ClientState::active);
     SetText(IdStatus, g_isHost ? HostText(g_status, !away) : ConnectionText(g_status, g_ping));
-    SetText(IdProblem, IsProblem(g_status) ? StatusText(g_status) : L"");
+    const CopyState copy = g_isHost ? g_bridge->Host().OwnCopy() : g_bridge->Clipboard().Now().state;
+    SetText(IdCopy, CopyText(copy));
+    SetText(IdProblem, IsProblem(g_status) ? StatusText(g_status)
+                       : copy.broken       ? std::wstring(BrokenHintText)
+                                           : CopyProblemText(copy, clients, NameOf));
 
     SetText(IdHint, g_isHost ? L"Ctrl+Alt+Home: to the last client and back\r\n"
                                L"Ctrl+Alt+Page Up, Ctrl+Alt+Page Down: round this computer and all clients"
@@ -328,6 +338,7 @@ void ShowClients()
         SetText(RowId(i, RowIp), AddressText(c));
         SetText(RowId(i, RowPosition), PositionText(c.client.side));
         SetText(RowId(i, RowStatus), ClientText(c, g_rows[i].ping, true));
+        SetText(RowId(i, RowCopy), CopyText(c.copy));
         SetText(RowId(i, RowPause), PauseText(c.client.stopped));
         for (const auto& part : RowControls) ShowWindow(Ctl(RowId(i, part.id)), g_isHost ? SW_SHOW : SW_HIDE);
     }
@@ -349,6 +360,21 @@ void ShowStatus(Status s)
     g_tray.uFlags = NIF_TIP;
     lstrcpynW(g_tray.szTip, (std::wstring(AppName) + L": " + StatusText(s)).c_str(), ARRAYSIZE(g_tray.szTip));
     Shell_NotifyIconW(NIM_MODIFY, &g_tray);
+}
+
+// The program that pasted did not wait for the text, and shows nothing.
+void ShowLateText()
+{
+    static uint32_t shown = 0;
+    const SharedClipboard::Progress now = g_bridge->Clipboard().Now();
+    if (now.lateTexts == std::exchange(shown, now.lateTexts)) return;
+    NOTIFYICONDATAW news = g_tray;
+    news.uFlags = NIF_INFO;
+    news.dwInfoFlags = NIIF_INFO;
+    lstrcpynW(news.szInfoTitle, AppName, ARRAYSIZE(news.szInfoTitle));
+    const std::wstring text = now.lateProblem == CopyProblem::None ? ReadyTextText : CopyProblemText(now.lateProblem);
+    lstrcpynW(news.szInfo, text.c_str(), ARRAYSIZE(news.szInfo));
+    Shell_NotifyIconW(NIM_MODIFY, &news);
 }
 
 void ShowUpdate()
@@ -448,6 +474,9 @@ void ShowTrayMenu()
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, IdTrayOpen, L"Open");
     AppendMenuW(menu, MF_STRING, IdStart, StartText(g_isHost, g_bridge->Running()));
+    // While a program waits for a broken connection, the window of Explorer does not hear its own button.
+    if (const CopyState copy = g_bridge->Clipboard().Now().state; copy.getting.kind != CopyKind::None)
+        AppendMenuW(menu, MF_STRING, IdTrayCancel, (std::wstring(CancelText) + L": " + CopyText(copy)).c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IdTrayExit, L"Exit");
     SetMenuDefaultItem(menu, IdTrayOpen, FALSE);
@@ -469,6 +498,13 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         EnableWindow(GetDlgItem(dlg, IDC_SPEED), !g_isHost);
         SetDlgItemTextW(dlg, IDC_UPDATES, CheckUpdatesText);
         CheckDlgButton(dlg, IDC_UPDATES, s.checkUpdates ? BST_CHECKED : BST_UNCHECKED);
+        SetDlgItemTextW(dlg, IDC_CLIPBOARD, ShareClipboardText);
+        CheckDlgButton(dlg, IDC_CLIPBOARD, s.shareClipboard ? BST_CHECKED : BST_UNCHECKED);
+        SetDlgItemTextW(dlg, IDC_TEXT_AHEAD, TextAheadText);
+        SetDlgItemTextW(dlg, IDC_TEXT_AHEAD_HINT, TextAheadHintText);
+        CheckDlgButton(dlg, IDC_TEXT_AHEAD, s.textAhead ? BST_CHECKED : BST_UNCHECKED);
+        // And this only on the host.
+        for (const int id : {IDC_TEXT_AHEAD, IDC_TEXT_AHEAD_HINT}) EnableWindow(GetDlgItem(dlg, id), g_isHost);
         SetDlgItemTextW(dlg, IDC_CHANNEL_LABEL, ChannelText);
         for (const wchar_t* name : ChannelNames) ComboBox_AddString(GetDlgItem(dlg, IDC_CHANNEL), name);
         ComboBox_SetCurSel(GetDlgItem(dlg, IDC_CHANNEL), s.testChannel);
@@ -484,6 +520,8 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         Settings s = LoadSettings(g_store);
         s.speedPercent = ParseSpeed(speed, s.speedPercent);
         s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
+        s.shareClipboard = IsDlgButtonChecked(dlg, IDC_CLIPBOARD) == BST_CHECKED;
+        s.textAhead = IsDlgButtonChecked(dlg, IDC_TEXT_AHEAD) == BST_CHECKED;
         SaveSettings(g_store, s);
         g_bridge->Update(s);
         g_updater->SetChannel(ComboBox_GetCurSel(GetDlgItem(dlg, IDC_CHANNEL)) == 1);
@@ -614,6 +652,7 @@ void OnCommand(int id)
     case IdUpdateClients: g_updater->UpdateClients(); break;
     case IdTrayOpen: ShowMainWindow(); break;
     case IdTrayExit: DestroyWindow(g_window); break;
+    case IdTrayCancel: g_bridge->Clipboard().Cancel(); break;
     }
 }
 
@@ -648,6 +687,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         g_updater->TakeNews();
         ShowClients();
         ShowUpdate();
+        ShowLateText();
         return 0;
     case WM_APP_TASK:
     {
@@ -737,8 +777,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int)
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     WindowsDesktop desktop;
     WindowsCapture capture;
+    WindowsClipboard clipboard(DataFolder() + L"\\Clipboard");
     Bridge bridge(
-        desktop, capture, [](Status s) { PostMessageW(g_window, WM_APP_STATUS, static_cast<WPARAM>(s), 0); },
+        desktop, capture, clipboard, [](Status s) { PostMessageW(g_window, WM_APP_STATUS, static_cast<WPARAM>(s), 0); },
         [] { PostMessageW(g_window, WM_APP_CLIENTS, 0, 0); });
     bridge.Host().SetList(LoadClients(g_store));
     g_bridge = &bridge;

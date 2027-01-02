@@ -1,0 +1,477 @@
+#include "MacClipboard.h"
+
+#include <algorithm>
+#include <atomic>
+#include <string>
+
+#include "Transfer.h"
+
+namespace fs = std::filesystem;
+
+namespace
+{
+using Clock = std::chrono::steady_clock;
+
+// macOS does not tell about a copy, so everybody looks at the number of changes. That costs nothing.
+constexpr NSTimeInterval LookEvery = 0.3;
+constexpr NSTimeInterval WaitStep = 0.05;
+constexpr int64_t ReadStep = 100 * NSEC_PER_MSEC;
+// The number moves a moment before the content is there. Whoever empties the pasteboard leaves it so.
+constexpr int LooksAtNothing = 2;
+// Finder may still copy files out of our folder, to a slow disk for a long time. It does not tell when it is done.
+constexpr std::chrono::minutes KeepFiles{60}, KeepOldFiles{15};
+// A program that reads every change of the pasteboard would otherwise begin a new attempt after every failure, without end.
+constexpr std::chrono::milliseconds PauseBeforeAgain[] = {std::chrono::seconds(0), std::chrono::seconds(2),
+                                                          std::chrono::seconds(10), std::chrono::seconds(60)};
+
+// Programs that keep a history, Spotlight too, leave out what has this mark. Otherwise they would read every promise at once.
+NSString* const TransientMark = @"org.nspasteboard.TransientType";
+// What another device has copied. Without it Finder fetches the files as soon as somebody opens its menu, and stands still
+// meanwhile. With it, it only counts them until somebody pastes. Apple does not describe it: seen in Finder 26.0.
+NSString* const RemoteMark = @"com.apple.is-remote-clipboard";
+// Left behind by an InputHop that has crashed: nobody can keep that promise.
+NSString* const OwnMark = @"io.github.foxlightning.inputhop.offer";
+
+void OnMain(dispatch_block_t work)
+{
+    if (NSThread.isMainThread) work();
+    else dispatch_async(dispatch_get_main_queue(), work);
+}
+
+NSString* FromUtf8Text(const std::string& text)
+{
+    return [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
+}
+
+NSData* ToTextData(const Fetch& fetch) { return [NSData dataWithBytes:fetch.Text().data() length:fetch.Text().size()]; }
+
+NSData* ToUrlData(const fs::path& path) { return [NSURL fileURLWithPath:FromUtf8Text(path.string())].dataRepresentation; }
+}
+
+// One promise, from Offer until the next one.
+struct Promised
+{
+    CopyInfo info;
+    SystemClipboard::GetCopy get;
+    std::shared_ptr<Fetch> fetch; // Since the first item was wanted.
+    Clock::time_point since;
+    std::vector<__weak NSPasteboardItem*> items;
+    bool late = false;  // A program did not wait any longer.
+    bool spent = false; // It got nothing, and macOS does not ask for that item again.
+    size_t again = 0;   // How often it was written again after a failure.
+};
+
+@interface PromisedItem : NSObject <NSPasteboardItemDataProvider>
+@end
+
+// Only on the main thread, except for watching.
+struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
+{
+    NSPasteboard* pasteboard = nil;
+    MacPatience patience;
+    std::atomic<bool> watching{false};
+    std::atomic<int> order{0}; // Of Offer and Withdraw: they come from different threads, and only the last one counts.
+
+    std::function<void(const CopyInfo&)> onCopy;
+    std::function<void()> onReady;
+    NSTimer* timer = nil;
+    NSInteger seen = 0; // The number of the change that is known already.
+    int copies = 0;     // That Look has found.
+    int looksAtNothing = 0;
+    bool isEmpty = false; // Since that change. A slow program may still fill it.
+
+    std::shared_ptr<Promised> promise; // What is in the pasteboard from here, or null.
+    int waiting = 0;                   // Programs that wait for an item. One may come while another one waits.
+    std::function<void()> afterwards;  // Would take the pasteboard away from them, so it comes when they have gone.
+    // Files that a program has got, and when.
+    struct Kept
+    {
+        std::shared_ptr<Fetch> fetch;
+        Clock::time_point since;
+    };
+    std::vector<Kept> kept;
+
+    void Look()
+    {
+        LetGo();
+        const NSInteger now = pasteboard.changeCount;
+        if (now == seen && !isEmpty) return LookForFiles();
+        const CopyInfo info = Info();
+        const bool nothing = info == CopyInfo{};
+        if (nothing && (now == seen || ++looksAtNothing <= LooksAtNothing)) return;
+        looksAtNothing = 0;
+        isEmpty = nothing;
+        seen = now;
+        promise.reset();
+        if (!nothing) ++copies;
+        if (onCopy) onCopy(info);
+    }
+
+    // Finder can also move files, and macOS gives their old paths to everybody who pastes after that.
+    void LookForFiles()
+    {
+        if (!promise || !promise->fetch || promise->info.kind == CopyKind::Text || waiting || promise->spent) return;
+        if (!promise->fetch->Ended() || promise->fetch->Failed()) return;
+        const std::vector<fs::path> files = promise->fetch->Tops();
+        std::error_code error;
+        if (!files.empty() && !fs::exists(files.front(), error)) WritePromise(CopyInfo(promise->info), GetCopy(promise->get));
+    }
+
+    void Keep(const std::shared_ptr<Fetch>& fetch)
+    {
+        const auto known = std::ranges::find(kept, fetch, &Kept::fetch);
+        if (known != kept.end()) known->since = Clock::now();
+        else kept.push_back({fetch, Clock::now()});
+    }
+
+    // Deleting thousands of files takes a while, and the main thread has other things to do.
+    void LetGo()
+    {
+        std::vector<std::shared_ptr<Fetch>> old;
+        std::erase_if(kept,
+                      [&](const Kept& k)
+                      {
+                          const bool isCurrent = promise && promise->fetch == k.fetch;
+                          if (isCurrent || Clock::now() - k.since < (kept.size() > 1 ? KeepOldFiles : KeepFiles)) return false;
+                          old.push_back(k.fetch);
+                          return true;
+                      });
+        if (old.empty()) return;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+          (void)old;
+        });
+    }
+
+    // Only the types, not the content: that is read when somebody pastes.
+    [[nodiscard]] CopyInfo Info() const
+    {
+        NSInteger files = 0;
+        for (NSPasteboardItem* item in pasteboard.pasteboardItems)
+            if ([item.types containsObject:NSPasteboardTypeFileURL]) ++files;
+        if (files) return {CopyKind::Files, static_cast<uint16_t>(std::min<NSInteger>(files, UINT16_MAX))};
+        if ([pasteboard.types containsObject:NSPasteboardTypeString]) return {CopyKind::Text, 1};
+        return {CopyKind::None, static_cast<uint16_t>(pasteboard.types.count ? 1 : 0)};
+    }
+
+    // Now, or when nobody waits any more.
+    void WhenFree(std::function<void()> work)
+    {
+        if (waiting)
+        {
+            afterwards = std::move(work);
+            return;
+        }
+        afterwards = {};
+        work();
+    }
+
+    void Write(NSArray<NSPasteboardItem*>* items)
+    {
+        NSData* const empty = NSData.data;
+        for (NSString* mark in @[ TransientMark, RemoteMark, OwnMark ]) [items.firstObject setData:empty forType:mark];
+        // Otherwise an iPhone nearby would get the promise too, and read it at once.
+        // Not the number after it: somebody may copy something in this very moment.
+        seen = [pasteboard prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
+        isEmpty = false;
+        [pasteboard writeObjects:items];
+    }
+
+    void WritePromise(const CopyInfo& info, GetCopy get);
+    void WriteContent();
+    // Somebody pastes. Gives all items at once what has come, or none of them if it did not work or takes too long.
+    void Fulfil(const std::shared_ptr<Promised>& wanted);
+    [[nodiscard]] bool TakesTooLong(const Promised& wanted) const;
+    void AfterPaste();
+
+    [[nodiscard]] bool IsOurs() const { return promise && pasteboard.changeCount == seen; }
+};
+
+// One promised text, or one of the promised files. macOS keeps it as long as the promise is in the pasteboard.
+@implementation PromisedItem {
+@public
+    std::weak_ptr<MacClipboard::Shared> _shared;
+    std::shared_ptr<Promised> _promise;
+}
+
+// Somebody pastes. macOS remembers the answer, so this comes only once for every item.
+- (void)pasteboard:(NSPasteboard*)pasteboard item:(NSPasteboardItem*)item provideDataForType:(NSPasteboardType)type
+{
+    (void)pasteboard;
+    (void)type;
+    // If the pasteboard has changed in between, this one may belong to somebody else.
+    (void)item;
+    const std::shared_ptr<MacClipboard::Shared> shared = _shared.lock();
+    if (shared && shared->promise == _promise) shared->Fulfil(_promise);
+}
+
+@end
+
+void MacClipboard::Shared::WritePromise(const CopyInfo& info, GetCopy get)
+{
+    promise = std::make_shared<Promised>();
+    promise->info = info;
+    promise->get = std::move(get);
+    const bool isText = info.kind == CopyKind::Text;
+    NSMutableArray<NSPasteboardItem*>* items = [NSMutableArray array];
+    for (size_t i = 0; i < (isText ? 1 : info.count); ++i)
+    {
+        PromisedItem* provider = [[PromisedItem alloc] init];
+        provider->_shared = weak_from_this();
+        provider->_promise = promise;
+        NSPasteboardItem* item = [[NSPasteboardItem alloc] init];
+        promise->items.push_back(item);
+        [item setDataProvider:provider forTypes:@[ isText ? NSPasteboardTypeString : NSPasteboardTypeFileURL ]];
+        [items addObject:item];
+    }
+    Write(items);
+}
+
+// Everything is there: now without a promise.
+void MacClipboard::Shared::WriteContent()
+{
+    NSMutableArray<NSPasteboardItem*>* items = [NSMutableArray array];
+    const auto add = [&](NSData* data, NSPasteboardType type)
+    {
+        NSPasteboardItem* item = [[NSPasteboardItem alloc] init];
+        if (data && [item setData:data forType:type]) [items addObject:item];
+    };
+    const Fetch& fetch = *promise->fetch;
+    if (promise->info.kind == CopyKind::Text) add(ToTextData(fetch), NSPasteboardTypeString);
+    else
+    {
+        for (const fs::path& file : fetch.Tops()) add(ToUrlData(file), NSPasteboardTypeFileURL);
+        Keep(promise->fetch);
+    }
+    if (items.count) Write(items);
+}
+
+bool MacClipboard::Shared::TakesTooLong(const Promised& wanted) const
+{
+    const auto time = Clock::now() - wanted.since;
+    if (wanted.late || time >= patience.end) return true;
+    // Nobody knows how far a text is.
+    if (wanted.info.kind == CopyKind::Text) return time >= patience.text;
+    return time >= patience.look && patience.most * wanted.fetch->State().percent < time * 100;
+}
+
+void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
+{
+    if (!wanted->fetch)
+    {
+        wanted->fetch = wanted->get(true);
+        wanted->since = Clock::now();
+    }
+    Fetch& fetch = *wanted->fetch;
+    ++waiting;
+    // Like a dialog: events, timers and the main queue go on.
+    while (!fetch.Ended() && !TakesTooLong(*wanted))
+    {
+        @autoreleasepool
+        {
+            NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                untilDate:[NSDate dateWithTimeIntervalSinceNow:WaitStep]
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
+            if (event) [NSApp sendEvent:event];
+        }
+    }
+    --waiting;
+
+    // All or nothing: a program that gets only some of the files says nothing about the others.
+    if (!fetch.Ended()) wanted->late = true;
+    if (wanted->late || fetch.Failed()) wanted->spent = true;
+    else if (wanted->info.kind == CopyKind::Text)
+        [wanted->items.front() setData:ToTextData(fetch) forType:NSPasteboardTypeString];
+    else
+    {
+        // Now all of them: otherwise macOS asks for each, and that takes seconds for some hundred. There may be fewer than were
+        // promised, if some had to be left out.
+        const std::vector<fs::path> files = fetch.Tops();
+        for (size_t i = 0; i < std::min(files.size(), wanted->items.size()); ++i)
+            if (NSData* data = ToUrlData(files[i])) [wanted->items[i] setData:data forType:NSPasteboardTypeFileURL];
+        Keep(wanted->fetch);
+    }
+    // Not from in here: the program is still waiting for this answer.
+    const std::shared_ptr<Shared> self = shared_from_this();
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self->AfterPaste();
+    });
+}
+
+// Makes it possible to paste again after a failure or when it has taken too long.
+void MacClipboard::Shared::AfterPaste()
+{
+    if (waiting) return;
+    if (afterwards) return std::exchange(afterwards, {})();
+    if (!IsOurs() || !promise->spent) return;
+    const std::shared_ptr<Promised> old = promise;
+    const std::shared_ptr<Shared> self = shared_from_this();
+    if (!old->fetch->Ended())
+    {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ReadStep), dispatch_get_main_queue(), ^{
+          self->AfterPaste();
+        });
+        return;
+    }
+    if (!old->fetch->Failed())
+    {
+        old->spent = old->late = false;
+        WriteContent();
+        if (onReady) onReady();
+        return;
+    }
+    if (old->again >= std::size(PauseBeforeAgain)) return;
+    const std::chrono::nanoseconds pause = PauseBeforeAgain[old->again];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, pause.count()), dispatch_get_main_queue(), ^{
+      if (self->waiting || self->promise != old || !self->IsOurs()) return;
+      self->WritePromise(old->info, old->get);
+      self->promise->again = old->again + 1;
+    });
+}
+
+MacClipboard::MacClipboard(fs::path folder, NSPasteboard* pasteboard, MacPatience patience)
+    : m_folder(std::move(folder)), m_shared(std::make_shared<Shared>())
+{
+    m_shared->pasteboard = pasteboard;
+    m_shared->patience = patience;
+    if ([pasteboard.types containsObject:OwnMark]) [pasteboard clearContents];
+    m_shared->seen = pasteboard.changeCount;
+}
+
+MacClipboard::~MacClipboard() { Unwatch(); }
+
+void MacClipboard::OnReady(std::function<void()> ready) { m_shared->onReady = std::move(ready); }
+
+void MacClipboard::End()
+{
+    Unwatch();
+    ++m_shared->order;
+    m_shared->afterwards = {};
+    if (m_shared->IsOurs()) m_shared->seen = [m_shared->pasteboard clearContents];
+    m_shared->promise.reset();
+}
+
+bool MacClipboard::IsLate() const { return m_shared->promise && m_shared->promise->late; }
+
+fs::path MacClipboard::OwnFolder()
+{
+    NSURL* caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    NSString* name = NSBundle.mainBundle.bundleIdentifier ?: @"InputHop";
+    return fs::path(caches.path.fileSystemRepresentation) / name.UTF8String / "Clipboard";
+}
+
+void MacClipboard::Watch(std::function<void(const CopyInfo&)> onCopy)
+{
+    const std::shared_ptr<Shared> shared = m_shared;
+    shared->watching = true;
+    OnMain(^{
+      shared->onCopy = onCopy;
+      // What is there already at the beginning is no copy.
+      shared->seen = shared->pasteboard.changeCount;
+      [shared->timer invalidate];
+      shared->timer = [NSTimer timerWithTimeInterval:LookEvery
+                                             repeats:YES
+                                               block:^(NSTimer* timer) {
+                                                 (void)timer;
+                                                 shared->Look();
+                                               }];
+      // Also while a menu is open.
+      [NSRunLoop.mainRunLoop addTimer:shared->timer forMode:NSRunLoopCommonModes];
+    });
+}
+
+void MacClipboard::Unwatch()
+{
+    const std::shared_ptr<Shared> shared = m_shared;
+    shared->watching = false;
+    OnMain(^{
+      shared->onCopy = {};
+      [shared->timer invalidate];
+      shared->timer = nil;
+    });
+}
+
+// The main thread may be waiting for the end of this very thread. So nobody waits for it after Unwatch.
+template <class T>
+static T Read(const std::shared_ptr<std::atomic<bool>>& watching, const std::function<T()>& read)
+{
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    const auto given = std::make_shared<T>();
+    dispatch_async(dispatch_get_main_queue(), ^{
+      *given = read();
+      dispatch_semaphore_signal(done);
+    });
+    while (*watching)
+        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, ReadStep)) == 0) return std::move(*given);
+    return {};
+}
+
+std::optional<std::string> MacClipboard::ReadText()
+{
+    const std::shared_ptr<Shared> shared = m_shared;
+    return Read<std::optional<std::string>>({shared, &shared->watching},
+                                            [shared]() -> std::optional<std::string>
+                                            {
+                                                NSString* text = [shared->pasteboard stringForType:NSPasteboardTypeString];
+                                                if (!text) return std::nullopt;
+                                                text = [text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+                                                text = [text stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+                                                // Not UTF8String: a text may have zeros in it.
+                                                NSData* data = [text dataUsingEncoding:NSUTF8StringEncoding
+                                                                  allowLossyConversion:YES];
+                                                return std::string(static_cast<const char*>(data.bytes), data.length);
+                                            });
+}
+
+std::vector<fs::path> MacClipboard::ReadFiles()
+{
+    const std::shared_ptr<Shared> shared = m_shared;
+    return Read<std::vector<fs::path>>({shared, &shared->watching},
+                                       [shared]
+                                       {
+                                           std::vector<fs::path> files;
+                                           NSArray<NSURL*>* urls =
+                                               [shared->pasteboard readObjectsForClasses:@[ NSURL.class ]
+                                                                                 options:@{
+                                                                                     NSPasteboardURLReadingFileURLsOnlyKey : @YES
+                                                                                 }];
+                                           for (NSURL* url in urls)
+                                               if (const char* path = url.filePathURL.fileSystemRepresentation)
+                                                   files.emplace_back(path);
+                                           return files;
+                                       });
+}
+
+void MacClipboard::Offer(const CopyInfo& info, GetCopy get)
+{
+    const std::shared_ptr<Shared> shared = m_shared;
+    const CopyInfo copy = info;
+    const int number = ++shared->order;
+    OnMain(^{
+      const int copies = shared->copies;
+      shared->WhenFree(
+          [shared, copy, get, number, copies]
+          {
+              // Something newer has come while this one waited.
+              if (number != shared->order || copies != shared->copies) return;
+              // Somebody has just copied something here: that one is newer. But an emptied pasteboard is no copy.
+              if (shared->pasteboard.changeCount != shared->seen && shared->Info() != CopyInfo{}) return shared->Look();
+              shared->WritePromise(copy, get);
+          });
+    });
+}
+
+void MacClipboard::Withdraw()
+{
+    const std::shared_ptr<Shared> shared = m_shared;
+    const int number = ++shared->order;
+    OnMain(^{
+      shared->WhenFree(
+          [shared, number]
+          {
+              if (number != shared->order) return;
+              if (shared->IsOurs()) shared->seen = [shared->pasteboard clearContents];
+              shared->promise.reset();
+          });
+    });
+}

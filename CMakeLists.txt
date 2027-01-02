@@ -48,9 +48,10 @@ endif()
 
 # Everything except the window, so that the tests can link it. src/core must not include system headers.
 add_library(InputHopCore STATIC
-    src/core/Bridge.cpp src/core/ClientList.cpp src/core/Crypto.cpp src/core/GuestInput.cpp src/core/HostInput.cpp
-    src/core/HostServer.cpp src/core/Link.cpp src/core/Release.cpp src/core/Settings.cpp src/core/Texts.cpp
-    src/core/Updater.cpp)
+    src/core/Bridge.cpp src/core/ClientList.cpp src/core/Copy.cpp src/core/CopyRouter.cpp src/core/Crypto.cpp
+    src/core/FileList.cpp src/core/GuestInput.cpp src/core/HostInput.cpp src/core/HostServer.cpp src/core/Link.cpp
+    src/core/Release.cpp src/core/Session.cpp src/core/Settings.cpp src/core/SharedClipboard.cpp src/core/Texts.cpp
+    src/core/Transfer.cpp src/core/Updater.cpp)
 target_include_directories(InputHopCore PUBLIC src/core)
 target_link_libraries(InputHopCore PUBLIC monocypher)
 if(MSVC)
@@ -61,17 +62,17 @@ endif()
 
 if(WIN32)
     target_sources(InputHopCore PRIVATE
-        src/win/HookedInput.cpp src/win/Net.cpp src/win/System.cpp src/win/WindowsCapture.cpp src/win/WindowsDesktop.cpp
-        src/win/WindowsKeys.cpp src/win/WindowsUpdates.cpp)
+        src/win/HookedInput.cpp src/win/Net.cpp src/win/System.cpp src/win/WindowsCapture.cpp src/win/WindowsClipboard.cpp
+        src/win/WindowsDesktop.cpp src/win/WindowsKeys.cpp src/win/WindowsPromise.cpp src/win/WindowsUpdates.cpp)
     target_include_directories(InputHopCore PUBLIC src/win)
     target_compile_definitions(InputHopCore PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
         _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-    target_link_libraries(InputHopCore PUBLIC ws2_32 qwave delayimp bcrypt winmm user32 advapi32 shell32 winhttp)
+    target_link_libraries(InputHopCore PUBLIC ws2_32 qwave delayimp bcrypt winmm user32 advapi32 shell32 winhttp ole32 uuid)
     # Otherwise InputHop would not start at all on a Windows without it. Prioritize looks whether it is there.
     target_link_options(InputHopCore INTERFACE /DELAYLOAD:qwave.dll)
 
     add_executable(InputHop WIN32 src/win/main.cpp res/app.rc)
-    target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 ole32 gdi32 uuid)
+    target_link_libraries(InputHop PRIVATE InputHopCore iphlpapi comctl32 gdi32)
     if(MSVC)
         set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT InputHop)
         target_link_options(InputHop PRIVATE /MANIFEST:NO)
@@ -84,7 +85,7 @@ else()
     target_sources(InputHopCore PRIVATE src/posix/Net.cpp src/posix/System.cpp)
     target_link_libraries(InputHopCore PUBLIC Threads::Threads)
     if(APPLE)
-        target_sources(InputHopCore PRIVATE src/mac/MacDesktop.mm src/mac/MacKeys.cpp)
+        target_sources(InputHopCore PRIVATE src/mac/MacClipboard.mm src/mac/MacDesktop.mm src/mac/MacKeys.cpp)
         target_include_directories(InputHopCore PUBLIC src/mac)
         target_compile_options(InputHopCore PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
         target_link_libraries(InputHopCore PUBLIC "-framework AppKit" "-framework ApplicationServices"
@@ -100,7 +101,7 @@ else()
             set(MACOSX_BUNDLE_GUI_IDENTIFIER io.github.foxlightning.inputhop)
         endif()
         set(MACOSX_BUNDLE_BUNDLE_VERSION "${version}")
-        add_executable(InputHop MACOSX_BUNDLE src/mac/main.mm src/mac/MacUpdates.mm)
+        add_executable(InputHop MACOSX_BUNDLE src/mac/main.mm src/mac/MacProgress.mm src/mac/MacUpdates.mm)
         target_link_libraries(InputHop PRIVATE InputHopCore "-framework ServiceManagement"
             "-framework SystemConfiguration")
         set_target_properties(InputHop PROPERTIES
@@ -112,10 +113,29 @@ else()
     else()
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(LIBEI REQUIRED IMPORTED_TARGET libei-1.0)
+        pkg_check_modules(FUSE REQUIRED IMPORTED_TARGET fuse3>=3.17)
+        # The clipboard for a program without the focus. The code for the protocol is made from its description.
+        pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+        pkg_check_modules(WAYLAND_SCANNER REQUIRED wayland-scanner)
+        # The first one with ext-data-control.
+        pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols>=1.39)
+        pkg_get_variable(waylandScanner wayland-scanner wayland_scanner)
+        pkg_get_variable(waylandProtocols wayland-protocols pkgdatadir)
+        set(protocol "${waylandProtocols}/staging/ext-data-control/ext-data-control-v1.xml")
+        set(protocolCode "${PROJECT_BINARY_DIR}/protocol")
+        file(MAKE_DIRECTORY "${protocolCode}")
+        add_custom_command(OUTPUT "${protocolCode}/ext-data-control-v1.h"
+            COMMAND ${waylandScanner} client-header "${protocol}" "${protocolCode}/ext-data-control-v1.h"
+            DEPENDS "${protocol}" VERBATIM)
+        add_custom_command(OUTPUT "${protocolCode}/ext-data-control-v1.c"
+            COMMAND ${waylandScanner} private-code "${protocol}" "${protocolCode}/ext-data-control-v1.c"
+            DEPENDS "${protocol}" VERBATIM)
         target_sources(InputHopCore PRIVATE
-            src/linux/Barriers.cpp src/linux/CapturedInput.cpp src/linux/LinuxDesktop.cpp src/linux/LinuxKeys.cpp)
-        target_include_directories(InputHopCore PUBLIC src/linux)
-        target_link_libraries(InputHopCore PUBLIC PkgConfig::LIBEI)
+            src/linux/Barriers.cpp src/linux/CapturedInput.cpp src/linux/FileMount.cpp src/linux/LinuxClipboard.cpp
+            src/linux/LinuxDesktop.cpp src/linux/LinuxKeys.cpp "${protocolCode}/ext-data-control-v1.c"
+            "${protocolCode}/ext-data-control-v1.h")
+        target_include_directories(InputHopCore PUBLIC src/linux PRIVATE "${protocolCode}")
+        target_link_libraries(InputHopCore PUBLIC PkgConfig::LIBEI PkgConfig::FUSE PkgConfig::WAYLAND)
 
         find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Network Widgets)
         add_executable(InputHop
@@ -143,6 +163,8 @@ else()
         set(CPACK_PACKAGE_FILE_NAME InputHop-linux)
         set(CPACK_STRIP_FILES ON)
         set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+        # fusermount3, for the files of the clipboard. Its library does not ask for it.
+        set(CPACK_DEBIAN_PACKAGE_DEPENDS fuse3)
         set(CPACK_DEBIAN_PACKAGE_SECTION utils)
         include(CPack)
     endif()

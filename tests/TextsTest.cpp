@@ -5,6 +5,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -146,5 +147,84 @@ TEST(TextsTest, RoundsThePing)
     EXPECT_EQ(ConnectionText(Status::Connected, {1, 0, 49, 50}), L"Connected, 0.0 ms");
     EXPECT_EQ(ConnectionText(Status::Connected, {10, 1249, 950, 12'050}), L"Connected, 1.0 ms");
     EXPECT_EQ(ConnectionText(Status::Connected, {10, 1249, 12'050, 12'050}), L"Connected, 12.1 ms");
+}
+
+// The tables in docs/ADR/008_Clipboard.md.
+TEST(TextsTest, SaysWhatIsWithTheClipboard)
+{
+    CopyState state;
+    EXPECT_EQ(CopyText(state), L"");
+    state.copied = {CopyKind::Files, 3};
+    EXPECT_EQ(CopyText(state), L"Copied 3 files");
+    state.giving = state.copied;
+    EXPECT_EQ(CopyText(state), L"Copying 3 files");
+    state.getting = {CopyKind::Files, 3};
+    state.current = 2;
+    state.percent = 90;
+    EXPECT_EQ(CopyText(state), L"Inserting 2/3 files 90%");
+    state.waiting = 1;
+    EXPECT_EQ(CopyText(state), L"Inserting 2/3 files 90%, +1");
+
+    state = {.copied = {CopyKind::Text, 1}};
+    EXPECT_EQ(CopyText(state), L"Copied text");
+    state.copied = {CopyKind::Folder, 1};
+    EXPECT_EQ(CopyText(state), L"Copied folder");
+    state.getting = state.copied;
+    state.current = 1;
+    state.percent = 90;
+    EXPECT_EQ(CopyText(state), L"Inserting folder 90%");
+    state.getting = {CopyKind::Files, 1};
+    EXPECT_EQ(CopyText(state), L"Inserting 1 file 90%");
+    state.broken = true;
+    EXPECT_EQ(CopyText(state), L"Connection lost, 90%");
+    state.getting = {};
+    EXPECT_EQ(CopyText(state), L"Copied folder") << "nothing is inserted there any more";
+}
+
+TEST(TextsTest, SaysWhyNothingWasInserted)
+{
+    CopyState state;
+    std::set<std::wstring> texts;
+    for (uint8_t p = 1; p < static_cast<uint8_t>(CopyProblem::LeftOut); ++p)
+    {
+        state.problem = static_cast<CopyProblem>(p);
+        EXPECT_EQ(CopyText(state), L"Not inserted");
+        texts.insert(CopyProblemText(state.problem));
+        EXPECT_TRUE(CopyProblemText(state.problem).starts_with(L"Not inserted")) << int{p};
+    }
+    EXPECT_EQ(texts.size(), static_cast<size_t>(CopyProblem::LeftOut) - 1) << "every problem has its own text";
+
+    // These two are no failures.
+    state.problem = CopyProblem::LeftOut;
+    EXPECT_EQ(CopyText(state), L"");
+    EXPECT_NE(CopyProblemText(state.problem), L"");
+    state.problem = CopyProblem::Cancelled;
+    EXPECT_EQ(CopyText(state), L"");
+    EXPECT_EQ(CopyProblemText(state.problem), L"");
+}
+
+TEST(TextsTest, NamesTheComputerWithTheProblem)
+{
+    const auto name = [](const KnownClient&) { return std::wstring(L"laptop"); };
+    std::vector<ClientState> clients(2);
+    EXPECT_EQ(CopyProblemText({}, clients, name), L"");
+    clients[1].copy.problem = CopyProblem::NoSpace;
+    EXPECT_EQ(CopyProblemText({}, clients, name), L"laptop: " + CopyProblemText(CopyProblem::NoSpace));
+    clients[0].copy.problem = CopyProblem::LeftOut;
+    EXPECT_EQ(CopyProblemText({}, clients, name), L"laptop: " + CopyProblemText(CopyProblem::NoSpace)) << "the worse one first";
+    const CopyState own{.problem = CopyProblem::TooLarge};
+    EXPECT_EQ(CopyProblemText(own, clients, name), CopyProblemText(CopyProblem::TooLarge));
+}
+
+TEST(TextsTest, TheProgressSaysWhereItComesFrom)
+{
+    CopyState state{.getting = {CopyKind::Files, 3}, .current = 2, .percent = 90, .waiting = 1};
+    EXPECT_EQ(ProgressText(state, L"second-pc"), L"Inserting 2/3 files from second-pc");
+    EXPECT_EQ(WaitingText(state), L"1 more is waiting");
+    state.waiting = 0;
+    EXPECT_EQ(WaitingText(state), L"");
+    EXPECT_EQ(ProgressText(state, L""), L"Inserting 2/3 files");
+    state.broken = true;
+    EXPECT_EQ(ProgressText(state, L"second-pc"), L"Connection lost. Trying again...");
 }
 }

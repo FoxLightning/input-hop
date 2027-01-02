@@ -11,12 +11,19 @@ namespace
 constexpr long LookEveryMs = 50;
 // Whoever does not know the code cannot open more threads than this.
 constexpr size_t MaxGreetings = 8;
+// Whoever knows it, neither.
+constexpr int MaxTransfers = 32;
 constexpr std::chrono::seconds CaptureRetry{2};
 }
 
 struct HostServer::Connection
 {
-    enum class State { Greeting, Ready, Ended };
+    enum class State {
+        Greeting,
+        Clipboard, // Only for one transfer.
+        Ready,
+        Ended
+    };
 
     Connection(uint32_t n, Ip4 a) : number(n), address(a) {}
 
@@ -30,19 +37,21 @@ struct HostServer::Connection
     std::atomic<Version> version{0};
     std::atomic<UpdateState> update{UpdateState::ByHand};
     std::atomic<bool> news{false}; // These two are others now.
+    std::atomic<int32_t> clipboardPort{0}; // See MsgType::Listening.
+    std::atomic<bool> clipboardWasOff{false}; // Since the last look. It may be on again already.
     bool met = false; // Only for the thread in Run.
     std::thread thread;
 };
 
-HostServer::HostServer(Desktop& desktop, Capture& capture, std::function<void(Status)> onStatus, std::function<void()> onClients,
-                       uint16_t port, Ip4 listenOn)
-    : m_capture(capture), m_onStatus(std::move(onStatus)), m_onClients(std::move(onClients)), m_port(port), m_listenOn(listenOn),
-      m_input(desktop, capture,
-              [this](uint32_t connection)
-              {
-                  m_active = connection;
-                  m_onClients();
-              })
+HostServer::HostServer(Desktop& desktop, Capture& capture, SharedClipboard& clipboard, std::function<void(Status)> onStatus,
+                       std::function<void()> onClients, uint16_t port, Ip4 listenOn)
+    : m_capture(capture), m_clipboard(clipboard), m_onStatus(std::move(onStatus)), m_onClients(std::move(onClients)),
+      m_port(port), m_listenOn(listenOn), m_input(desktop, capture,
+                                                  [this](uint32_t connection)
+                                                  {
+                                                      m_active = connection;
+                                                      m_onClients();
+                                                  })
 {
 }
 
@@ -61,9 +70,12 @@ void HostServer::Run(const Key256& master, const std::atomic<bool>& stop)
 
     m_quiet = Status::Waiting;
     m_nextTry = {};
+    m_clipboardWasOff = false;
     while (!stop)
     {
         TakeNews();
+        // Before GiveClients: that one may wait for the system.
+        RouteCopies();
         GiveClients();
         Report();
         if (!WaitReadable(listener, LookEveryMs)) continue;
@@ -83,11 +95,20 @@ void HostServer::Run(const Key256& master, const std::atomic<bool>& stop)
     }
     TakeNews();
     GiveClients();
+    m_router.SetComputers({});
 }
 
 void HostServer::Accept(Socket socket, Ip4 address, const Key256& master)
 {
-    const auto greeting = [](const ConnectionPtr& c) { return c->state == Connection::State::Greeting; };
+    // Each side for itself: strangers must not keep away those who are connected already, every paste needs a new connection.
+    const auto isKnown = [this](Ip4 a)
+    {
+        const std::scoped_lock lock(m_mutex);
+        return std::ranges::any_of(m_online, [a](const ConnectionPtr& c) { return c->address == a; });
+    };
+    const bool known = isKnown(address);
+    const auto greeting = [&](const ConnectionPtr& c)
+    { return c->state == Connection::State::Greeting && isKnown(c->address) == known; };
     if (std::ranges::count_if(m_connections, greeting) >= static_cast<std::ptrdiff_t>(MaxGreetings)) return Close(socket);
 
     const auto connection = std::make_shared<Connection>(++m_lastNumber, address);
@@ -109,6 +130,18 @@ void HostServer::Accept(Socket socket, Ip4 address, const Key256& master)
                         c->update = static_cast<UpdateState>(msg.a);
                         c->news = true;
                     }
+                    if (msg.type == MsgType::Listening)
+                    {
+                        c->clipboardPort = std::clamp(msg.x, -1, 0xFFFF);
+                        if (msg.x < 0) c->clipboardWasOff = true;
+                    }
+                    else if (IsAboutClipboard(msg.type) && m_router.Handle(c->number, msg)) m_onClients();
+                },
+                [this, c](Session& session)
+                {
+                    c->state = Connection::State::Clipboard;
+                    if (++m_transfers <= MaxTransfers) m_clipboard.Serve(session);
+                    --m_transfers;
                 });
             c->state = Connection::State::Ended;
         });
@@ -201,6 +234,43 @@ void HostServer::GiveClients()
     m_given = std::move(given);
 }
 
+// Who is there, and where the cursor is. The router tells them what follows from it.
+void HostServer::RouteCopies()
+{
+    const bool wasOff = m_clipboardWasOff.exchange(false);
+    const bool on = m_clipboardOn;
+    const uint32_t active = m_active;
+    std::vector<CopyRouter::Computer> computers;
+    // For the router the host is a computer like the others.
+    computers.push_back({.number = CopyRouter::Host,
+                         .address = 0,
+                         .port = m_port,
+                         .active = active == CopyRouter::Host,
+                         .paused = !on || wasOff,
+                         .post = [this](const Msg& msg) { m_clipboard.Handle(msg); }});
+    {
+        const std::scoped_lock lock(m_mutex);
+        for (const KnownClient& known : m_list.All())
+            if (const ConnectionPtr connection = FindOnline(known.id))
+            {
+                const int32_t port = connection->clipboardPort;
+                const bool clientWasOff = connection->clipboardWasOff.exchange(false);
+                computers.push_back({.number = connection->number,
+                                     .address = connection->address,
+                                     .port = static_cast<uint16_t>(std::max(port, 0)),
+                                     .active = active == connection->number,
+                                     .paused = known.stopped || !on || port < 0 || clientWasOff,
+                                     .post = [connection](const Msg& msg) { connection->link.Post(msg); }});
+            }
+    }
+    if (m_router.SetComputers(computers)) m_onClients();
+}
+
+void HostServer::HandleClipboard(const Msg& msg)
+{
+    if (m_router.Handle(CopyRouter::Host, msg)) m_onClients();
+}
+
 void HostServer::Report()
 {
     Status status = m_quiet;
@@ -261,6 +331,7 @@ std::vector<ClientState> HostServer::Clients() const
                 && ordered->second != state.version)
                 state.update = UpdateState::Ready;
             state.test = IsTest(state.version, m_released);
+            state.copy = m_router.StateOf(connection->number);
         }
         out.push_back(std::move(state));
     }

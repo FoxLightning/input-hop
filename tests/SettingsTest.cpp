@@ -60,9 +60,23 @@ TEST(SettingsTest, KeepsTheNames)
     SaveSettings(store, s);
     s.testChannel = true;
     SaveSettings(store, s);
-    EXPECT_THAT(store.texts, ElementsAre(Pair(L"address", L"desk"), Pair(L"channel", L"test"), Pair(L"code", GoodCode),
-                                         Pair(L"id", L"0ab10000000000000000000000000000"), Pair(L"role", L"guest"),
-                                         Pair(L"side", L"2"), Pair(L"speed", L"100"), Pair(L"updates", L"1")));
+    EXPECT_THAT(store.texts,
+                ElementsAre(Pair(L"address", L"desk"), Pair(L"channel", L"test"), Pair(L"clipboard", L"1"),
+                            Pair(L"code", GoodCode), Pair(L"id", L"0ab10000000000000000000000000000"), Pair(L"role", L"guest"),
+                            Pair(L"side", L"2"), Pair(L"speed", L"100"), Pair(L"textAhead", L"0"), Pair(L"updates", L"1")));
+}
+
+// A copied password must not go anywhere by itself. Only if somebody has chosen it.
+TEST(SettingsTest, TextIsNotSentAheadUnlessSomebodyWantsIt)
+{
+    FakeStore store;
+    EXPECT_FALSE(LoadSettings(store).textAhead);
+    Settings s;
+    SaveSettings(store, s);
+    EXPECT_FALSE(LoadSettings(store).textAhead);
+    s.textAhead = true;
+    SaveSettings(store, s);
+    EXPECT_TRUE(LoadSettings(store).textAhead);
 }
 
 TEST(SettingsTest, RepairsImpossibleValues)

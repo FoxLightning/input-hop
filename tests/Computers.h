@@ -11,6 +11,7 @@
 
 #include "Bridge.h"
 #include "FakeCapture.h"
+#include "FakeClipboard.h"
 #include "FakeDesktop.h"
 #include "Loopback.h"
 
@@ -52,8 +53,10 @@ private:
 // A whole computer inside a test, with an invented mouse and invented screens.
 struct Computer
 {
-    explicit Computer(uint16_t port)
-        : bridge{desktop, capture, [this](Status s) { status.Add(s); }, [this] { ++news; }, port, ThisComputer}
+    // clipboardPort: where it takes connections for the clipboard when it is a client.
+    explicit Computer(uint16_t port, uint16_t clipboardPort = LoopbackPort())
+        : bridge{desktop, capture,      clipboard,    [this](Status s) { status.Add(s); }, [this] { ++news; },
+                 port,    ThisComputer, clipboardPort}
     {
     }
 
@@ -69,6 +72,7 @@ struct Computer
 
     FakeDesktop desktop;
     FakeCapture capture;
+    FakeClipboard clipboard;
     StatusLog status;
     std::atomic<int> news{0}; // How often the window has heard about the clients.
     Bridge bridge;
@@ -79,13 +83,6 @@ class ComputersTest : public LoopbackTest
 protected:
     ComputersTest() { master.fill(7); }
 
-    static uint16_t FreePort()
-    {
-        uint16_t port = 0;
-        Close(ListenAnywhere(port));
-        return port;
-    }
-
     Key256 master{};
-    const uint16_t port = FreePort();
+    const uint16_t port = LoopbackPort();
 };

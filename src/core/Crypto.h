@@ -18,6 +18,19 @@ bool DeriveMasterKey(const std::string& normalizedCode, Key256& out);
 // Another key made from this one. Different text gives an unrelated key.
 Key256 DeriveKey(const Key256& key, std::string_view text);
 
+// BLAKE2b of something that comes in parts.
+class Hash
+{
+public:
+    Hash() { crypto_blake2b_init(&m_state, sizeof(Key256)); }
+    void Add(const uint8_t* data, size_t size) { crypto_blake2b_update(&m_state, data, size); }
+    // Only once, at the end.
+    Key256 Finish();
+
+private:
+    crypto_blake2b_ctx m_state;
+};
+
 // ChaCha20-Poly1305 in one direction. Every message changes the key, so the key must be new in every session,
 // and a message opens only once and only in its turn.
 class CipherStream

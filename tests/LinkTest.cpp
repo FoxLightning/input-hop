@@ -205,7 +205,7 @@ TEST_F(LinkTest, NoticesAnotherVersion)
         // The other side gets the greeting, so it can notice the same, and nothing after it.
         std::array<char, 20> got{};
         EXPECT_TRUE(ReceiveAll(peer, got.data(), got.size()));
-        EXPECT_EQ(std::memcmp(got.data(), "MBR4", 4), 0);
+        EXPECT_EQ(std::memcmp(got.data(), "MBR5", 4), 0);
         EXPECT_FALSE(ReceiveAll(peer, got.data(), 1));
         Close(peer);
     }
@@ -307,10 +307,10 @@ protected:
                 if (msg.type == MsgType::Move) down += msg.y;
             });
 
-        uint8_t mine[20] = {'M', 'B', 'R', '4', 1, 2, 3}, theirs[20];
+        uint8_t mine[20] = {'M', 'B', 'R', '5', 1, 2, 3}, theirs[20];
         ASSERT_TRUE(SendAll(guestSocket, mine, sizeof(mine)));
         ASSERT_TRUE(Receive(theirs, sizeof(theirs)));
-        ASSERT_EQ(std::memcmp(theirs, "MBR4", 4), 0);
+        ASSERT_EQ(std::memcmp(theirs, "MBR5", 4), 0);
 
         const auto derive = [&](std::string input)
         {

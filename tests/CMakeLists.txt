@@ -8,14 +8,17 @@ set(INSTALL_GTEST OFF)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(InputHopTests
-    BridgeTest.cpp ClientListTest.cpp CryptoTest.cpp GuestInputTest.cpp HostInputTest.cpp HostServerTest.cpp LinkTest.cpp NetTest.cpp ReleaseTest.cpp ScreenTest.cpp
-    SettingsTest.cpp TextsTest.cpp UpdaterTest.cpp)
+    BridgeTest.cpp ClientListTest.cpp CopyRouterTest.cpp CryptoTest.cpp FileListTest.cpp GuestInputTest.cpp HostInputTest.cpp
+    HostServerTest.cpp LinkTest.cpp NetTest.cpp ReleaseTest.cpp ScreenTest.cpp SettingsTest.cpp SharedClipboardTest.cpp
+    TextsTest.cpp TransferTest.cpp UpdaterTest.cpp)
 if(WIN32)
-    target_sources(InputHopTests PRIVATE HookedInputTest.cpp WindowsDesktopTest.cpp WindowsKeysTest.cpp WindowsUpdatesTest.cpp)
+    target_sources(InputHopTests PRIVATE HookedInputTest.cpp WindowsDesktopTest.cpp WindowsKeysTest.cpp WindowsPromiseTest.cpp
+        WindowsUpdatesTest.cpp)
 elseif(APPLE)
-    target_sources(InputHopTests PRIVATE MacDesktopTest.mm)
+    target_sources(InputHopTests PRIVATE MacClipboardTest.mm MacDesktopTest.mm)
 else()
-    target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxInputTest.cpp LinuxKeysTest.cpp LinuxRowTest.cpp
+    target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxFileMountTest.cpp LinuxInputTest.cpp LinuxKeysTest.cpp
+        LinuxRowTest.cpp
         ../src/linux/ComputerRow.cpp)
     # The desktop's end of the connection: the tests play the desktop themselves.
     pkg_check_modules(LIBEIS REQUIRED IMPORTED_TARGET libeis-1.0)

@@ -34,6 +34,21 @@ Connect each one the same way, with the same code. The PC with the mouse shows t
 
 No edge leads to a **Manual** computer, and none leads back, only these keys. This is good for games, and for more than four computers.
 
+## Copy and paste between computers
+
+Copy a text or files on one computer, move the cursor to another one and paste. There is one last copy for all computers, and the window of the host shows where it was made.
+
+- **The content is sent only when you paste.** Names and sizes of files may go earlier, because some file managers look at them. The data goes straight from one computer to the other, encrypted.
+- **Files and folders** can have up to 64 GB together and 100,000 files, a text up to 1 MB. Links are left out, and so are names that the other system does not allow. The window says so.
+- **Cancel** is in the copy window of Explorer, on Linux in that of the file manager, and on a Mac in a small window of InputHop.
+- **If the connection breaks,** a paste of files waits and goes on by itself when it is back. After two minutes it fails, and you can paste again. On Windows you can cancel meanwhile with a right click on the icon next to the clock.
+- **A text that does not come within two seconds** is not inserted, so that the program does not stand still. InputHop tells you when it is there: then paste again. If you never want to wait, turn on **Send text before it is pasted** in **Settings** on the host. Then a copied password goes to the computer with the cursor too, even if you do not paste it there.
+- **On a Mac, Finder does not wait long.** If the files need more than about 15 seconds, InputHop says when they are there. Then paste once more.
+- **Two clients** connect to each other directly. Windows or macOS may ask on a client whether InputHop may accept connections: allow it. If the window says that the two cannot connect, allow InputHop in the firewall of one of them, as [below](#more).
+- Pictures are not sent yet. Of a formatted text only the plain text is sent.
+
+Do not want this? Turn **Shared clipboard** off in **Settings**: on the host it is off for all computers, on a client only there. What you copy may be a password: see [Security.md](docs/Security.md).
+
 ## MacBook as the second computer
 
 The mouse and keyboard stay on the Windows PC. For these first steps the Mac still needs its own trackpad or mouse.
@@ -73,7 +88,8 @@ sudo apt install ./InputHop-linux.deb
 Install what the build needs. This is for Ubuntu and Debian:
 
 ```sh
-sudo apt install build-essential cmake ninja-build pkg-config libei-dev qt6-base-dev
+sudo apt install build-essential cmake ninja-build pkg-config fuse3 libei-dev libfuse3-dev libwayland-dev qt6-base-dev \
+    wayland-protocols
 ```
 
 Then build and install InputHop for your user:
@@ -114,6 +130,7 @@ Do you have InputHop from before 4.1.0? Install 4.1.0 by hand once on every comp
 - A small app. No account, and no administrator rights on Windows.
 - [Updates](#updates) for all computers with one button.
 - An encrypted connection.
+- [A shared clipboard](#copy-and-paste-between-computers) for text and files.
 - Live ping in the window.
 
 ## More
@@ -123,7 +140,7 @@ Do you have InputHop from before 4.1.0? Install 4.1.0 by hand once on every comp
 
 **"The codes on the two computers do not match"**: type the code again.
 
-**"Different InputHop versions"**: install the same version on all computers, the Mac too. The version is in the title of the window. 4.0.0 does not connect to 3.0.0. InputHop 1.0.0 does not know this message: it shows "No connection" or keeps waiting. Its codes are also shorter: 8 characters, not 14.
+**"Different InputHop versions"**: install the same version on all computers, the Mac too. The version is in the title of the window. 5.0.0 does not connect to 4.x. InputHop 1.0.0 does not know this message: it shows "No connection" or keeps waiting. Its codes are also shorter: 8 characters, not 14.
 
 **"No connection"**:
 
@@ -131,7 +148,7 @@ Do you have InputHop from before 4.1.0? Install 4.1.0 by hand once on every comp
 2. Turn off the VPN and leave the guest Wi-Fi.
 3. Set the network to **Private** on the PC with the mouse.
 4. On a Mac, allow InputHop in **System Settings > Privacy & Security > Local Network**.
-5. Still nothing? Run this on the PC with the mouse, in PowerShell as administrator:
+5. Still nothing? Run this on the PC with the mouse, in PowerShell as administrator. If only the clipboard between two clients does not work, run it on one of them:
 
 ```powershell
 New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -LocalPort 45871 -Profile Private -Action Allow
@@ -163,7 +180,8 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 - `Meta+Shift+Esc` is KDE's own way to get the cursor back.
 - KDE shows a notification every time the cursor crosses.
 - With several monitors, the cursor crosses only where no other monitor touches that edge of the screen.
-- Your firewall may block the connection. The computer with the mouse needs TCP port 45871 open.
+- Your firewall may block the connection. The computer with the mouse needs TCP port 45871 open. For files and text between two clients, one of these two needs it too.
+- The shared clipboard needs KDE Plasma 6.4 or newer. Programs in a Snap or Flatpak, like Firefox on Ubuntu, usually do not see the pasted files: paste into a folder first.
 
 </details>
 
@@ -172,7 +190,8 @@ New-NetFirewallRule -DisplayName InputHop -Direction Inbound -Protocol TCP -Loca
 
 - A Mac can only be the second computer. It cannot control another one.
 - All computers use the same code, so connect only those that you trust equally. See [Security.md](docs/Security.md).
-- No clipboard or sound sharing.
+- No sound sharing, and the clipboard takes only text and files.
+- On Windows, files from another computer can be pasted in Explorer and in programs that take files which are not on the disk, like Outlook. Others, like Chrome, do not see them: paste into a folder first.
 - `Ctrl+Alt+Del`, `Win+L`, the UAC prompt and the lock screen do not work on a second Windows PC.
 - The cursor does not cross while a button is held, near a screen corner, or while a game holds it. Linux is different, see above.
 - Windows that run as administrator need InputHop as administrator on both PCs.
@@ -182,29 +201,32 @@ Keyboard layout, Caps Lock and Num Lock follow the second computer. If the first
 
 How the connection is protected: [docs/Security.md](docs/Security.md). Settings and the code are stored unencrypted: on Windows in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences (`io.github.foxlightning.inputhop`), on Linux in `~/.config/InputHop/settings.ini`.
 
+Files from other computers are also kept unencrypted, until the next copy: on Windows in `%LOCALAPPDATA%\InputHop\Clipboard`, on a Mac in `~/Library/Caches/io.github.foxlightning.inputhop/Clipboard`, on Linux in `~/.cache/InputHop/Clipboard`. What is left there is deleted at the next start. Uninstalling InputHop does not delete it. If Windows has too little room on that drive, the files go straight to where you paste them, and nothing is kept.
+
 </details>
 
 <details>
 <summary><b>How the code is organized</b></summary>
 
-C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac and Qt 6 on Linux. The only third-party library inside the app is [Monocypher](https://monocypher.org), for encryption. On Linux it also uses Qt and libei from the system. The tests use GoogleTest.
+C++20 with a shared core. The window is plain Win32 on Windows, AppKit on a Mac and Qt 6 on Linux. The only third-party library inside the app is [Monocypher](https://monocypher.org), for encryption. On Linux it also uses Qt, libei, libfuse and libwayland from the system. The tests use GoogleTest.
 
 - `src/core`: everything that does not depend on the system. It includes no system headers.
   - `HostInput`: decides when the cursor leaves the first PC, and sends the input.
   - `GuestInput`: replays it on the second computer.
-  - `Link`: connection over TCP 45871, encrypted. `Crypto`: the keys and the encryption.
+  - `Session`: how every connection over TCP 45871 begins. `Link`: the one for the mouse and keyboard. `Crypto`: the keys and the encryption.
   - `Bridge`: starts the host or the client. The client connects and reconnects.
   - `HostServer`, `ClientList`: the host's connections to all clients, and who stands where.
+  - `SharedClipboard`: tells what was copied here, and fetches what was copied elsewhere. `CopyRouter`: knows on the host who has the last copy. `Transfer`, `FileList`: the way of the files.
   - `Updater`: looks for new versions and brings this computer and the clients there. `Release`: reads the signed file of a channel.
   - `Settings`, `Texts`: what the windows of all systems share.
-  - `Desktop`, `Capture`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
-- `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `WindowsUpdates`: downloads and starts the installer. `main.cpp`: window and tray.
-- `src/mac`: the same for a Mac, but only as the second computer. `MacUpdates`: replaces the app. `src/posix`: what the Mac shares with Linux.
-- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `ClientTable`: the list in the window, `ComputerRow`: one row of it. `main.cpp`: window and tray.
+  - `Desktop`, `Capture`, `Clipboard`, `SettingsStore`, `Net`, `System`: what the core needs from the system.
+- `src/win`: the same for Windows. `WindowsCapture` sets the hooks, `HookedInput` decides who gets each event. `WindowsKeys`: Windows keys to USB HID codes and back. `WindowsClipboard`, `WindowsPromise`: the clipboard, and the files for Explorer. `WindowsUpdates`: downloads and starts the installer. `main.cpp`: window and tray.
+- `src/mac`: the same for a Mac, but only as the second computer. `MacClipboard`, `MacProgress`: the clipboard, and the window that shows a transfer. `MacUpdates`: replaces the app. `src/posix`: what the Mac shares with Linux.
+- `src/linux`: the same for Linux. `LinuxDesktop` replays the input, `LinuxCapture` catches it, `PortalSession` asks the desktop for permission. `LinuxClipboard`: the clipboard of Wayland, `FileMount`: the small file system with the files of another computer. `ClientTable`: the list in the window, `ComputerRow`: one row of it. `main.cpp`: window and tray.
 - `win/InputHop.wxs`: the installer for Windows. `tools/channel.cpp`: signs the files of the channels.
 - `tests/`: everything that works without a real mouse and keyboard.
 - [docs/Roadmap.md](docs/Roadmap.md): what is done and what comes next. Start here to continue the work.
-- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md), [006: builds on a Mac](docs/ADR/006_BuildsOnAMac.md), [007: installers and updates](docs/ADR/007_Updates.md).
+- `docs/ADR/`: why things are the way they are. [001: protocol version](docs/ADR/001_ProtocolVersion.md), [002: one core for every system](docs/ADR/002_SharedCore.md), [003: protocol 3](docs/ADR/003_Protocol3.md), [004: Linux](docs/ADR/004_Linux.md), [005: several clients](docs/ADR/005_SeveralClients.md), [006: builds on a Mac](docs/ADR/006_BuildsOnAMac.md), [007: installers and updates](docs/ADR/007_Updates.md), [008: shared clipboard](docs/ADR/008_Clipboard.md).
 
 </details>
 

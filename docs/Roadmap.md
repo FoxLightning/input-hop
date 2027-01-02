@@ -19,11 +19,11 @@ Windows, the Mac and Linux can do the same: be the computer with the mouse (the 
 | 6. Mac as the host | **put off by the owner. Do not start it unless asked** |
 | 7. Several clients | written, see [ADR 005](ADR/005_SeveralClients.md). Built for all three systems, and works on a Mac as a client. On Windows the new window was only tried with invented clients. **Next: try it with a real mouse, see below** |
 | 8. Installers and updates | written for 4.1.0, see [ADR 007](ADR/007_Updates.md). The branch `updates` shows which version each channel has. **Next: try it on a real Windows and a real Mac** |
-| 9. Shared clipboard | decided, nothing is written yet, see [ADR 008](ADR/008_Clipboard.md). It needs protocol 5, so the version will be 5.0.0. **Next: plain text, with the new column and the direct connection** |
+| 9. Shared clipboard | text and files are written for 5.0.0 with protocol 5, see [ADR 008](ADR/008_Clipboard.md). **Next: try it on real computers, see below.** Then pictures and formatted text |
 
 A Windows host was tried on real computers with a Mac guest and with a Linux guest, all on 3.0.0. Both work.
 
-Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md), [005 several clients](ADR/005_SeveralClients.md), [006 builds on a Mac](ADR/006_BuildsOnAMac.md), [007 installers and updates](ADR/007_Updates.md). How the connection is protected: [Security.md](Security.md).
+Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.md), [002 shared core](ADR/002_SharedCore.md), [003 protocol 3](ADR/003_Protocol3.md), [004 Linux](ADR/004_Linux.md), [005 several clients](ADR/005_SeveralClients.md), [006 builds on a Mac](ADR/006_BuildsOnAMac.md), [007 installers and updates](ADR/007_Updates.md), [008 shared clipboard](ADR/008_Clipboard.md). How the connection is protected: [Security.md](Security.md).
 
 ## How the code fits together
 
@@ -33,10 +33,14 @@ Why things are the way they are: [001 protocol version](ADR/001_ProtocolVersion.
 | `src/core/HostServer`, `ClientList` | host: the connections of all clients, and who stands where |
 | `src/core/HostInput` | host: when the cursor leaves and to which client, what is sent |
 | `src/core/GuestInput` | guest: replays the input, returns the cursor |
-| `src/core/Link`, `Crypto` | connection and encryption |
+| `src/core/Session`, `Crypto` | the beginning of every connection, and encryption |
+| `src/core/Link` | the connection for the mouse and keyboard |
+| `src/core/CopyRouter` | host: which computer has the last copy, and who may get it |
+| `src/core/SharedClipboard` | every computer: tells what was copied here, promises what was copied elsewhere, connects for a paste |
+| `src/core/Transfer`, `FileList` | one transfer: the list of files with its checks, the blocks, the hash |
 | `src/core/Updater`, `Release` | which version the channel has, and how this computer and the clients get it |
 | `src/core/Settings`, `Texts` | what both windows share: the settings with their limits, and the texts |
-| `src/core/Desktop.h`, `Capture` in `HostInput.h`, `SettingsStore` in `Settings.h`, `UpdateSystem` in `Updater.h`, `Net.h`, `System.h` | what every system has to provide |
+| `src/core/Desktop.h`, `Capture` in `HostInput.h`, `SystemClipboard` in `Clipboard.h`, `SettingsStore` in `Settings.h`, `UpdateSystem` in `Updater.h`, `Net.h`, `System.h` | what every system has to provide |
 | `src/win` | all of it for Windows. Window: `main.cpp`, settings dialog: `res/app.rc` |
 | `src/mac` | all of it for a Mac except the capture: `NoCapture` in `main.mm` refuses to be the host |
 | `src/linux` | all of it for Linux, see [ADR 004](ADR/004_Linux.md). Window: `main.cpp` |
@@ -50,7 +54,7 @@ Rules that keep it working:
 - What [may never change](ADR/007_Updates.md#what-may-never-change), because installed versions look for it.
 - Threads: `Capture` calls `HostInput` always on one thread. Whoever else wants something from `HostInput` passes it over with `Capture::Run`.
 - Keys travel as USB HID usages (`Keys.h`). Every system translates its own codes in one table.
-- Raise `ProtocolVersion` in `Link.cpp` when an older InputHop cannot work with the new one, and the first number of the app version with it (`src/core/Version.h`, `res/app.manifest`).
+- Raise `ProtocolVersion` in `Session.cpp` when an older InputHop cannot work with the new one, and the first number of the app version with it (`src/core/Version.h`, `res/app.manifest`).
 
 ## Step 4. The same settings and windows
 
@@ -67,7 +71,7 @@ What both windows share:
 | Swapped Ctrl and Win | on the host, in the settings of each client. `HostInput` swaps them |
 | The texts for the list of the clients | `src/core/Texts` |
 
-The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal. `ctrlAsCommand` was used up to 4.1.1, do not give this name another meaning.
+The names in the store must stay: `role`, `side`, `code`, `address`, `speed`, `id`, `updates`, `channel`, `issueTest`, `issueRelease`, `updating`, `released`, `clipboard`, `textAhead`, and on a host `client1`, `client2` and so on. The Mac also has `running`, see the question below, and Linux has `restoreToken`, the permission of the RemoteDesktop portal. `ctrlAsCommand` was used up to 4.1.1, do not give this name another meaning.
 
 On a Mac the window is the one of a client, and **Switch to host** is gray: see step 6.
 
@@ -147,6 +151,27 @@ From the earlier plan. The part about the certificate was tried, the rest comes 
 - **A public key of zeros accepts forged signatures.** Never put a placeholder into `PublicKey`.
 - **Only one key signs the channels.** A spare one could be added in any later version, as long as the first one is not lost.
 - **Whoever controls the connection to GitHub can hide new versions.** InputHop does not notice it.
+
+## Step 9. Shared clipboard
+
+How it works, and why: [ADR 008](ADR/008_Clipboard.md). Written on 2027-01-01 for 5.0.0: text and files. The owner wanted the files before the pictures.
+
+Tried on 2027-01-01 and 02:
+
+- **The tests** on a Mac and on Linux, with a host and two clients inside one program.
+- **Linux** in a KDE session without a screen: Plasma 6.6.7 with Dolphin, KWrite and Klipper, on ARM. Text and files in both directions, a folder with umlauts, 500 MB at a limited speed, 20,000 small files, Cancel, a broken connection, a new copy during a paste, the end of InputHop during a paste, a restart of KWin. Not tried: a real computer, a newer kernel, GTK programs, programs through Xwayland, KDE Connect.
+- **The owner, with a Mac and a Windows host:** 7 GB from Windows to the Mac in 74 seconds, and text from the Mac to Windows. Files from the Mac to Windows failed, because C: was full. Since then they go straight to Explorer in that case, and a transfer goes on after a broken connection. Both of these have not been tried on real computers.
+- **Mac** otherwise only with a pasteboard of its own.
+- **Windows** otherwise only in Wine, where `InputHopTests.exe` runs. Some tests fail there because of Wine: it does not reset a connection after `shutdown`, so those that break one see it too late, and it does not know some scan codes. Under Rosetta it also ends now and then with `invalid gdt selector`. The part that Explorer asks was therefore also run on a Mac, with AddressSanitizer and ThreadSanitizer and with four programs that paste at the same time while the files change.
+
+To be done by hand, in this order:
+
+1. **Windows.** Run `InputHopTests.exe`. Then paste text from another computer in **Notepad**, not only in Word: both ask in different ways. Paste files in Explorer: one, a folder, one of some gigabytes. Cancel in its window. Look whether `Win+V` stays empty. Then with less free space on C: than the file needs: nothing may come to `%LOCALAPPDATA%\InputHop\Clipboard`. There also press **Pause** in the window of Explorer for a minute, paste where there is no room, and press **Try again** after an error.
+2. **Mac.** Copy files on another computer and open the menu **Edit** in Finder without a paste: nothing may begin. Paste a small and a large one. For a large one the window of InputHop says `Paste once more`. Cancel, and paste again. Quit InputHop while a promise is in the clipboard: it must not wait.
+3. **Linux with KDE.** The same in Dolphin, with its progress and Cancel. Paste text in Firefox, Kate and Konsole.
+4. **Two clients,** once with the firewall of one of them closed. Windows may ask about the firewall on a client now.
+5. Move the mouse on a client during a large transfer, on Wi-Fi: it has to stay smooth.
+6. **Turn the Wi-Fi off for ten seconds** during a large paste, in both directions. The paste has to go on by itself, and the file has to be the same as the original.
 
 ## Not checked, small things
 

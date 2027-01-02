@@ -24,12 +24,12 @@ namespace
 constexpr int MaxHeight = 360;
 constexpr std::array<std::optional<Side>, 5> Positions{Side::Right, Side::Left, Side::Top, Side::Bottom, std::nullopt};
 
+QString Position(const std::optional<Side>& side) { return QString::fromWCharArray(PositionText(side)); }
+}
+
 QString NameOf(const KnownClient& client)
 {
     return client.name.empty() ? QString::fromWCharArray(UnnamedText) : QString::fromStdString(client.name);
-}
-
-QString Position(const std::optional<Side>& side) { return QString::fromWCharArray(PositionText(side)); }
 }
 
 ClientTable::ClientTable(HostServer& host)
@@ -99,6 +99,7 @@ void ClientTable::Refresh()
         view.SetIp(QString::fromStdWString(AddressText(c)));
         view.place->setText(Position(c.client.side));
         view.status->setText(QString::fromStdWString(ClientText(c, row.ping, anyEdge || c.client.side)));
+        view.copy->setText(QString::fromStdWString(CopyText(c.copy)));
         view.action->setText(QString::fromWCharArray(PauseText(c.client.stopped)));
         view.action->setAccessibleName(view.action->text() + u' ' + name);
     }

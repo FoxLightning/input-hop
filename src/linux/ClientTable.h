@@ -9,6 +9,8 @@ class QLabel;
 class QScrollArea;
 class QVBoxLayout;
 
+QString NameOf(const KnownClient& client);
+
 // The known clients of this host, one in each row.
 class ClientTable final : public QWidget
 {

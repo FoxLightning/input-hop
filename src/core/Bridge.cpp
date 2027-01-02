@@ -37,6 +37,8 @@ void Bridge::Start(const Settings& settings, const Key256& master)
     Update(settings);
     m_master = master;
     m_stop = false;
+    if (settings.isHost) m_clipboard.Start(master, true, [this](const Msg& msg) { m_host.HandleClipboard(msg); });
+    else m_clipboard.Start(master, false, [this](const Msg& msg) { m_link.Post(msg); });
     m_thread = std::thread(
         [this]
         {
@@ -49,13 +51,22 @@ void Bridge::Start(const Settings& settings, const Key256& master)
 void Bridge::Stop()
 {
     if (!m_thread.joinable()) return;
+    // First, as long as there are connections: whoever is getting something from here has to hear that no more comes.
+    m_clipboard.Stop();
     m_stop = true;
     m_link.Interrupt();
     m_thread.join();
     m_onStatus(Status::Stopped);
 }
 
-void Bridge::Update(const Settings& settings) { m_speedPercent = settings.speedPercent; }
+void Bridge::Update(const Settings& settings)
+{
+    m_speedPercent = settings.speedPercent;
+    // In this order: an offer must not come before it can be taken.
+    m_clipboard.SetOn(settings.shareClipboard);
+    m_host.SetTextAhead(settings.textAhead);
+    m_host.SetClipboard(settings.shareClipboard);
+}
 
 void Bridge::TellHost(Version version, UpdateState state)
 {
@@ -103,8 +114,13 @@ void Bridge::GuestLoop()
         // A host that is only starting again may not answer at all. Then ask again soon, otherwise give a slow network time.
         const uint64_t timeoutMs = lostAt ? 1000 : 3000;
         Socket s = NoSocket;
+        Ip4 host = 0;
         for (const Ip4 address : addresses)
-            if (s == NoSocket && !m_stop) s = Connect(address, m_port, timeoutMs, m_stop);
+        {
+            if (s != NoSocket || m_stop) break;
+            s = Connect(address, m_port, timeoutMs, m_stop);
+            host = address;
+        }
         if (s == NoSocket)
         {
             fail(Status::Unreachable, 2000);
@@ -119,6 +135,7 @@ void Bridge::GuestLoop()
             {
                 connectedAt = std::chrono::steady_clock::now();
                 m_onStatus(Status::Connected);
+                m_clipboard.Connected(host);
                 {
                     const std::scoped_lock lock(m_newsMutex);
                     if (m_version.type == MsgType::Version) m_link.Post(m_version);
@@ -127,6 +144,7 @@ void Bridge::GuestLoop()
             },
             [&](const Msg& msg)
             {
+                if (IsAboutClipboard(msg.type)) return m_clipboard.Handle(msg);
                 if (msg.type != MsgType::Channel) return input.Handle(msg);
                 // A host with 4.1.0 or 4.1.1 wants to choose the channel for this computer.
                 if (!msg.x) return;
@@ -137,6 +155,7 @@ void Bridge::GuestLoop()
                 m_onNews();
             });
         input.ReleaseAll();
+        m_clipboard.Disconnected();
         if (m_stop) break;
         m_onStatus(result == LinkResult::WrongVersion   ? Status::WrongVersion
                    : result == LinkResult::WrongCode    ? Status::WrongCode

@@ -1,12 +1,12 @@
 # How InputHop protects the connection
 
-InputHop sends everything you type to another computer, passwords included. This page explains how that is protected, and where the protection ends.
+InputHop sends everything you type to another computer, and what you copy, passwords included. This page explains how that is protected, and where the protection ends.
 
 ## In short
 
 - Both computers know the same **pairing code**. The code itself is never sent.
 - Everything after the first greeting is **encrypted**, and any change to it is noticed.
-- There is no account, and your input never goes through a server. The computers talk directly over your local network.
+- There is no account, and neither your input nor what you copy goes through a server. The computers talk directly over your local network.
 - InputHop asks GitHub once an hour whether there is a [new version](#updates). You can turn this off.
 - Whoever knows the code can connect. **Treat it like a password.**
 
@@ -35,19 +35,30 @@ sequenceDiagram
 5. **Proof.** Each side sends an encrypted Hello. Only someone with the same code can make it. Then the second computer tells its name and a random number, so that the first one knows it again. The number is no proof: whoever knows the code can send any.
 6. **Input.** Every message is encrypted with ChaCha20-Poly1305, and the key changes after every message. A changed, repeated, skipped or reordered message ends the connection.
 
-The code is in `src/core/Crypto.cpp` and `src/core/Link.cpp`. The algorithms come from [Monocypher](https://monocypher.org), a small library that Cure53 [audited](https://monocypher.org/quality-assurance/audit) in 2020. Why it was chosen: [ADR 003](ADR/003_Protocol3.md).
+The code is in `src/core/Crypto.cpp`, `src/core/Session.cpp` and `src/core/Link.cpp`. The algorithms come from [Monocypher](https://monocypher.org), a small library that Cure53 [audited](https://monocypher.org/quality-assurance/audit) in 2020. Why it was chosen: [ADR 003](ADR/003_Protocol3.md).
+
+## The shared clipboard
+
+What you copy on one computer can be pasted on the others, see [ADR 008](ADR/008_Clipboard.md).
+
+- **The content is sent only when a program on the other computer asks for it.** Normally that is your paste. Before that the other computer knows that there is a text, or how many files there are. Explorer, and file managers on Linux, also ask for the names and sizes of files when they only look at the clipboard.
+- **Unless you turn on Send text before it is pasted** on the host. Then every copied text goes to the computer with the cursor at once, passwords included. It is off until somebody turns it on.
+- **The data goes straight from one computer to the other**, over a connection of its own. It begins like every connection, with the same greeting, keys and proof, and is encrypted in the same way.
+- **Only the computer that the host has named gets it.** For every copy the host makes a random number, the ticket, and tells it only to the computer with the copy and to the one with the cursor. Whoever connects without the ticket gets nothing, also with the code. After a broken connection a transfer can go on for about two minutes, also if the computer with the copy has lost the host. That needs the same ticket.
+- **Every computer accepts connections now, not only the host.** The same rules apply to all: the code is needed, and public internet addresses are refused. A client listens on TCP port 45871 from its first connection to the host until you press **Disconnect**. With **Shared clipboard** off it does not listen.
+- **Files go only into a folder of InputHop.** A name that leads out of it, like `../x`, ends the transfer. Links and devices are not sent. InputHop does not look for viruses, that is the job of your antivirus. The files have no mark that they come from another computer. So Windows and macOS do not warn before you open a program among them.
 
 ## What someone can do
 
 | Who | What they can do |
 |---|---|
-| Listens on your network | Sees that InputHop is running, its protocol version, and when and how much you type or move the mouse. Not what you type. |
+| Listens on your network | Sees that InputHop is running, its protocol version, when and how much you type or move the mouse, and when and how much you paste. Not what. |
 | Records traffic and guesses codes later | Has to try up to 2^70 codes, each with 64 MB of memory. |
 | Changes the traffic | Can break the connection. Cannot add a click or a key. |
-| Connects without the code | Is refused. Eight such attempts at the same time keep new computers out. Those that are connected already are not disturbed. |
-| Knows the code | Can pretend to be either computer: control the second one or receive your typing. Can also read traffic recorded earlier with the same code, and fill the list of known clients. A new code does not empty that list. Can make the second computer install the test or the released version, but nothing that the owner of InputHop has not signed. |
+| Connects without the code | Is refused. Eight such attempts at the same time keep new computers out. On a client about 30 of them keep other transfers out, each for a few seconds. Those that are connected already are not disturbed. |
+| Knows the code | Can pretend to be either computer: control the second one or receive your typing. Can also get what you copied last, and can send you something to paste. Can also read traffic recorded earlier with the same code, and fill the list of known clients. A new code does not empty that list. Can make the second computer install the test or the released version, but nothing that the owner of InputHop has not signed. |
 
-The PC with the mouse also refuses connections from public internet addresses.
+All computers also refuse connections from public internet addresses.
 
 ## Updates
 
@@ -63,6 +74,8 @@ InputHop reads a small file from GitHub over HTTPS at the start and every hour, 
 ## What is not protected
 
 - **Several second computers from each other.** All of them know the same code. One that records the network traffic can read what you type on another, and it can pretend to be the PC with the mouse. Connect only computers that you trust equally.
+- **Copied passwords.** What you copy goes to the computer where you paste it, passwords included. InputHop marks it there, so that `Win+V`, Klipper and Spotlight do not keep it. Other programs may ignore the mark: KDE Connect sends a copied text to a connected phone, also before you paste. On the computer where you copied it, the history works as always. All computers know the same code, so one that records the network traffic can read it too. Do not want that? Turn **Shared clipboard** off in the settings: on the host it is off for all computers, on a client only for that one.
+- **Files from other computers are not encrypted on the disk.** They stay in a folder of InputHop until the next copy, see the [README](../README.md#more).
 - **The saved code is not encrypted.** On Windows it is in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences, on Linux in `~/.config/InputHop/settings.ini`. Any program running as you can read it. On Linux the same file keeps the token that lets InputHop control this computer without asking again. Delete the line `restoreToken` there, and it will ask.
 - **A locked host on Linux.** KDE lets the cursor cross from the lock screen, so whoever sits there can use the second computer. The host itself stays locked. Lock both.
 - **An infected computer.** If either computer has malware, InputHop does not help.
