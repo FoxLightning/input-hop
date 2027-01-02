@@ -6,6 +6,33 @@ One mouse. One keyboard. Your Windows or Linux PC, plus other PCs and MacBooks.
 
 ![Animation: the cursor crosses from the first PC to the second, and the keyboard types there](docs/demo.gif)
 
+## How to install
+
+Run the command for your system on each computer. It downloads the latest InputHop and installs it, without administrator rights. Then connect the computers: [Start](#start-3-minutes).
+
+**Windows** 10 or 11, in PowerShell. InputHop starts by itself:
+
+```powershell
+curl.exe -fLo "$env:TEMP\InputHop.msi" https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop.msi; if ($?) { msiexec /i "$env:TEMP\InputHop.msi" }
+```
+
+**macOS** 13 or newer, in Terminal. InputHop starts by itself, and macOS does not ask for **Open Anyway**. A Mac can only be the [second computer](#macbook-as-the-second-computer):
+
+```sh
+curl -fLo /tmp/InputHop.dmg https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop-mac.dmg &&
+  hdiutil attach -quiet -nobrowse -mountpoint /tmp/InputHop /tmp/InputHop.dmg &&
+  rm -rf /Applications/InputHop.app &&
+  ditto /tmp/InputHop/InputHop.app /Applications/InputHop.app &&
+  open /Applications/InputHop.app; hdiutil detach -quiet /tmp/InputHop
+```
+
+**Linux**: Ubuntu 26.04 or newer with KDE Plasma, in a terminal. Then open InputHop from the application menu:
+
+```sh
+wget -O InputHop-linux https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop-linux &&
+  chmod +x InputHop-linux && ./InputHop-linux --install && rm InputHop-linux
+```
+
 ## Start (3 minutes)
 
 For two Windows PCs. Is one of them a Mac or a Linux PC? See [MacBook as the second computer](#macbook-as-the-second-computer) and [Linux](#linux).
@@ -76,15 +103,7 @@ InputHop stays in the menu bar and reconnects by itself. In **Settings** you can
 
 Works as either computer. Tried with KDE Plasma 6.6 on Wayland. Other desktops and X11 have not been tried.
 
-1. On Ubuntu 26.04 or newer, download InputHop and install it for your user. No administrator rights are needed:
-
-```sh
-curl -fLO https://github.com/FoxLightning/input-hop/releases/latest/download/InputHop-linux
-chmod +x InputHop-linux
-./InputHop-linux --install
-rm InputHop-linux
-```
-
+1. On Ubuntu 26.04 or newer, install InputHop for your user with the [Linux command above](#how-to-install). No administrator rights are needed.
 2. Open **InputHop** from the application menu. PC with the mouse: it is the **Host** already, press **Start**. Second PC: press **Switch to client**, type the code and the ID or IP from the host, press **Connect**.
 3. KDE asks whether InputHop may use the mouse and keyboard: allow it. The second computer asks only once. The computer with the mouse asks after every **Start**, because KDE cannot remember this answer yet.
 
