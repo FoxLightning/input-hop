@@ -40,6 +40,7 @@
 28. **Up to 256 GB can be pasted at once**, not only 64. Decided on 2027-01-02.
 29. **The window shows how fast a paste is**, see [below](#the-window). Decided on 2027-01-02.
 30. **The limits for files are in the settings**, see [Limits](#how-it-is-written). Decided on 2027-01-02.
+31. **After a broken connection a large file is not read from its start again**, see [below](#when-the-connection-breaks). Decided on 2027-01-02. The price: on a few kinds of disks a change that leaves the time and the size as they were is not always noticed then.
 
 | Data | Common format |
 |---|---|
@@ -206,12 +207,15 @@ They go at the next copy, or earlier when nobody has read them for the time in t
 
 The program that pastes only waits. Meanwhile the computer that had made the connection makes another one, every half a second for two minutes:
 
-- **It goes on from the right byte.** The list comes again first. If one of the files has another size or time now, the paste fails: half of a file must never be from another version. So the list has the time as exactly as the other computer knows it, not only in seconds: some programs save several times a second. And the hash at the end is that of the whole file, also of what came before the break.
+- **It goes on from the right byte.** The list comes again first. If one of the files has another size or time now, the paste fails: half of a file must never be from another version. So the list has the time as exactly as the other computer knows it, not only in seconds: some programs save several times a second.
+- **The hash at the end is that of the whole file,** also of what came before the break. For that the computer with the copy keeps the state of the hash after every GB, 224 bytes each. So it reads at most one GB again: a second or two from an SSD, about ten from a hard disk. The protocol is the same, and only the computer with the copy needs this version.
+- **These states are only for a file that nobody has touched.** A program can give a file its old time back. But most disks also keep the time of the last change of any kind, and programs do not put that one back. If it is another one now, the whole file is read again. Then a file with other content is still noticed, and the paste fails.
 - **The computer with the copy remembers what it gives**, also after a newer copy or without the host: for a little longer than these two minutes, and for ten after the end. Otherwise a short break of the Wi-Fi, which takes both connections away, would end every transfer.
 - **Who comes back shows the ticket.** If that is the computer with the copy, also the number of the first connection. It comes from the greeting of both sides, and tells which of several pastes it is for.
 - **Who stops says so, and the other side answers.** That also holds when a file has changed, after Pause, after Cancel, and when InputHop ends. A connection that ends without these words has broken. Without the answer they may have been lost, and are said once more.
 - **Cancel works meanwhile,** in the window of the system or of InputHop.
-- **A large file takes a while then.** The computer with the copy reads it again from its start, because the hash at the end is that of the whole file. With 200 GB that is some minutes from an SSD and more than 20 from a hard disk. Meanwhile the percent stand still, and no speed is shown.
+- **What is not noticed:** exFAT and FAT do not keep this other time, and some network drives neither. If a file there gets other content during the break, with the same size and time as before, the paste does not fail. What came before the break is then from the old version, and the rest from the new one.
+- **A new name or a tag for the file looks like a change too.** Then reading it again takes a while: with 200 GB some minutes from an SSD and more than 20 from a hard disk. Meanwhile the percent stand still, and no speed is shown. The same with an older version on the computer with the copy.
 - After two minutes in which nothing has come the paste fails. Two minutes are enough for a router that starts again, and a program that waits longer looks as if it hangs.
 - Text does not go on: a program that asks for it stands still, and it comes within a moment anyway.
 - **If another computer is paused meanwhile,** the last copy gets a new ticket. Then a transfer whose connection breaks after that cannot go on, and says that the other computer does not have it any more. Pasting again works.

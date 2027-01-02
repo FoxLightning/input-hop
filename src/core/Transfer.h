@@ -32,7 +32,7 @@
 //
 // If the connection breaks, the one that has made it makes another one, and the list comes again. Then only what is missing is
 // wanted, and of the file that was on its way the rest. The hash at its end is that of the whole file all the same, so what came
-// before the break is checked too.
+// before the break is checked too. For that the other side does not read a large file from its start again, see KeptHashes.
 //
 // Everything is encrypted. A frame is its type and size, and then that many bytes.
 
@@ -57,6 +57,39 @@ struct Given
     std::vector<std::filesystem::path> places; // For each entry. Empty for text.
     std::string text;
 };
+// While a large file is given, its hash so far is kept after every step. If the connection breaks, the file is read again from the
+// last of them, and not from its start. For several threads at once: several computers may get the same copy.
+class KeptHashes
+{
+public:
+    explicit KeptHashes(uint64_t step = uint64_t{1} << 30) : m_step(step) {}
+
+    // A file before anything was read of it. If something is different later, what was kept of it is not for that one.
+    struct File
+    {
+        std::filesystem::path place;
+        uint64_t size = 0;
+        int64_t stamp = 0;  // See FileEntry. Programs can put this time back.
+        int64_t change = 0; // See ChangeTimeOf.
+        auto operator<=>(const File&) const = default;
+    };
+    struct Part
+    {
+        uint64_t size = 0; // From the start of the file.
+        Hash hash;
+    };
+    // The largest one that is not larger than most. Nothing was kept: an empty one.
+    [[nodiscard]] Part Find(const File& file, uint64_t most) const;
+    // Only what ends with a step is kept.
+    void Add(const File& file, const Part& part);
+    // From here to the end of the step.
+    [[nodiscard]] uint64_t Left(uint64_t at) const { return m_step - at % m_step; }
+
+private:
+    const uint64_t m_step;
+    mutable std::mutex m_mutex;
+    std::map<File, std::map<uint64_t, Hash>> m_hashes;
+};
 enum class GiveEnd {
     Done,   // The other side has everything or does not want it, or it must not go on.
     Broken, // It has gone without a word, and may want the rest with another connection.
@@ -64,9 +97,10 @@ enum class GiveEnd {
 };
 // onBlock: again and again while something is being sent. goOn: is asked again and again, also while the other side wants nothing.
 // False: stop, and the other side hears that nothing more will come.
+// hashes: the same for every connection with this copy. Null: after a broken one every file is read from its start.
 GiveEnd Give(
     Session& session, const Given& given, const std::function<void()>& onBlock,
-    const std::function<bool()>& goOn = [] { return true; });
+    const std::function<bool()>& goOn = [] { return true; }, KeptHashes* hashes = nullptr);
 // False if the other side may not have heard it.
 bool RefuseToGive(Session& session, CopyProblem problem);
 // The same for the computer that gets it: nobody wants it any more. Otherwise the other side would come back.

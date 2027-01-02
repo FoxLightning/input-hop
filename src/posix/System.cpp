@@ -1,6 +1,7 @@
 #include "System.h"
 
 #include <sys/random.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
 #include <cstdint>
@@ -31,6 +32,18 @@ std::string OwnName()
     // Without the network after it, like ".local".
     const std::string whole = name;
     return whole.substr(0, whole.find('.'));
+}
+
+int64_t ChangeTimeOf(const std::filesystem::path& file)
+{
+    struct stat about{};
+    if (stat(file.c_str(), &about) != 0) return 0;
+#ifdef __APPLE__
+    const timespec& time = about.st_ctimespec;
+#else
+    const timespec& time = about.st_ctim;
+#endif
+    return int64_t{time.tv_sec} * 1'000'000'000 + time.tv_nsec;
 }
 
 void KeepThreadFast()

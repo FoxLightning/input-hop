@@ -23,6 +23,7 @@
 
 #include "GivenCopy.h"
 #include "Loopback.h"
+#include "System.h"
 
 namespace
 {
@@ -236,12 +237,14 @@ protected:
         giving = std::async(std::launch::async,
                             [this, onBlock]
                             {
-                                Give(giver, given,
-                                     [&]
-                                     {
-                                         ++blocks;
-                                         onBlock();
-                                     });
+                                Give(
+                                    giver, given,
+                                    [&]
+                                    {
+                                        ++blocks;
+                                        onBlock();
+                                    },
+                                    [] { return true; }, &hashes);
                                 Shutdown(giver.socket);
                             });
     }
@@ -275,6 +278,7 @@ protected:
     int folders = 0;
     Session giver, getter;
     Given given;
+    KeptHashes hashes{LargestBlock}; // For all connections of a test. InputHop takes much larger steps.
     std::shared_ptr<Fetch> fetch;
     std::function<void()> onNews = [] {};
     std::atomic<bool> turn{true};
@@ -901,6 +905,31 @@ protected:
         return blocks;
     }
     void CopyAgain() { Copy({source / "small", source / "large", source / "last"}); }
+    // Other content with the same size and this time.
+    void ChangeLarge(fs::file_time_type time) const
+    {
+        const int64_t before = ChangeTimeOf(source / "large");
+        // Some systems count this one in steps of a few milliseconds.
+        ASSERT_TRUE(WaitUntil(
+            [&]
+            {
+                WriteAll(source / "large", std::string(Large, 'x'));
+                fs::last_write_time(source / "large", time);
+                return ChangeTimeOf(source / "large") != before;
+            }));
+    }
+    // What was kept of the large file, as it is now.
+    KeptHashes::File LargeFile() const
+    {
+        const fs::path place = source / "large";
+        return {place, Large, StampOf(fs::last_write_time(place)), ChangeTimeOf(place)};
+    }
+    // So that everybody notices whether they are used.
+    void SpoilHashes()
+    {
+        ASSERT_GT(hashes.Find(LargeFile(), Large).size, 0U);
+        for (uint64_t size = LargestBlock; size < Large; size += LargestBlock) hashes.Add(LargeFile(), {size, Hash()});
+    }
     void ExpectEverything()
     {
         EXPECT_EQ(fetch->Problem(), CopyProblem::None);
@@ -950,8 +979,7 @@ TEST_F(TransferBreaksTest, AFileThatHasChangedMeanwhileIsNotMixed)
 {
     NewFetch();
     BreakAfter(4);
-    WriteAll(source / "large", std::string(Large, 'x'));
-    fs::last_write_time(source / "large", FromSeconds(SomeTime));
+    ChangeLarge(FromSeconds(SomeTime));
     // Found out while it is read, and also if the list is made again.
     for (const bool newList : {false, true})
     {
@@ -985,12 +1013,124 @@ TEST_F(TransferBreaksTest, AFileThatHasChangedWithinTheSameSecondIsNotMixed)
             CopyAgain();
             NewFetch();
             BreakAfter(4);
-            WriteAll(source / "large", std::string(Large, 'x'));
-            fs::last_write_time(source / "large", time + later);
+            ChangeLarge(time + later);
             if (newList) CopyAgain();
             GoOn();
             EXPECT_EQ(fetch->Problem(), CopyProblem::Changed) << later.count() << newList;
         }
+}
+
+TEST_F(TransferBreaksTest, NothingIsReadFromTheStartAgain)
+{
+    NewFetch();
+    BreakAfter(5);
+    const uintmax_t had = fs::file_size(fetch->PathOf(1));
+    ASSERT_GE(had, LargestBlock);
+    EXPECT_EQ(hashes.Find(LargeFile(), had).size, had) << "the break was at the end of a step";
+    SpoilHashes();
+    GoOn();
+    EXPECT_EQ(fetch->Problem(), CopyProblem::Changed) << "it has read the file instead";
+}
+
+// A new name, a tag or a second name for it: that looks like a change, but the content is the same.
+TEST_F(TransferBreaksTest, AFileThatIsNotSurelyTheSameIsReadFromTheStart)
+{
+    NewFetch();
+    BreakAfter(5);
+    SpoilHashes();
+    ASSERT_TRUE(WaitUntil(
+        [this, before = ChangeTimeOf(source / "large")]
+        {
+            fs::rename(source / "large", source / "other");
+            fs::rename(source / "other", source / "large");
+            return ChangeTimeOf(source / "large") != before;
+        }));
+    EXPECT_EQ(hashes.Find(LargeFile(), Large).size, 0U);
+    GoOn();
+    ExpectEverything();
+    EXPECT_GT(hashes.Find(LargeFile(), Large).size, 0U) << "the next break costs less again";
+}
+
+TEST_F(TransferBreaksTest, TheStepsCanEndAnywhere)
+{
+    for (const uint64_t step : {uint64_t{1000}, uint64_t{LargestBlock} + 1000, uint64_t{LargestBlock} * 3, uint64_t{Large}})
+        for (const int most : {2, 5, LargeBlocks + 1})
+        {
+            KeptHashes other(step);
+            const auto give = [&](int until)
+            {
+                ConnectAgain();
+                auto got = Get();
+                int sent = 0;
+                giving = std::async(std::launch::async,
+                                    [&]
+                                    {
+                                        Give(
+                                            giver, given,
+                                            [&]
+                                            {
+                                                if (++sent == until) Shutdown(giver.socket);
+                                            },
+                                            [] { return true; }, &other);
+                                        Shutdown(giver.socket);
+                                    });
+                const bool ended = got.get();
+                EXPECT_TRUE(Ends(giving));
+                return ended;
+            };
+            NewFetch();
+            EXPECT_FALSE(give(most));
+            EXPECT_TRUE(give(0));
+            ExpectEverything();
+            EXPECT_EQ(other.Find(LargeFile(), Large).size, Large / step * step) << step;
+        }
+}
+
+TEST(KeptHashesTest, FindsTheLargestThatIsNotTooLarge)
+{
+    const auto hashOf = [](const std::string& content)
+    {
+        Hash hash;
+        hash.Add(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+        return hash;
+    };
+    const KeptHashes::File file{"a", 35, 1, 2};
+    KeptHashes hashes(10);
+    EXPECT_EQ(hashes.Find(file, 35).size, 0U);
+    for (const uint64_t size : {10, 15, 20, 30}) hashes.Add(file, {size, hashOf(std::string(size, 'a'))});
+    const std::pair<uint64_t, uint64_t> expected[] = {{0, 0}, {9, 0}, {10, 10}, {19, 10}, {20, 20}, {29, 20}, {35, 30}};
+    for (const auto& [most, size] : expected)
+    {
+        KeptHashes::Part part = hashes.Find(file, most);
+        EXPECT_EQ(part.size, size) << most;
+        EXPECT_EQ(part.hash.Finish(), hashOf(std::string(size, 'a')).Finish()) << most;
+    }
+    for (const KeptHashes::File& other : {KeptHashes::File{"b", 35, 1, 2}, KeptHashes::File{"a", 36, 1, 2},
+                                          KeptHashes::File{"a", 35, 2, 2}, KeptHashes::File{"a", 35, 1, 3}})
+        EXPECT_EQ(hashes.Find(other, 35).size, 0U);
+    EXPECT_EQ(hashes.Left(0), 10U);
+    EXPECT_EQ(hashes.Left(13), 7U);
+}
+
+// The time of the last write can be put back, this one cannot.
+TEST_F(TransferTest, TheChangeTimeShowsAChangeThatTheOtherTimeHides)
+{
+    const fs::path place = source / "a";
+    WriteAll(place, "one");
+    const fs::file_time_type time = fs::last_write_time(place);
+    const int64_t before = ChangeTimeOf(place);
+    EXPECT_NE(before, 0);
+    EXPECT_EQ(ReadAll(place), "one");
+    EXPECT_EQ(ChangeTimeOf(place), before) << "reading is no change";
+    EXPECT_TRUE(WaitUntil(
+        [&]
+        {
+            WriteAll(place, "two");
+            fs::last_write_time(place, time);
+            return ChangeTimeOf(place) != before;
+        }));
+    EXPECT_TRUE(fs::last_write_time(place) == time);
+    EXPECT_EQ(ChangeTimeOf(source / "nothing"), 0);
 }
 
 // Finder writes into every folder that somebody opens.

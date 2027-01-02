@@ -1165,13 +1165,17 @@ GiveEnd SharedClipboard::GiveKnown(const TimePtr& time, Session& session, uint64
     const std::shared_ptr<const Given> given = FindGiven(time, session, ticket, isThere);
     if (!given) return isThere ? GiveEnd::Done : GiveEnd::Silent;
     const bool isText = given->list.info.kind == CopyKind::Text;
+    std::shared_ptr<KeptHashes> hashes;
     if (!isText)
     {
         const std::scoped_lock lock(m_mutex);
         auto known = std::ranges::find(m_kept, ticket, &Kept::ticket);
         if (known == m_kept.end())
-            known = m_kept.insert(m_kept.end(), {.ticket = ticket, .given = nullptr, .running = 0, .until = {}});
+            known = m_kept.insert(
+                m_kept.end(),
+                {.ticket = ticket, .given = nullptr, .hashes = std::make_shared<KeptHashes>(), .running = 0, .until = {}});
         known->given = given;
+        hashes = known->hashes;
         ++known->running;
     }
 
@@ -1186,7 +1190,7 @@ GiveEnd SharedClipboard::GiveKnown(const TimePtr& time, Session& session, uint64
                 shown = m_giving.insert(m_giving.end(), {given->list.info, Clock::now()});
             }
         },
-        goOn);
+        goOn, hashes.get());
     {
         const std::scoped_lock lock(m_mutex);
         if (shown) m_giving.erase(*shown);

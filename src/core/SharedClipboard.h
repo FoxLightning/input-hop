@@ -180,7 +180,8 @@ private:
     struct Kept
     {
         uint64_t ticket = 0;
-        std::shared_ptr<const Given> given;
+        std::shared_ptr<const Given> given; // Made anew for every connection, if it can be.
+        std::shared_ptr<KeptHashes> hashes; // For all of them.
         int running = 0;
         Clock::time_point until; // If nobody comes back.
     };
