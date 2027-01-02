@@ -251,4 +251,13 @@ TEST(TextsTest, SaysHowFastItComes)
     for (const auto& [speed, text] : cases)
         EXPECT_EQ(AmountText({.getting = {CopyKind::Files, 3}, .percent = 90, .speed = speed}), text) << speed;
 }
+
+// Only a Mac shows it. After an hour nobody remembers what it was.
+TEST(TextsTest, WhatHasComeLateHasAName)
+{
+    EXPECT_EQ(ReadyText({CopyKind::Files, 3}, L"second-pc", true), L"Here now: 3 files from second-pc. Paste once more.");
+    EXPECT_EQ(ReadyText({CopyKind::Folder, 1}, L"", true), L"Here now: folder. Paste once more.");
+    EXPECT_EQ(ReadyText({CopyKind::Files, 1}, L"second-pc", false),
+              L"Here now, but not in the clipboard any more: 1 file from second-pc. Press Put back, then paste once more.");
+}
 }

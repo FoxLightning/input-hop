@@ -844,6 +844,11 @@ TEST_F(SharedClipboardTest, TheOldTransferGoesOnToItsEnd)
     EXPECT_EQ(fs::file_size(fetch->Tops().at(0)), LargeSize);
     EXPECT_TRUE(WaitFor([&] { return StateOfHost() == CopyState{}; }));
     EXPECT_TRUE(WaitFor([&] { return StateOf(1) == CopyState{.copied = OneText}; }));
+
+    // A Mac still has to give the files to the user then, so the next offer must leave them there.
+    first.clipboard.CopyText("the last one");
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
+    EXPECT_EQ(fs::file_size(fetch->Tops().at(0)), LargeSize);
 }
 
 // The user has pasted, and that is when the transfer begins. What the computers still have to do for it, nobody sees.

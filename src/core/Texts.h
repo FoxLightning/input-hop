@@ -62,7 +62,9 @@ std::wstring AmountText(const CopyState& state);
 std::wstring WaitingText(const CopyState& state);
 // Only a Mac needs these: Finder does not wait long.
 constexpr const wchar_t* LateText = L"When it is ready, paste once more.";
-constexpr const wchar_t* ReadyText = L"It is here now. Paste once more.";
+// What has come then. Something else may have been copied meanwhile.
+std::wstring ReadyText(const CopyInfo& info, const std::wstring& from, bool isInClipboard);
+constexpr const wchar_t* PutBackText = L"Put back";
 // No program waits long for a text. The others say this next to the clock.
 constexpr const wchar_t* ReadyTextText = L"The copied text is here now. Paste once more.";
 constexpr const wchar_t* ShareClipboardText = L"Shared clipboard";
