@@ -43,6 +43,11 @@ protected:
         for (int i = 0; i < 300 && !ready(); ++i) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
         return ready();
     }
+    void CopyHere(NSString* text) const
+    {
+        [board clearContents];
+        [board setString:text forType:NSPasteboardTypeString];
+    }
     // Longer than the time between two looks at the pasteboard.
     static void LetItLook() { Stay(500ms); }
     static void Stay(std::chrono::duration<double> time)
@@ -75,6 +80,27 @@ protected:
         return copy->fetch;
     }
 
+    Given TwoFiles() const
+    {
+        for (const char* name : {"a.txt", "b.txt"}) std::ofstream(files / name) << name;
+        Given given = GivenCopy::Files({files / "a.txt", files / "b.txt"});
+        given.list.from = "second-pc";
+        return given;
+    }
+    // Somebody pastes two files, and does not get them because they need so long.
+    void PasteTooEarly(std::chrono::milliseconds time)
+    {
+        const Given given = TwoFiles();
+        clipboard.Offer(given.list.info, [=, this](bool) { return Get(given, time); });
+        EXPECT_EQ(PastedFiles().size(), 0U);
+        EXPECT_TRUE(clipboard.IsLate());
+        EXPECT_FALSE(clipboard.Ready()) << "it is still on its way";
+    }
+    bool IsReady(bool inPasteboard) const
+    {
+        return WaitHere([&] { return clipboard.Ready() == MacClipboard::Late{{CopyKind::Files, 2}, "second-pc", inPasteboard}; });
+    }
+
     // The names, as a program that pastes sees them.
     std::vector<std::string> PastedFiles() const
     {
@@ -84,10 +110,14 @@ protected:
         return names;
     }
 
+    // No program waits for either of them, and after the long one nobody may be looking any more.
+    static constexpr std::chrono::milliseconds Short{500}, Long{1300};
+    static inline const std::vector<std::string> BothFiles{"a.txt", "b.txt"};
     NSPasteboard* const board = [NSPasteboard pasteboardWithUniqueName];
     const fs::path files = fs::temp_directory_path() / ("InputHopMac-" + std::to_string(std::random_device()()));
     const fs::path folder = files / "incoming";
-    MacClipboard clipboard{folder, board, {.look = 300ms, .most = 500ms, .end = 1000ms, .text = 500ms}};
+    MacClipboard clipboard{
+        folder, board, {.look = 300ms, .most = 500ms, .end = 1000ms, .ready = 300ms, .away = Long - 100ms, .text = 500ms}};
     std::vector<CopyInfo> copies;
     std::unique_ptr<GivenCopy> copy;
     int gets = 0;
@@ -230,6 +260,157 @@ TEST_F(MacClipboardTest, FilesStayForAWhileAfterANewerCopy)
     Stay(600ms);
     EXPECT_TRUE(fs::exists(pasted)) << "the time begins only now";
     EXPECT_TRUE(WaitHere([&] { return !fs::exists(pasted); }));
+}
+
+// It may take an hour, and nobody leaves the clipboard alone for so long.
+TEST_F(MacClipboardTest, ACopyMeanwhileDoesNotLoseTheFiles)
+{
+    Watch();
+    PasteTooEarly(Short);
+    CopyHere(@"newer");
+    ASSERT_TRUE(IsReady(false));
+    EXPECT_STREQ([board stringForType:NSPasteboardTypeString].UTF8String, "newer") << "what the user has copied stays";
+    ASSERT_TRUE(WaitHere([&] { return copies.size() == 1; }));
+
+    clipboard.PutBack();
+    EXPECT_FALSE(clipboard.Ready());
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    EXPECT_EQ(gets, 1) << "nothing is sent again";
+    ASSERT_EQ(copies.size(), 2U) << "otherwise another computer would get them in place of the text";
+    EXPECT_EQ(copies.back(), (CopyInfo{CopyKind::Files, 2}));
+    LetItLook();
+    EXPECT_EQ(copies.size(), 2U);
+}
+
+TEST_F(MacClipboardTest, ACopyOnAnotherComputerDoesNotLoseThemEither)
+{
+    Watch();
+    PasteTooEarly(Short);
+    clipboard.Offer({CopyKind::Text, 1}, [](bool) { return std::shared_ptr<Fetch>(); });
+    ASSERT_TRUE(IsReady(false));
+    EXPECT_TRUE([board.types containsObject:NSPasteboardTypeString]) << "the newer one can still be pasted";
+    clipboard.PutBack();
+    EXPECT_EQ(PastedFiles(), BothFiles);
+}
+
+// After an hour nobody sits there and waits.
+TEST_F(MacClipboardTest, AfterALongTimeItSaysSoUntilSomebodyPastes)
+{
+    int told = 0;
+    clipboard.OnReady([&] { ++told; });
+    PasteTooEarly(Long);
+    ASSERT_TRUE(IsReady(true));
+    Stay(1s);
+    EXPECT_TRUE(clipboard.Ready());
+    EXPECT_EQ(told, 1);
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    EXPECT_TRUE(WaitHere([&] { return !clipboard.Ready(); })) << "now it is not true any more";
+    EXPECT_EQ(told, 2);
+    EXPECT_EQ(PastedFiles(), BothFiles) << "and once more";
+}
+
+TEST_F(MacClipboardTest, AfterAShortTimeItSaysSoOnlyForAMoment)
+{
+    PasteTooEarly(Short);
+    ASSERT_TRUE(IsReady(true));
+    EXPECT_TRUE(WaitHere([&] { return !clipboard.Ready(); }));
+    EXPECT_EQ(PastedFiles(), BothFiles);
+}
+
+TEST_F(MacClipboardTest, ACopyBeforeTheSecondPasteDoesNotLoseThemEither)
+{
+    Watch();
+    PasteTooEarly(Long);
+    ASSERT_TRUE(IsReady(true));
+    CopyHere(@"newer");
+    ASSERT_TRUE(IsReady(false));
+    clipboard.PutBack();
+    EXPECT_EQ(PastedFiles(), BothFiles);
+}
+
+// Finder can move files. These cannot come again: the other computer may have something else by now.
+TEST_F(MacClipboardTest, WhatWasPutBackAndMovedAwayIsNotThereAnyMore)
+{
+    Watch();
+    PasteTooEarly(Short);
+    CopyHere(@"newer");
+    ASSERT_TRUE(IsReady(false));
+    clipboard.PutBack();
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    fs::rename(copy->fetch->Tops().front(), files / "moved.txt");
+    ASSERT_TRUE(WaitHere([&] { return !copies.empty() && copies.back() == CopyInfo{}; }));
+    EXPECT_EQ(board.types.count, 0U);
+    EXPECT_EQ(gets, 1);
+}
+
+// They may need half of the disk.
+TEST_F(MacClipboardTest, FilesThatNobodyWantsAnyMoreAreDeleted)
+{
+    Watch();
+    PasteTooEarly(Long);
+    CopyHere(@"newer");
+    ASSERT_TRUE(IsReady(false));
+    const fs::path first = copy->fetch->Tops().front();
+    // From here on only the clipboard keeps them.
+    copy.reset();
+    LetItLook();
+    EXPECT_TRUE(fs::exists(first));
+    clipboard.Dismiss();
+    EXPECT_FALSE(clipboard.Ready());
+    EXPECT_TRUE(WaitHere([&] { return !fs::exists(first); }));
+    EXPECT_STREQ([board stringForType:NSPasteboardTypeString].UTF8String, "newer");
+}
+
+TEST_F(MacClipboardTest, WhatTheUserHasSeenCanStillBePasted)
+{
+    PasteTooEarly(Long);
+    ASSERT_TRUE(IsReady(true));
+    clipboard.Dismiss();
+    EXPECT_FALSE(clipboard.Ready());
+    EXPECT_EQ(PastedFiles(), BothFiles);
+}
+
+TEST_F(MacClipboardTest, FilesThatAnotherProgramHasDeletedAreNotReady)
+{
+    PasteTooEarly(Long);
+    CopyHere(@"newer");
+    ASSERT_TRUE(IsReady(false));
+    fs::remove_all(folder);
+    EXPECT_TRUE(WaitHere([&] { return !clipboard.Ready(); }));
+}
+
+TEST_F(MacClipboardTest, ACancelAfterANewerCopyIsTheEnd)
+{
+    Watch();
+    PasteTooEarly(Long);
+    CopyHere(@"newer");
+    LetItLook();
+    copy->fetch->Cancel();
+    LetItLook();
+    EXPECT_FALSE(clipboard.Ready());
+    EXPECT_STREQ([board stringForType:NSPasteboardTypeString].UTF8String, "newer");
+    EXPECT_EQ(gets, 1);
+}
+
+// They come one after another, and the window has room for one of them.
+TEST_F(MacClipboardTest, TwoThatWereLateAreBothThere)
+{
+    PasteTooEarly(Long);
+    std::ofstream(files / "c.txt") << "c";
+    const Given given = GivenCopy::Files({files / "c.txt"});
+    Socket a = NoSocket, b = NoSocket;
+    MakePair(a, b);
+    GivenCopy next(given, folder / "2", a, b, true, Long);
+    clipboard.Offer(given.list.info, [&](bool) { return next.fetch; });
+    EXPECT_EQ(PastedFiles().size(), 0U);
+
+    ASSERT_TRUE(WaitHere([&] { return next.fetch->Ended() && copy->fetch->Ended(); }));
+    ASSERT_TRUE(WaitHere([&] { return clipboard.Ready() && clipboard.Ready()->isInPasteboard; }));
+    EXPECT_EQ(PastedFiles(), std::vector<std::string>{"c.txt"});
+    ASSERT_TRUE(IsReady(false)) << "and now the other one";
+    clipboard.PutBack();
+    EXPECT_EQ(PastedFiles(), BothFiles);
+    EXPECT_FALSE(clipboard.Ready());
 }
 
 // It used to end the whole program.
@@ -376,6 +557,19 @@ TEST_F(MacClipboardTest, TakesAwayWhatACrashHasLeft)
     clipboard.Offer({CopyKind::Text, 1}, [](bool) { return std::shared_ptr<Fetch>(); });
     const MacClipboard next(folder, board);
     EXPECT_EQ(board.types.count, 0U);
+}
+
+// It came within seconds, and can be copied once more.
+TEST_F(MacClipboardTest, ALateTextDoesNotComeBackAfterANewerCopy)
+{
+    const Given given = GivenCopy::Text("slow");
+    clipboard.Offer(given.list.info, [&](bool) { return Get(given, Short + 200ms); });
+    EXPECT_EQ([board stringForType:NSPasteboardTypeString], nil);
+    CopyHere(@"newer");
+    ASSERT_TRUE(WaitHere([&] { return copy->fetch->Ended(); }));
+    LetItLook();
+    EXPECT_FALSE(clipboard.Ready());
+    EXPECT_STREQ([board stringForType:NSPasteboardTypeString].UTF8String, "newer");
 }
 
 // macOS does not tell about a copy at once.

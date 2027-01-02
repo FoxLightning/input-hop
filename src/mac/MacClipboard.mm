@@ -49,13 +49,16 @@ NSData* ToTextData(const Fetch& fetch) { return [NSData dataWithBytes:fetch.Text
 NSData* ToUrlData(const fs::path& path) { return [NSURL fileURLWithPath:FromUtf8Text(path.string())].dataRepresentation; }
 }
 
-// One promise, from Offer until the next one.
+// One promise, from Offer until the next one. Longer if it is late, see Shared::late.
 struct Promised
 {
     CopyInfo info;
-    SystemClipboard::GetCopy get;
+    SystemClipboard::GetCopy get; // Empty after PutBack: the other computer may have something else by now.
     std::shared_ptr<Fetch> fetch; // Since the first item was wanted.
     Clock::time_point since;
+    std::optional<Clock::time_point> arrived; // It was late, and is here now.
+    fs::path first;                           // Then one of its files.
+    std::unique_ptr<Fetch::Hold> hold;        // The user still has to paste them, and after PutBack they cannot come again.
     std::vector<__weak NSPasteboardItem*> items;
     bool late = false;  // A program did not wait any longer.
     bool spent = false; // It got nothing, and macOS does not ask for that item again.
@@ -75,6 +78,7 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
 
     std::function<void(const CopyInfo&)> onCopy;
     std::function<void()> onReady;
+    std::optional<Late> told; // What onReady has told last.
     NSTimer* timer = nil;
     NSInteger seen = 0; // The number of the change that is known already.
     int copies = 0;     // That Look has found.
@@ -92,6 +96,9 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
         Clock::duration copying{}; // So long Finder may need for them.
     };
     std::vector<Kept> kept;
+    // What came too late for the program that has pasted it. Until somebody pastes it again or does not want it any more, whatever
+    // is in the pasteboard meanwhile.
+    std::vector<std::shared_ptr<Promised>> late;
 
     void Look()
     {
@@ -117,8 +124,10 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
         const std::vector<fs::path> files = promise->fetch->Tops();
         std::error_code error;
         // InputHop itself may have deleted them too.
-        if (promise->fetch->IsDropped() || (!files.empty() && !fs::exists(files.front(), error)))
-            WritePromise(CopyInfo(promise->info), GetCopy(promise->get));
+        if (!promise->fetch->IsDropped() && (files.empty() || fs::exists(files.front(), error))) return;
+        if (promise->get) WritePromise(CopyInfo(promise->info), GetCopy(promise->get));
+        // After PutBack they cannot come again. Look tells everybody that there is nothing any more.
+        else [pasteboard clearContents];
     }
 
     void Keep(const std::shared_ptr<Fetch>& fetch)
@@ -185,6 +194,7 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
     }
 
     void WritePromise(const CopyInfo& info, GetCopy get);
+    void WriteItems(size_t count);
     void WriteContent();
     // Somebody pastes. Gives all items at once what has come, or none of them if it did not work or takes too long.
     void Fulfil(const std::shared_ptr<Promised>& wanted);
@@ -192,6 +202,19 @@ struct MacClipboard::Shared : std::enable_shared_from_this<Shared>
     void AfterPaste();
 
     [[nodiscard]] bool IsOurs() const { return promise && pasteboard.changeCount == seen; }
+
+    // Looks after one of late, again and again, until it is not there any more.
+    void Follow(const std::shared_ptr<Promised>& one);
+    void LookAfter(const std::shared_ptr<Promised>& one);
+    // Somebody has got it, or can still paste it without help.
+    void Unfollow(const std::shared_ptr<Fetch>& fetch);
+    // Nobody wants it any more.
+    void Drop(const std::shared_ptr<Promised>& one);
+    [[nodiscard]] bool Follows(const std::shared_ptr<Promised>& one) const { return std::ranges::find(late, one) != late.end(); }
+    [[nodiscard]] bool IsInPasteboard(const std::shared_ptr<Promised>& one) const { return promise == one && IsOurs(); }
+    [[nodiscard]] std::shared_ptr<Promised> Shown() const;
+    void TellReady();
+    void PutBack(const std::shared_ptr<Promised>& one);
 };
 
 // One promised text, or one of the promised files. macOS keeps it as long as the promise is in the pasteboard.
@@ -219,9 +242,15 @@ void MacClipboard::Shared::WritePromise(const CopyInfo& info, GetCopy get)
     promise = std::make_shared<Promised>();
     promise->info = info;
     promise->get = std::move(get);
-    const bool isText = info.kind == CopyKind::Text;
+    WriteItems(info.kind == CopyKind::Text ? 1 : info.count);
+}
+
+void MacClipboard::Shared::WriteItems(size_t count)
+{
+    const bool isText = promise->info.kind == CopyKind::Text;
+    promise->items.clear();
     NSMutableArray<NSPasteboardItem*>* items = [NSMutableArray array];
-    for (size_t i = 0; i < (isText ? 1 : info.count); ++i)
+    for (size_t i = 0; i < count; ++i)
     {
         PromisedItem* provider = [[PromisedItem alloc] init];
         provider->_shared = weak_from_this();
@@ -234,23 +263,12 @@ void MacClipboard::Shared::WritePromise(const CopyInfo& info, GetCopy get)
     Write(items);
 }
 
-// Everything is there: now without a promise.
+// Everything is there, and whoever pastes now has it at once. This is a promise too: otherwise nobody would know that somebody has
+// pasted it.
 void MacClipboard::Shared::WriteContent()
 {
-    NSMutableArray<NSPasteboardItem*>* items = [NSMutableArray array];
-    const auto add = [&](NSData* data, NSPasteboardType type)
-    {
-        NSPasteboardItem* item = [[NSPasteboardItem alloc] init];
-        if (data && [item setData:data forType:type]) [items addObject:item];
-    };
-    const Fetch& fetch = *promise->fetch;
-    if (promise->info.kind == CopyKind::Text) add(ToTextData(fetch), NSPasteboardTypeString);
-    else
-    {
-        for (const fs::path& file : fetch.Tops()) add(ToUrlData(file), NSPasteboardTypeFileURL);
-        Keep(promise->fetch);
-    }
-    if (items.count) Write(items);
+    const size_t count = promise->info.kind == CopyKind::Text ? 1 : promise->fetch->Tops().size();
+    if (count) WriteItems(count);
 }
 
 bool MacClipboard::Shared::TakesTooLong(const Promised& wanted) const
@@ -286,7 +304,14 @@ void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
     --waiting;
 
     // All or nothing: a program that gets only some of the files says nothing about the others.
-    if (!fetch.Ended()) wanted->late = true;
+    const bool isNew = !fetch.Ended() && !wanted->late;
+    if (isNew)
+    {
+        wanted->late = true;
+        Unfollow(wanted->fetch);
+        wanted->hold = std::make_unique<Fetch::Hold>(wanted->fetch);
+        late.push_back(wanted);
+    }
     if (wanted->late || fetch.Failed()) wanted->spent = true;
     else if (wanted->info.kind == CopyKind::Text)
         [wanted->items.front() setData:ToTextData(fetch) forType:NSPasteboardTypeString];
@@ -299,35 +324,25 @@ void MacClipboard::Shared::Fulfil(const std::shared_ptr<Promised>& wanted)
             if (NSData* data = ToUrlData(files[i])) [wanted->items[i] setData:data forType:NSPasteboardTypeFileURL];
         Keep(wanted->fetch);
     }
+    if (!wanted->spent) Unfollow(wanted->fetch);
     // Not from in here: the program is still waiting for this answer.
     const std::shared_ptr<Shared> self = shared_from_this();
+    const std::shared_ptr<Promised> one = wanted;
     dispatch_async(dispatch_get_main_queue(), ^{
       self->AfterPaste();
+      if (isNew) self->Follow(one);
     });
 }
 
-// Makes it possible to paste again after a failure or when it has taken too long.
+// Makes it possible to paste again after a failure. For what is late, see Follow.
 void MacClipboard::Shared::AfterPaste()
 {
+    TellReady();
     if (waiting) return;
     if (afterwards) return std::exchange(afterwards, {})();
-    if (!IsOurs() || !promise->spent) return;
+    if (!IsOurs() || !promise->spent || !promise->fetch->Failed()) return;
     const std::shared_ptr<Promised> old = promise;
     const std::shared_ptr<Shared> self = shared_from_this();
-    if (!old->fetch->Ended())
-    {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ReadStep), dispatch_get_main_queue(), ^{
-          self->AfterPaste();
-        });
-        return;
-    }
-    if (!old->fetch->Failed())
-    {
-        old->spent = old->late = false;
-        WriteContent();
-        if (onReady) onReady();
-        return;
-    }
     if (old->again >= std::size(PauseBeforeAgain)) return;
     const std::chrono::nanoseconds pause = PauseBeforeAgain[old->again];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, pause.count()), dispatch_get_main_queue(), ^{
@@ -335,6 +350,98 @@ void MacClipboard::Shared::AfterPaste()
       self->WritePromise(old->info, old->get);
       self->promise->again = old->again + 1;
     });
+}
+
+void MacClipboard::Shared::Follow(const std::shared_ptr<Promised>& one)
+{
+    if (!Follows(one)) return;
+    // Whoever waits just now would get nothing if the pasteboard changed.
+    if (one->fetch->Ended() && !waiting && !afterwards) LookAfter(one);
+    const std::shared_ptr<Shared> self = shared_from_this();
+    const std::shared_ptr<Promised> same = one;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ReadStep), dispatch_get_main_queue(), ^{
+      self->Follow(same);
+    });
+}
+
+// It has come, or never will.
+void MacClipboard::Shared::LookAfter(const std::shared_ptr<Promised>& one)
+{
+    const bool isText = one->info.kind == CopyKind::Text;
+    if (!one->arrived)
+    {
+        if (one->fetch->Failed())
+        {
+            Drop(one);
+            if (IsInPasteboard(one)) AfterPaste();
+            return;
+        }
+        one->arrived = Clock::now();
+        one->late = one->spent = false;
+        if (const std::vector<fs::path> files = one->fetch->Tops(); !isText && !files.empty()) one->first = files.front();
+        if (IsInPasteboard(one)) WriteContent();
+    }
+    const bool isShort = one->fetch->EndedAt() - one->since < patience.away;
+    std::error_code error;
+    // A text comes within seconds, so it can be copied once more. And files can be deleted by another program.
+    const bool isGone = isText ? !IsInPasteboard(one) : one->first.empty() || !fs::exists(one->first, error);
+    if (isGone || (isShort && Clock::now() - *one->arrived >= patience.ready)) Drop(one);
+    else if (!isText) Keep(one->fetch);
+    TellReady();
+}
+
+void MacClipboard::Shared::Unfollow(const std::shared_ptr<Fetch>& fetch)
+{
+    std::erase_if(late,
+                  [&](const std::shared_ptr<Promised>& one)
+                  {
+                      if (one->fetch != fetch) return false;
+                      if (one->get) one->hold.reset();
+                      return true;
+                  });
+}
+
+void MacClipboard::Shared::Drop(const std::shared_ptr<Promised>& one)
+{
+    Unfollow(one->fetch);
+    // Then it can still be pasted.
+    if (promise && promise->fetch == one->fetch) return;
+    // Nobody has got its files, and nobody can any more. Deleting them takes a while, and the main thread has other things to do.
+    std::erase_if(kept, [&](const Kept& k) { return k.fetch == one->fetch; });
+    dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), new std::shared_ptr<Fetch>(std::move(one->fetch)),
+                     [](void* fetch) { delete static_cast<std::shared_ptr<Fetch>*>(fetch); });
+}
+
+std::shared_ptr<Promised> MacClipboard::Shared::Shown() const
+{
+    std::shared_ptr<Promised> shown;
+    for (const std::shared_ptr<Promised>& one : late)
+        if (one->arrived && (!shown || !IsInPasteboard(shown))) shown = one;
+    return shown;
+}
+
+void MacClipboard::Shared::TellReady()
+{
+    const std::shared_ptr<Promised> shown = Shown();
+    std::optional<Late> now;
+    if (shown) now = {shown->fetch->State().getting, shown->fetch->From(), IsInPasteboard(shown)};
+    if (now == told) return;
+    told = std::move(now);
+    if (onReady) onReady();
+}
+
+void MacClipboard::Shared::PutBack(const std::shared_ptr<Promised>& one)
+{
+    if (!Follows(one) || IsInPasteboard(one)) return;
+    one->get = {};
+    promise = one;
+    WriteContent();
+    Unfollow(one->fetch);
+    TellReady();
+    // The user has done this, so it is a copy. Otherwise another computer that pastes what was copied here before would get these
+    // files for it.
+    ++copies;
+    if (onCopy) onCopy(Info());
 }
 
 MacClipboard::MacClipboard(fs::path folder, NSPasteboard* pasteboard, MacPatience patience)
@@ -346,16 +453,36 @@ MacClipboard::MacClipboard(fs::path folder, NSPasteboard* pasteboard, MacPatienc
     m_shared->seen = pasteboard.changeCount;
 }
 
-MacClipboard::~MacClipboard() { Unwatch(); }
+MacClipboard::~MacClipboard()
+{
+    Unwatch();
+    m_shared->onReady = {};
+    m_shared->late.clear();
+}
 
 std::chrono::seconds MacClipboard::MayStillRead(uint64_t size) const { return TimeToCopy(size); }
 
-void MacClipboard::OnReady(std::function<void()> ready) { m_shared->onReady = std::move(ready); }
+void MacClipboard::OnReady(std::function<void()> changed) { m_shared->onReady = std::move(changed); }
+
+std::optional<MacClipboard::Late> MacClipboard::Ready() const { return m_shared->told; }
+
+void MacClipboard::PutBack()
+{
+    if (const std::shared_ptr<Promised> one = m_shared->Shown())
+        m_shared->WhenFree([shared = m_shared, one] { shared->PutBack(one); });
+}
+
+void MacClipboard::Dismiss()
+{
+    if (const std::shared_ptr<Promised> one = m_shared->Shown()) m_shared->Drop(one);
+    m_shared->TellReady();
+}
 
 void MacClipboard::End()
 {
     Unwatch();
     ++m_shared->order;
+    m_shared->late.clear();
     m_shared->afterwards = {};
     if (m_shared->IsOurs()) m_shared->seen = [m_shared->pasteboard clearContents];
     m_shared->promise.reset();

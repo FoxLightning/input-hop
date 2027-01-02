@@ -261,6 +261,13 @@ std::wstring ProgressText(const CopyState& state, const std::wstring& from)
     return GettingText(state) + (from.empty() ? L"" : L" from " + from);
 }
 
+std::wstring ReadyText(const CopyInfo& info, const std::wstring& from, bool isInClipboard)
+{
+    const std::wstring what = CountText(info) + (from.empty() ? L"" : L" from " + from);
+    if (isInClipboard) return L"Here now: " + what + L". Paste once more.";
+    return L"Here now, but not in the clipboard any more: " + what + L". Press " + PutBackText + L", then paste once more.";
+}
+
 std::wstring WaitingText(const CopyState& state)
 {
     if (!state.waiting) return {};

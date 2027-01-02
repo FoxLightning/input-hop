@@ -97,7 +97,7 @@ The window on a Mac:
 +---------------------------------------+
 ```
 
-- It does not take the keyboard away from the program in front, and closes by itself.
+- It does not take the keyboard away from the program in front, and closes by itself, except for what has come [too late](#mac).
 
 On every system:
 
@@ -199,7 +199,7 @@ Only the receiver knows the rules of its own system. And whoever knows the code 
 They go at the next copy, or earlier when nobody has read them for the time in the settings. 0 minutes: only at the next copy. **Clean** does not wait for that time.
 
 - **Never while they are being read.** Windows says when Explorer begins and ends a paste, and for other programs an open stream counts. On Linux an open file counts. So a paused copy keeps its files.
-- **Finder does not tell.** So on a Mac large files stay longer: as long as a disk with 5 MB a second needs for them, 17 minutes for 5 GB. **Clean** does not look at that, and may be too early after a paste to a slow disk.
+- **Finder does not tell.** So on a Mac large files stay longer: as long as a disk with 5 MB a second needs for them, 17 minutes for 5 GB. **Clean** does not look at that, and may be too early after a paste to a slow disk. What has come [too late](#mac) for Finder stays until somebody has pasted it or does not want it any more, and only then the time begins.
 - **They can still be pasted afterwards,** and then they come once more. But if the computer with the copy has gone, its copy disappears from the clipboard together with them.
 - **Too little room:** Windows gives the files straight to Explorer, see [below](#windows). A Mac and Linux need them on the disk, so there the paste fails. Files up to 64 MB come all the same: they make no difference, and otherwise nothing could be pasted on a disk that is nearly full.
 
@@ -248,7 +248,13 @@ Not taken: a file that grows at the destination, as a browser does it. Explorer 
 
 The pasteboard gets one promise for each file. The program that pastes waits for it, and InputHop shows its small window.
 
-- **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more. If something else was copied in the meantime, they are lost.
+- **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more.
+- **A newer copy meanwhile does not lose them.** A large paste can take hours, and nobody leaves the clipboard alone for so long. The transfer goes on, the newer copy stays in the clipboard, and then the window has a button **Put back**. The same holds if something is copied after the files have come and before the second paste.
+- **Put back is a copy, made on this Mac,** for all computers, although InputHop puts it there itself. The user wants it, and no two computers can pass it to each other. Without this another computer that pastes what was copied on this Mac before would get these files for it.
+- **After more than a minute the window stays** until somebody pastes the files or presses a button: nobody may be looking any more. Otherwise it closes after 15 seconds, and then files that are not in the clipboard are lost. If another transfer is going on, the window shows both. If several pastes were late, it shows them one after another.
+- **Close** gives the files up. They are deleted, at the latest with the next copy. Until then they need their room on the disk. They are also lost when InputHop ends.
+- So that InputHop knows when somebody pastes, the files that are ready are a promise too, only one that is kept at once. A program that reads every change and does not look at the marks below counts as a paste.
+- A late text has no **Put back**: it came within seconds, and can be copied once more.
 - The mark `com.apple.is-remote-clipboard` keeps Finder from fetching the files when somebody only opens its menu.
 - **Finder does not say when it has copied the files out of the folder of InputHop.** So large files stay longer, also after a newer copy, see [above](#how-long-files-stay).
 - macOS does not ask twice for a promise that was not kept. After Cancel or a failure InputHop writes it again.
@@ -277,7 +283,7 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 | Part | State |
 |---|---|
 | The core: text and files, both directions, waiting in line, Cancel, checks | written. Tested with whole computers inside one program, on a Mac and on Linux |
-| Mac | written. Tested with a pasteboard of its own. The owner pasted 7 GB from Windows in a real Finder |
+| Mac | written. Tested with a pasteboard of its own. The owner pasted 7 GB from Windows in a real Finder. Since then the second paste gets a promise too, and **Put back** is new: both never in a real Finder |
 | Windows | written. The owner pasted text from the Mac, and copied there what the Mac got. Files were never pasted there with success: C: was full |
 | Little room on C:, and going on after a broken connection | written and tested, never with a real Explorer |
 | Linux | written, and tried in KDE without a screen. Details are in the [Roadmap](../Roadmap.md#step-9-shared-clipboard) |

@@ -173,7 +173,7 @@ Tried on 2027-01-01 and 02:
 To be done by hand, in this order:
 
 1. **Windows.** Run `InputHopTests.exe`. Then paste text from another computer in **Notepad**, not only in Word: both ask in different ways. Paste files in Explorer: one, a folder, one of some gigabytes. Cancel in its window. Look whether `Win+V` stays empty. Then with less free space on C: than the file needs: nothing may come to `%LOCALAPPDATA%\InputHop\Clipboard`. There also press **Pause** in the window of Explorer for a minute, paste where there is no room, and press **Try again** after an error.
-2. **Mac.** Copy files on another computer and open the menu **Edit** in Finder without a paste: nothing may begin. Paste a small and a large one. For a large one the window of InputHop says `Paste once more`. Cancel, and paste again. Quit InputHop while a promise is in the clipboard: it must not wait.
+2. **Mac.** Copy files on another computer and open the menu **Edit** in Finder without a paste: nothing may begin. Paste a small and a large one. For a large one the window of InputHop says `Paste once more`, and closes when you have done it. Paste a large one again and copy a text meanwhile: the text stays, and when the files are there, **Put back** brings them into the clipboard. After more than a minute the window has to wait for you. Cancel, and paste again. Quit InputHop while a promise is in the clipboard: it must not wait.
 3. **Linux with KDE.** The same in Dolphin, with its progress and Cancel. Paste text in Firefox, Kate and Konsole.
 4. **Two clients,** once with the firewall of one of them closed. Windows may ask about the firewall on a client now.
 5. Move the mouse on a client during a large transfer, on Wi-Fi: it has to stay smooth.

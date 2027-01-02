@@ -176,7 +176,7 @@ NSStackView* Lines(NSArray<NSView*>* views)
             });
         });
 
-    _progress = [[MacProgress alloc] initWithClipboard:_bridge->Clipboard()];
+    _progress = [[MacProgress alloc] initWithClipboard:_bridge->Clipboard() pasteboard:*_clipboard];
     _clipboard->OnReady([weakSelf] { [weakSelf showReady]; });
     [self buildMainMenu];
     [self buildStatusItem];
@@ -537,7 +537,7 @@ NSStackView* Lines(NSArray<NSView*>* views)
 
 - (void)showReady
 {
-    [_progress showReady];
+    [_progress refresh];
 }
 
 // What is with the clipboard of this Mac.
@@ -546,7 +546,7 @@ NSStackView* Lines(NSArray<NSView*>* views)
     const CopyState copy = _bridge->Clipboard().Now().state;
     _copyLabel.stringValue = FromWide(CopyText(copy));
     [self showProblem];
-    [_progress refresh:_clipboard->IsLate()];
+    [_progress refresh];
     // The user may work on another computer meanwhile, and then this one would fall asleep.
     __weak AppDelegate* weakSelf = self;
     if (IsGoingOn(copy))
