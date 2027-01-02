@@ -249,7 +249,7 @@ Not taken: a file that grows at the destination, as a browser does it. Explorer 
 
 The pasteboard gets one promise for each file. The program that pastes waits for it, and InputHop shows its small window.
 
-- **Finder stands still while it waits, and gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: Finder gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more.
+- **A program stands still while it waits for the promise, and Finder gives up after 60 seconds for each file.** So InputHop decides after 3 seconds how long it will take. More than about 15 seconds: the program gets nothing, the transfer goes on, and then the files lie ready. The window says so, and the user pastes once more. Only Finder does not need this, see [below](#finder-waits-for-the-files-themselves).
 - **A newer copy meanwhile does not lose them.** A large paste can take hours, and nobody leaves the clipboard alone for so long. The transfer goes on, the newer copy stays in the clipboard, and then the window has a button **Put back**. The same holds if something is copied after the files have come and before the second paste.
 - **Put back is a copy, made on this Mac,** for all computers, although InputHop puts it there itself. The user wants it, and no two computers can pass it to each other. Without this another computer that pastes what was copied on this Mac before would get these files for it.
 - **After more than a minute the window stays** until somebody pastes the files or presses a button: nobody may be looking any more. Otherwise it closes after 15 seconds, and then files that are not in the clipboard are lost. If another transfer is going on, the window shows both. If several pastes were late, it shows them one after another.
@@ -262,6 +262,23 @@ The pasteboard gets one promise for each file. The program that pastes waits for
 - Spotlight and other programs that keep a history leave out what has the mark `org.nspasteboard.TransientType`.
 - At its end a program is asked for everything that it has promised. InputHop takes the promise back before that.
 - `NSFilePromiseProvider` is only for dragging. Finder ignores it at a paste.
+
+#### Finder waits for the files themselves
+
+Since 2027-01-02, at the wish of the owner: nobody should have to paste twice. Finder gets the paths after a second, while the files are still on their way. It opens its own copy window and waits there, without standing still and without a limit.
+
+- **How:** Finder reads every file through an `NSFileCoordinator`, and that one first asks whoever presents the file (`NSFilePresenter`). InputHop answers when the file is complete. Apple describes both, but not that Finder does this.
+- **Files have their full size from the beginning,** filled with zeros, so that Finder can look for room. They take no room on the disk before their content comes.
+- **Every file is presented on its own.** For a folder Finder asks nobody, and copies the zeros in it.
+- **Another process answers, the guard.** It is InputHop too, started with `--guard-files`. If the one who answers ends, Finder goes on at once and copies zeros without a word, and that looks like a good file. So the guard only waits for the end of InputHop, also after a crash. Then it deletes what is not complete, and Finder says that an item cannot be found. Only `killall -9 InputHop` ends both at the same moment.
+- **Only Finder gets the paths early.** Other programs do not ask, and would read zeros. macOS remembers the answer to a promise and would give it to them too, so there is a new promise as soon as Finder has the paths. InputHop takes the program in front for the one that pastes: macOS does not tell.
+- **Only with macOS 26,** where it was tried. With another one everything is as before. The number is `FinderThatWaits` in `MacClipboard.mm`. Before it is changed: paste a file that needs more than a minute, compare it with the original, and end InputHop with `kill -9` during a paste. No file full of zeros may be left.
+- **Not with more than 1000 files.** With 10,000 the system service behind it (`filecoordinationd`) was busy for more than 20 seconds.
+- **The bar of Finder stands still until a file is complete.** So the window of InputHop shows the progress as before.
+- **Cancel in the window of Finder** deletes its copy, but InputHop does not hear of it: the files still come, and can be pasted again. Cancel in the window of InputHop ends both.
+- If the other computer cannot read one of the files, Finder ends the copy there with an error. Other programs just do not get that file.
+
+Not taken: placeholders that nobody may read until they are complete. Finder asks for the password of an administrator then.
 
 ### Linux
 
@@ -286,7 +303,8 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 | Part | State |
 |---|---|
 | The core: text and files, both directions, waiting in line, Cancel, checks | written. Tested with whole computers inside one program, on a Mac and on Linux |
-| Mac | written. Tested with a pasteboard of its own. The owner pasted 7 GB from Windows in a real Finder. Since then the second paste gets a promise too, and **Put back** is new: both never in a real Finder |
+| Mac | written. Tested with a pasteboard of its own. The owner pasted 7 GB and 18 GB in a real Finder, the second one with two pastes. Since then the second paste gets a promise too, and **Put back** is new: both never in a real Finder |
+| Finder waits for the files themselves | written, and tried in a real Finder of macOS 26.0 with a slow transfer inside one computer: 75 seconds, a folder, a failure, and `kill -9`. Not with a second computer |
 | Windows | written. The owner pasted text from the Mac, and copied there what the Mac got. Files were never pasted there with success: C: was full |
 | Little room on C:, and going on after a broken connection | written and tested, never with a real Explorer |
 | Linux | written, and tried in KDE without a screen. Details are in the [Roadmap](../Roadmap.md#step-9-shared-clipboard) |
@@ -297,7 +315,7 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 
 Answered since the decision: Finder waits only 60 seconds, Dolphin one second, Explorer opens its own copy window, a program in the background may read the clipboard on KDE, and both connections use the same port. Still open:
 
-- **Large files on a Mac without a second paste.** Finder seems to read files through `NSFileCoordinator`. Then a placeholder in the folder of InputHop could make it wait as long as needed, with its own progress window. This comes from reading the code of macOS 26.0 and has to be tried in a real Finder.
+- **Finder with another macOS than 26:** does it wait for the files too? See [above](#finder-waits-for-the-files-themselves).
 - **The mark `com.apple.is-remote-clipboard`** keeps Finder from fetching the files when somebody only opens its menu. Apple does not describe it. To be tried on macOS 13 to 27.
 - **Files for programs like Chrome on Windows.** They need paths, and so real files or a file system as on Linux.
 - **Files from another computer carry no mark of their origin.** Windows would ask for one (`ZoneIdentifier`), and a Mac knows `com.apple.quarantine`. With it the system would warn before it opens a program.

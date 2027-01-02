@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -15,10 +16,11 @@ class GivenCopy
 {
 public:
     // folder: where the files go, does not exist yet. a, b: a pair from LoopbackTest. names, keeps: see SystemClipboard.
-    // old: see Fetch.
-    GivenCopy(Given given, const std::filesystem::path& folder, Socket a, Socket b, bool everything,
-              std::chrono::milliseconds after = {}, bool names = true, bool keeps = true,
-              const std::shared_ptr<Fetch>& old = nullptr)
+    // old: see Fetch. onBlock: after every block that was sent. As long as it does not return, no file is complete.
+    GivenCopy(
+        Given given, const std::filesystem::path& folder, Socket a, Socket b, bool everything,
+        std::chrono::milliseconds after = {}, bool names = true, bool keeps = true, const std::shared_ptr<Fetch>& old = nullptr,
+        std::function<void()> onBlock = [] {})
         : fetch(std::make_shared<Fetch>(
               1, given.list.info, folder, old, [] {}, everything, names,
               [keeps](uint64_t) { return keeps ? Room::Disk : Room::Direct; }))
@@ -34,7 +36,7 @@ public:
                              [=, given = std::move(given)]
                              {
                                  std::this_thread::sleep_for(after);
-                                 run(a, true, [&](Session& s) { Give(s, given, [] {}); });
+                                 run(a, true, [&](Session& s) { Give(s, given, onBlock); });
                              });
         m_getter = std::async(std::launch::async,
                               [=, this]

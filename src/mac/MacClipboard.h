@@ -16,6 +16,7 @@ struct MacPatience
     std::chrono::milliseconds look{3000};   // After this it is clear how fast it goes.
     std::chrono::milliseconds most{15'000}; // Nobody waits if it will take longer than this,
     std::chrono::milliseconds end{30'000};  // and in no case longer than this.
+    std::chrono::milliseconds finder{1000}; // Finder can wait for the files themselves, see MacGuard: then it gets the paths.
     // So long InputHop says that it is there now. If it took longer than away, nobody may be looking any more: then until the user
     // does something.
     std::chrono::milliseconds ready{15'000}, away{60'000};
@@ -25,18 +26,30 @@ struct MacPatience
     std::chrono::milliseconds keep = std::chrono::minutes(60), keepOld = std::chrono::minutes(15);
 };
 
+// The one program that can have the paths of files which are still on their way.
+struct MacFinder
+{
+    std::function<bool()> pastes = IsInFront;
+    std::filesystem::path guard = OwnProgram(); // See MacGuard.
+
+    // Only with a macOS where it was tried: another Finder may not wait, and would copy files full of zeros.
+    static bool IsInFront();
+    static std::filesystem::path OwnProgram();
+};
+
 // The pasteboard of macOS. It belongs to the main thread: everything here goes there by itself.
 // A program that pastes waits until the main thread has the data. Meanwhile the main thread goes on with its other work, so the
 // windows of InputHop and its Cancel button stay alive, and the mouse has its own thread anyway.
-// But Finder stands still while it waits, and gives up after 60 seconds for each file. So a transfer that takes long goes on
-// without it, and then the files lie ready in the pasteboard: the user pastes once more. If something else was copied meanwhile,
-// that stays there, and the user can put the files back.
+// But it stands still while it waits, and Finder gives up after 60 seconds for each file. So Finder gets the paths after a moment
+// and waits for the files themselves, see MacGuard. For other programs a transfer that takes long goes on without them, and then
+// the files lie ready in the pasteboard: the user pastes once more. If something else was copied meanwhile, that stays there, and
+// the user can put the files back.
 class MacClipboard final : public SystemClipboard
 {
 public:
     // Make it and delete it on the main thread. The tests take a pasteboard of their own.
     explicit MacClipboard(std::filesystem::path folder = OwnFolder(), NSPasteboard* pasteboard = NSPasteboard.generalPasteboard,
-                          MacPatience patience = {});
+                          MacPatience patience = {}, MacFinder finder = {});
     ~MacClipboard() override;
 
     // What has taken too long and is there now, until somebody pastes it.

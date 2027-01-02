@@ -8,6 +8,7 @@
 #include "Bridge.h"
 #include "MacClipboard.h"
 #include "MacDesktop.h"
+#include "MacGuard.h"
 #include "MacProgress.h"
 #include "MacText.h"
 #include "MacUpdates.h"
@@ -699,8 +700,9 @@ NSStackView* Lines(NSArray<NSView*>* views)
 
 @end
 
-int main()
+int main(int argc, char** argv)
 {
+    if (argc == 2 && std::string(argv[1]) == MacGuard::Argument) return MacGuard::Run();
     @autoreleasepool
     {
         NSApplication* app = NSApplication.sharedApplication;
