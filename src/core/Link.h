@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -8,6 +9,7 @@
 #include "Crypto.h"
 #include "Message.h"
 #include "Net.h"
+#include "Settings.h"
 
 // Time to the second computer and back, without the wait in the send queue.
 struct PingStats
@@ -28,6 +30,8 @@ public:
 
     void Post(const Msg& msg);
     void Interrupt();
+    // How many times a second movements are sent at most. Can be changed at any time.
+    void SetRate(int rate) { m_rate = rate; }
     // Measurements since the previous call.
     PingStats TakePing();
 
@@ -47,6 +51,7 @@ private:
     std::vector<Msg> m_queue;
     bool m_urgent = false; // Something in the queue must not wait.
     bool m_open = false;
+    std::atomic<int> m_rate{DefaultRate};
 
     std::mutex m_pingMutex;
     uint32_t m_pingCount = 0, m_pingLast = 0, m_pingMax = 0;

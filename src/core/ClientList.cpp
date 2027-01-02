@@ -8,9 +8,14 @@ namespace
 {
 // One text for each client: the number, the side, a digit, and the name. The digit: 1 = stopped, 2 = swapped Ctrl and Win, 3 = both.
 // The name is plain ASCII, with %XX for everything else: the file of Windows cannot keep other letters.
+constexpr const wchar_t* Client = L"client";
 constexpr wchar_t Manual = L'0' + NoSide;
+// One more text for each client with another rate than usual: the number and the rate. Not in the first one: 4.1.3 and older would
+// take it for a part of the name.
+constexpr const wchar_t* Rate = L"rate";
+constexpr size_t IdSize = sizeof(ClientId) * 2;
 
-std::wstring StoreName(size_t index) { return L"client" + std::to_wstring(index + 1); }
+std::wstring StoreName(const wchar_t* what, size_t index) { return what + std::to_wstring(index + 1); }
 
 bool IsPlain(char c)
 {
@@ -36,7 +41,7 @@ std::wstring ToText(const KnownClient& client)
 
 bool FromText(const std::wstring& text, KnownClient& out)
 {
-    constexpr size_t IdSize = sizeof(ClientId) * 2, SideAt = IdSize + 1, DigitAt = SideAt + 2, NameAt = DigitAt + 2;
+    constexpr size_t SideAt = IdSize + 1, DigitAt = SideAt + 2, NameAt = DigitAt + 2;
     if (text.size() <= DigitAt || !FromHex(text.substr(0, IdSize), out.id.data(), out.id.size())) return false;
     const wchar_t side = text[SideAt];
     if (side < L'0' || side > Manual) return false;
@@ -108,6 +113,11 @@ void ClientList::SetSwap(const ClientId& id, bool swapCtrlAndWin)
     if (KnownClient* const client = Find(id)) client->swapCtrlAndWin = swapCtrlAndWin;
 }
 
+void ClientList::SetRate(const ClientId& id, int rate)
+{
+    if (KnownClient* const client = Find(id)) client->rate = rate;
+}
+
 void ClientList::Forget(const ClientId& id)
 {
     std::erase_if(m_clients, [&](const KnownClient& client) { return client.id == id; });
@@ -118,25 +128,41 @@ ClientList LoadClients(const SettingsStore& store)
     ClientList out;
     for (size_t i = 0;; ++i)
     {
-        const std::wstring text = store.Read(StoreName(i).c_str());
-        if (text.empty()) return out;
+        const std::wstring text = store.Read(StoreName(Client, i).c_str());
+        if (text.empty()) break;
         KnownClient client;
         // Somebody may have changed the file by hand.
         if (FromText(text, client)) out.Add(std::move(client));
+    }
+    for (size_t i = 0;; ++i)
+    {
+        const std::wstring text = store.Read(StoreName(Rate, i).c_str());
+        if (text.empty()) return out;
+        ClientId id{};
+        if (FromHex(text.substr(0, IdSize), id.data(), id.size())) out.SetRate(id, ParseRate(text.substr(IdSize), DefaultRate));
     }
 }
 
 void SaveClients(SettingsStore& store, const ClientList& clients)
 {
-    const auto write = [&store](size_t index, const std::wstring& text)
+    std::vector<std::wstring> texts, rates;
+    for (const KnownClient& client : clients.All())
     {
-        const std::wstring name = StoreName(index);
+        texts.push_back(ToText(client));
+        if (client.rate != DefaultRate)
+            rates.push_back(ToHex(client.id.data(), client.id.size()) + L' ' + std::to_wstring(client.rate));
+    }
+    const auto write = [&store](const std::wstring& name, const std::wstring& text)
+    {
         if (store.Read(name.c_str()) == text) return false;
         store.Write(name.c_str(), text);
         return true;
     };
-    size_t i = 0;
-    for (const KnownClient& client : clients.All()) write(i++, ToText(client));
-    // The list may have been longer.
-    while (write(i, L"")) ++i;
+    for (const auto& [what, list] : {std::pair{Client, &texts}, std::pair{Rate, &rates}})
+    {
+        size_t i = 0;
+        for (const std::wstring& text : *list) write(StoreName(what, i++), text);
+        // The list may have been longer.
+        while (write(StoreName(what, i), L"")) ++i;
+    }
 }
