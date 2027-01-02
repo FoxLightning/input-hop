@@ -592,5 +592,6 @@ TEST_F(MacClipboardTest, NobodyWaitsForTheMainThreadAfterTheEnd)
     std::this_thread::sleep_for(50ms);
     clipboard.Unwatch();
     EXPECT_EQ(read.wait_for(2s), std::future_status::ready);
+    Stay(50ms); // It comes to it only now.
 }
 }

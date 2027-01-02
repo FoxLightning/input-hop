@@ -528,9 +528,10 @@ void MacClipboard::Unwatch()
     });
 }
 
-// The main thread may be waiting for the end of this very thread. So nobody waits for it after Unwatch.
+// The main thread may be waiting for the end of this very thread. So nobody waits for it after Unwatch, and then it reads later
+// than this returns. So read is no reference.
 template <class T>
-static T Read(const std::shared_ptr<std::atomic<bool>>& watching, const std::function<T()>& read)
+static T Read(const std::shared_ptr<std::atomic<bool>>& watching, std::function<T()> read)
 {
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     const auto given = std::make_shared<T>();
