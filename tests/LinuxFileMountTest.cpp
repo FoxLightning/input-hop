@@ -396,8 +396,8 @@ TEST_F(LinuxFileMountTest, FilesThatWereCleanedComeOnceMore)
         EXPECT_TRUE(Transfer().WaitForAll());
         EXPECT_FALSE(Transfer().Drop(0ms)) << "it is still open";
     }
-    // The kernel tells it a moment later.
-    EXPECT_TRUE(WaitFor([&] { return Transfer().Drop(0ms); }));
+    // The kernel tells it a moment later. Drop says yes only once, and WaitFor asks once more at the end.
+    EXPECT_TRUE(WaitFor([&] { return Transfer().Drop(0ms) || Transfer().IsDropped(); }));
     Transfer().DeleteFiles();
     Reader b(place / "b.txt"), a(place / "a.txt");
     EXPECT_EQ(b.Read(100, 0), 3);

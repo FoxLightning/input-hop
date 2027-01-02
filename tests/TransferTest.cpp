@@ -472,6 +472,27 @@ TEST_F(TransferTest, CancelInTheMiddleOfAFileEndsBothSides)
     EXPECT_LT(blocks, Total);
 }
 
+// The disk is slow here, for example. So the connection is full, and the giver waits for room in it.
+TEST_F(TransferTest, AfterCancelTheGiverDoesNotWaitForRoom)
+{
+    WriteAll(source / "large", "");
+    fs::resize_file(source / "large", 256 * uintmax_t{LargestBlock});
+    Copy({source / "large"});
+    NewFetch();
+    onNews = [this]
+    {
+        while (!fetch->Ended() && fetch->Look(0, 1) == Arrival::Yes) std::this_thread::sleep_for(1ms);
+    };
+    StartGetting();
+    StartGiving();
+    ASSERT_TRUE(fetch->WaitFor(0, 1));
+    for (int before = -1; before != blocks; std::this_thread::sleep_for(200ms)) before = blocks;
+    fetch->Cancel();
+    ASSERT_TRUE(Ends(getting));
+    Close(std::exchange(getter.socket, NoSocket));
+    EXPECT_EQ(giving.wait_for(2s), std::future_status::ready) << "it waits until its time is over";
+}
+
 TEST_F(TransferTest, CancelAfterTheEndDoesNothing)
 {
     CopyText("text");
