@@ -190,14 +190,14 @@ class FileStream final : public ComObject<IStream>
 {
 public:
     FileStream(std::shared_ptr<Fetch> fetch, size_t entry, std::shared_ptr<Use> use)
-        : m_fetch(std::move(fetch)), m_entry(entry), m_about(m_fetch->Entries()[entry]), m_use(std::move(use))
+        : m_fetch(std::move(fetch)), m_entry(entry), m_about(m_fetch->Entries()[entry]), m_use(std::move(use)), m_hold(m_fetch)
     {
         m_use->Begin();
         if (m_fetch->IsDirect(entry)) m_reader = std::make_unique<Fetch::Reader>(m_fetch, entry);
     }
 
-    // See Fetch::Reader.
-    [[nodiscard]] bool IsLate() const { return m_reader && m_reader->IsLate(); }
+    // See Fetch::Reader. Or the file was deleted just before this stream could hold it.
+    [[nodiscard]] bool IsLate() const { return m_reader ? m_reader->IsLate() : m_fetch->IsDropped(); }
 
     // Less than asked for means the end of the file, so this waits for all of it. Explorer asks for 256 KB at a time.
     HRESULT STDMETHODCALLTYPE Read(void* to, ULONG size, ULONG* done) override
@@ -299,6 +299,7 @@ private:
     const size_t m_entry;
     const FileEntry m_about;
     const std::shared_ptr<Use> m_use;
+    const Fetch::Hold m_hold;
     std::unique_ptr<Fetch::Reader> m_reader; // Null if it comes to the disk.
     std::mutex m_mutex; // The calls come one after another, but on different threads.
     uint64_t m_at = 0;

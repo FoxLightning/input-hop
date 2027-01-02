@@ -18,7 +18,8 @@ public:
     GivenCopy(Given given, const std::filesystem::path& folder, Socket a, Socket b, bool everything,
               std::chrono::milliseconds after = {}, bool names = true, bool keeps = true)
         : fetch(std::make_shared<Fetch>(
-              1, given.list.info, folder, nullptr, [] {}, everything, names, [keeps](uint64_t) { return keeps; }))
+              1, given.list.info, folder, nullptr, [] {}, everything, names,
+              [keeps](uint64_t) { return keeps ? Room::Disk : Room::Direct; }))
     {
         const auto run = [](Socket s, bool accepts, const auto& work)
         {

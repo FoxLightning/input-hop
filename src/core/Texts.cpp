@@ -1,11 +1,20 @@
 #include "Texts.h"
 
+#include <algorithm>
+
 namespace
 {
-std::wstring Milliseconds(uint32_t us)
+// 47: 4.7
+std::wstring TenthsText(uint64_t tenths) { return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10); }
+
+std::wstring Milliseconds(uint32_t us) { return TenthsText((us + 50) / 100); }
+
+// As Windows counts them: 1 GB has 1024 MB.
+std::wstring SizeText(uint64_t bytes)
 {
-    const uint32_t tenths = (us + 50) / 100;
-    return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
+    const bool large = bytes >= uint64_t{1000} << 20;
+    const uint64_t unit = uint64_t{1} << (large ? 30 : 20);
+    return TenthsText(std::max<uint64_t>(1, (bytes * 10 + unit / 2) / unit)) + (large ? L" GB" : L" MB");
 }
 
 std::wstring WithPing(const wchar_t* text, const PingStats& ping)
@@ -202,7 +211,7 @@ std::wstring CopyProblemText(CopyProblem problem)
     case CopyProblem::Gone: return L"Not inserted: the other computer does not have it any more.";
     case CopyProblem::Lost: return L"Not inserted: the connection to the other computer has ended.";
     case CopyProblem::TooLarge: return L"Not inserted: it is too large.";
-    case CopyProblem::NoSpace: return L"Not inserted: there is not enough free space.";
+    case CopyProblem::NoSpace: return L"Not inserted: there is not enough free space. How much stays free is in the settings.";
     case CopyProblem::Changed: return L"Not inserted: a file has changed in the meantime. Copy it again.";
     case CopyProblem::Disk: return L"Not inserted: the files cannot be written.";
     case CopyProblem::Nothing:
@@ -227,6 +236,10 @@ std::wstring CopyProblemText(const CopyState& own, const std::vector<ClientState
     }
     return {};
 }
+
+std::wstring ReceivedFilesText(uint64_t size) { return L"Received files: " + (size ? SizeText(size) : L"none"); }
+
+std::wstring CleanedText(uint64_t left) { return ReceivedFilesText(left) + (left ? L", in use" : L""); }
 
 std::wstring ProgressText(const CopyState& state, const std::wstring& from)
 {

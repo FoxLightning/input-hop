@@ -46,6 +46,7 @@ Copy a text or files on one computer, move the cursor to another one and paste. 
 - **On a Mac, Finder does not wait long.** If the files need more than about 15 seconds, InputHop says when they are there. Then paste once more.
 - **Two clients** connect to each other directly. Windows or macOS may ask on a client whether InputHop may accept connections: allow it. If the window says that the two cannot connect, allow InputHop in the firewall of one of them, as [below](#more).
 - Pictures are not sent yet. Of a formatted text only the plain text is sent.
+- **Files that have come take room on the disk**, so that a second paste does not send them again. InputHop deletes them 10 minutes after they were read last, and always leaves 3 GB of the disk free. Every computer has its own numbers for this in **Settings**, and there **Clean** deletes the files at once.
 
 Do not want this? Turn **Shared clipboard** off in **Settings**: on the host it is off for all computers, on a client only there. What you copy may be a password: see [Security.md](docs/Security.md).
 
@@ -206,7 +207,7 @@ Keyboard layout, Caps Lock and Num Lock follow the second computer. If the first
 
 How the connection is protected: [docs/Security.md](docs/Security.md). Settings and the code are stored unencrypted: on Windows in `%LOCALAPPDATA%\InputHop\settings.ini`, on a Mac in the app's preferences (`io.github.foxlightning.inputhop`), on Linux in `~/.config/InputHop/settings.ini`.
 
-Files from other computers are also kept unencrypted, until the next copy: on Windows in `%LOCALAPPDATA%\InputHop\Clipboard`, on a Mac in `~/Library/Caches/io.github.foxlightning.inputhop/Clipboard`, on Linux in `~/.cache/InputHop/Clipboard`. What is left there is deleted at the next start. Uninstalling InputHop does not delete it. If Windows has too little room on that drive, the files go straight to where you paste them, and nothing is kept.
+Files from other computers are also kept unencrypted, until the next copy or until nobody has read them for 10 minutes: on Windows in `%LOCALAPPDATA%\InputHop\Clipboard`, on a Mac in `~/Library/Caches/io.github.foxlightning.inputhop/Clipboard`, on Linux in `~/.cache/InputHop/Clipboard`. What is left there is deleted at the next start. Uninstalling InputHop does not delete it: press **Clean** in **Settings** first. If Windows has too little room on that drive, the files go straight to where you paste them, and nothing is kept. A Mac and Linux cannot do that: there files of more than 64 MB are not inserted then.
 
 </details>
 

@@ -297,9 +297,9 @@ GiveEnd Give(Session& session, const Given& given, const std::function<void()>& 
 }
 
 Fetch::Fetch(uint64_t ticket, const CopyInfo& info, fs::path folder, std::shared_ptr<Fetch> old, std::function<void()> onNews,
-             bool everything, bool names, std::function<bool(uint64_t)> keeps)
+             bool everything, bool names, std::function<Room(uint64_t)> roomFor)
     : m_ticket(ticket), m_isText(info.kind == CopyKind::Text), m_hasNames(names), m_folder(std::move(folder)),
-      m_onNews(std::move(onNews)), m_keeps(std::move(keeps)), m_info(info), m_old(LastWithFiles(old))
+      m_onNews(std::move(onNews)), m_roomFor(std::move(roomFor)), m_info(info), m_old(LastWithFiles(old))
 {
     if (everything) m_begun = m_madeAt;
 }
@@ -440,7 +440,43 @@ uint64_t Fetch::FirstNumber() const
 }
 
 // Nothing of it is kept then, not even what was complete. Needs m_mutex.
-bool Fetch::IsDeleted() const { return m_problem == CopyProblem::Cancelled || m_problem == CopyProblem::NoSpace; }
+bool Fetch::IsDeleted() const { return m_dropped || m_problem == CopyProblem::Cancelled || m_problem == CopyProblem::NoSpace; }
+
+bool Fetch::Drop(std::chrono::milliseconds unused)
+{
+    const std::scoped_lock lock(m_mutex);
+    const bool over = m_state == State_::Done || m_state == State_::Failed;
+    if (!over || m_holds || Clock::now() - std::max(m_endedAt, m_heldAt) < unused || !CountBytes()) return false;
+    m_dropped = true;
+    return true;
+}
+
+bool Fetch::IsDropped() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_dropped;
+}
+
+uint64_t Fetch::SizeOnDisk() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return CountBytes();
+}
+
+// Needs m_mutex.
+uint64_t Fetch::CountBytes() const
+{
+    if (IsText() || IsDeleted()) return 0;
+    uint64_t size = 0;
+    for (size_t i = 0; i < m_entries.size(); ++i)
+    {
+        if (m_entries[i].folder || IsDirect(i)) continue;
+        if (m_there[i]) size += m_entries[i].size;
+        // Of one that has failed in the middle nothing is left.
+        else if (i == m_current && m_state == State_::Listed) size += m_currentBytes;
+    }
+    return size;
+}
 
 // What is not complete, or not wanted any more.
 void Fetch::TidyUp()
@@ -599,11 +635,12 @@ bool Fetch::MakePlaces(const CopyList& list, const std::vector<bool>& takes, std
         total += entry.size;
     }
 
-    const bool direct = !IsText() && m_keeps && !m_keeps(total);
+    const Room room = !IsText() && m_roomFor ? m_roomFor(total) : Room::Disk;
+    const bool direct = room == Room::Direct;
     if (!IsText())
     {
         const fs::space_info space = fs::space(m_folder, error);
-        if (!direct && !error && space.available < total)
+        if (room == Room::None || (!direct && !error && space.available < total))
         {
             Fail(CopyProblem::NoSpace);
             return false;
@@ -940,6 +977,7 @@ Fetch::Hold::~Hold()
 {
     const std::scoped_lock lock(m_fetch->m_mutex);
     --m_fetch->m_holds;
+    m_fetch->m_heldAt = Clock::now();
 }
 
 bool Fetch::IsOver() const

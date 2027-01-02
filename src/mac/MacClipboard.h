@@ -42,6 +42,7 @@ public:
     void Offer(const CopyInfo& info, GetCopy get) override;
     void Withdraw() override;
     [[nodiscard]] std::filesystem::path Folder() const override { return m_folder; }
+    [[nodiscard]] std::chrono::seconds MayStillRead(uint64_t size) const override;
 
     // Before InputHop ends: macOS asks for everything that was promised then, and nobody may wait any more.
     void End();

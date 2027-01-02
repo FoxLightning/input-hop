@@ -216,6 +216,20 @@ TEST(TextsTest, NamesTheComputerWithTheProblem)
     EXPECT_EQ(CopyProblemText(own, clients, name), CopyProblemText(CopyProblem::TooLarge));
 }
 
+TEST(TextsTest, SaysHowMuchIsOnTheDisk)
+{
+    constexpr uint64_t Mb = 1 << 20, Gb = 1 << 30;
+    const std::pair<uint64_t, const wchar_t*> cases[] = {{0, L"Received files: none"},
+                                                         {1, L"Received files: 0.1 MB"},
+                                                         {3 * Mb / 2, L"Received files: 1.5 MB"},
+                                                         {999 * Mb, L"Received files: 999.0 MB"},
+                                                         {1000 * Mb, L"Received files: 1.0 GB"},
+                                                         {47 * Gb / 10, L"Received files: 4.7 GB"}};
+    for (const auto& [size, text] : cases) EXPECT_EQ(ReceivedFilesText(size), text);
+    EXPECT_EQ(CleanedText(0), L"Received files: none");
+    EXPECT_EQ(CleanedText(2 * Gb), L"Received files: 2.0 GB, in use");
+}
+
 TEST(TextsTest, TheProgressSaysWhereItComesFrom)
 {
     CopyState state{.getting = {CopyKind::Files, 3}, .current = 2, .percent = 90, .waiting = 1};

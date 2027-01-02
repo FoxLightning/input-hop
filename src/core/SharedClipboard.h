@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <list>
@@ -33,12 +34,19 @@ public:
     SharedClipboard(const SharedClipboard&) = delete;
     SharedClipboard& operator=(const SharedClipboard&) = delete;
 
-    // These three are for the thread of the window.
+    // These are for the thread of the window.
     // toHost: sends a message to the host. Called on different threads, one after another, and must not wait.
     void Start(const Key256& master, bool isHost, std::function<void(const Msg&)> toHost);
     void Stop();
     // Off: this computer gives nothing and gets nothing. Also while it works.
     void SetOn(bool on);
+    // For the files from other computers. keep: they are deleted when nobody has read them for so long. 0: only at the next copy.
+    // leaveFree: so many bytes of the disk stay free.
+    void SetFileRules(std::chrono::milliseconds keep, uint64_t leaveFree);
+    // How many bytes of them are on the disk, also if an earlier InputHop has left them there.
+    [[nodiscard]] uint64_t SizeOfFiles() const;
+    // Deletes them now, except what is still coming or being read. A later paste gets them again.
+    void CleanFiles();
 
     // Only on a client: the host is at this address now, or the connection has ended.
     void Connected(Ip4 host);
@@ -108,7 +116,10 @@ private:
     };
     std::shared_ptr<Fetch> Get(const TimePtr& time, const Promise& promise, Wanted wanted);
     void Run(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch);
-    [[nodiscard]] bool KeepsFiles(uint64_t size) const;
+    [[nodiscard]] Room RoomFor(uint64_t size) const;
+    void DeleteLeftovers();
+    void DropFiles(std::chrono::milliseconds unused);
+    void KeepClean(const TimePtr& time);
     bool GetDirectly(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch, Place& last);
     void GetByCall(const TimePtr& time, const Promise& promise, const std::shared_ptr<Fetch>& fetch);
     void Receive(const TimePtr& time, Session& session, const std::shared_ptr<Fetch>& fetch);
@@ -186,6 +197,10 @@ private:
     std::set<std::pair<Ip4, uint16_t>> m_deaf; // They cannot be reached, but can connect.
     std::filesystem::path m_folder; // For the files, a new one every time that it is turned on.
     uint32_t m_folders = 0;
+    std::vector<std::weak_ptr<Fetch>> m_withFiles; // All of them. The system or a program may still have an older one.
+    std::chrono::milliseconds m_keepFiles{0};
+    uint64_t m_leaveFree = 0;
+    std::condition_variable m_wakeCleaner;
     CopyProblem m_problem = CopyProblem::None;
     uint32_t m_lateTexts = 0;
     CopyProblem m_lateProblem = CopyProblem::None;

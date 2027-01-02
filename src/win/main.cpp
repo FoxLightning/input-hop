@@ -505,6 +505,12 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         CheckDlgButton(dlg, IDC_TEXT_AHEAD, s.textAhead ? BST_CHECKED : BST_UNCHECKED);
         // And this only on the host.
         for (const int id : {IDC_TEXT_AHEAD, IDC_TEXT_AHEAD_HINT}) EnableWindow(GetDlgItem(dlg, id), g_isHost);
+        SetDlgItemTextW(dlg, IDC_KEEP_LABEL, KeepFilesText);
+        SetDlgItemInt(dlg, IDC_KEEP, static_cast<UINT>(s.keepMinutes), FALSE);
+        SetDlgItemTextW(dlg, IDC_LEAVE_FREE_LABEL, LeaveFreeText);
+        SetDlgItemInt(dlg, IDC_LEAVE_FREE, static_cast<UINT>(s.leaveFreeGb), FALSE);
+        SetDlgItemTextW(dlg, IDC_RECEIVED, ReceivedFilesText(g_bridge->Clipboard().SizeOfFiles()).c_str());
+        SetDlgItemTextW(dlg, IDC_CLEAN, CleanText);
         SetDlgItemTextW(dlg, IDC_CHANNEL_LABEL, ChannelText);
         for (const wchar_t* name : ChannelNames) ComboBox_AddString(GetDlgItem(dlg, IDC_CHANNEL), name);
         ComboBox_SetCurSel(GetDlgItem(dlg, IDC_CHANNEL), s.testChannel);
@@ -515,13 +521,17 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
     {
     case IDOK:
     {
-        wchar_t speed[16];
+        wchar_t speed[16], keep[16], leaveFree[16];
         GetDlgItemTextW(dlg, IDC_SPEED, speed, ARRAYSIZE(speed));
+        GetDlgItemTextW(dlg, IDC_KEEP, keep, ARRAYSIZE(keep));
+        GetDlgItemTextW(dlg, IDC_LEAVE_FREE, leaveFree, ARRAYSIZE(leaveFree));
         Settings s = LoadSettings(g_store);
         s.speedPercent = ParseSpeed(speed, s.speedPercent);
         s.checkUpdates = IsDlgButtonChecked(dlg, IDC_UPDATES) == BST_CHECKED;
         s.shareClipboard = IsDlgButtonChecked(dlg, IDC_CLIPBOARD) == BST_CHECKED;
         s.textAhead = IsDlgButtonChecked(dlg, IDC_TEXT_AHEAD) == BST_CHECKED;
+        s.keepMinutes = ParseKeepMinutes(keep, s.keepMinutes);
+        s.leaveFreeGb = ParseLeaveFree(leaveFree, s.leaveFreeGb);
         SaveSettings(g_store, s);
         g_bridge->Update(s);
         g_updater->SetChannel(ComboBox_GetCurSel(GetDlgItem(dlg, IDC_CHANNEL)) == 1);
@@ -531,6 +541,10 @@ INT_PTR CALLBACK SettingsProc(HWND dlg, UINT msg, WPARAM wParam, LPARAM)
         EndDialog(dlg, IDOK);
         return TRUE;
     }
+    case IDC_CLEAN:
+        g_bridge->Clipboard().CleanFiles();
+        SetDlgItemTextW(dlg, IDC_RECEIVED, CleanedText(g_bridge->Clipboard().SizeOfFiles()).c_str());
+        return TRUE;
     case IDCANCEL: EndDialog(dlg, IDCANCEL); return TRUE;
     }
     return FALSE;

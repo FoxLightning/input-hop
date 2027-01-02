@@ -1066,6 +1066,117 @@ TEST_F(SharedClipboardTest, ACancelledTransferLeavesNothingBehind)
     EXPECT_TRUE(WaitFor([&] { return !HasFiles(second); }));
 }
 
+// The files that have come.
+
+TEST_F(SharedClipboardTest, FilesGoWhenNobodyHasReadThemForAWhile)
+{
+    SharedClipboard& clipboard = second.bridge.Clipboard();
+    host.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    const auto fetch = second.clipboard.Paste();
+    ASSERT_TRUE(fetch->WaitForAll());
+    EXPECT_EQ(clipboard.SizeOfFiles(), 2U);
+    const fs::path a = fetch->Tops().at(0);
+    {
+        // A program takes its time.
+        const Fetch::Hold hold(fetch);
+        clipboard.SetFileRules(200ms, 0);
+        std::this_thread::sleep_for(600ms);
+        EXPECT_EQ(ReadAll(a), "a");
+        // And this system does not tell when a program is done.
+        second.clipboard.mayStillRead = 1h;
+    }
+    std::this_thread::sleep_for(600ms);
+    EXPECT_EQ(ReadAll(a), "a");
+    second.clipboard.mayStillRead = 0s;
+    EXPECT_TRUE(WaitFor([&] { return clipboard.SizeOfFiles() == 0 && !fs::exists(a); }));
+
+    // They can still be pasted, and come once more.
+    EXPECT_EQ(second.clipboard.Offered(), TwoFiles);
+    clipboard.SetFileRules(0ms, 0);
+    const auto again = second.clipboard.Paste();
+    ASSERT_TRUE(again->WaitForAll());
+    EXPECT_EQ(ReadAll(again->Tops().at(0)), "a");
+    std::this_thread::sleep_for(300ms);
+    EXPECT_EQ(clipboard.SizeOfFiles(), 2U) << "only at the next copy";
+}
+
+TEST_F(SharedClipboardTest, CleanDeletesAllThatNobodyUses)
+{
+    SharedClipboard& clipboard = second.bridge.Clipboard();
+    first.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    // The system may have an older one for longer.
+    const auto old = second.clipboard.Paste();
+    ASSERT_TRUE(old->WaitForAll());
+    first.clipboard.CopyText("between");
+    ASSERT_TRUE(GetsOffer(second, CopyKind::Text));
+    const auto coming = BeginSlowly(host, second);
+    ASSERT_TRUE(coming);
+    EXPECT_GT(clipboard.SizeOfFiles(), 2U);
+    clipboard.CleanFiles();
+    EXPECT_TRUE(old->IsDropped());
+    EXPECT_TRUE(WaitFor([&] { return !fs::exists(old->PathOf(0)); }));
+    EXPECT_GT(clipboard.SizeOfFiles(), 0U) << "it still comes";
+    network.slow = false;
+    ASSERT_TRUE(coming->WaitForAll());
+    EXPECT_EQ(clipboard.SizeOfFiles(), LargeSize);
+    clipboard.CleanFiles();
+    EXPECT_EQ(clipboard.SizeOfFiles(), 0U);
+    EXPECT_TRUE(WaitFor([&] { return !fs::exists(coming->PathOf(0)); }));
+    EXPECT_EQ(second.clipboard.Offered(), OneFile);
+}
+
+// The other computer has gone, and what was here was the last of it.
+TEST_F(SharedClipboardTest, WhatIsNowhereAnyMoreCannotBePasted)
+{
+    first.clipboard.CopyFiles(MakeTwo());
+    GoToSecond();
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    ASSERT_TRUE(second.clipboard.Paste()->WaitForAll());
+    first.bridge.Stop();
+    ASSERT_TRUE(WaitFor([&] { return !host.bridge.Host().Clients().at(0).connected; }));
+    for (int i = 0; i < 3; ++i) LetTheHostLook();
+    EXPECT_EQ(second.clipboard.Offered(), TwoFiles) << "it is here";
+    second.bridge.Clipboard().CleanFiles();
+    EXPECT_EQ(second.clipboard.Offered(), Nothing);
+}
+
+TEST_F(SharedClipboardTest, LargeFilesLeaveRoomOnTheDisk)
+{
+    constexpr uintmax_t Size = 65 << 20;
+    WriteAll(files / "a", "a");
+    WriteAll(files / "large", "begin");
+    fs::resize_file(files / "large", Size);
+    // More than any disk has.
+    second.bridge.Clipboard().SetFileRules(0ms, UINT64_MAX);
+    GoToSecond();
+    host.clipboard.CopyFiles({files / "large"});
+    ASSERT_TRUE(GetsOffer(second, OneFile));
+    const auto large = second.clipboard.Paste();
+    EXPECT_FALSE(large->WaitForAll());
+    EXPECT_EQ(large->Problem(), CopyProblem::NoSpace);
+    host.clipboard.CopyFiles({files / "a", files / "a"});
+    ASSERT_TRUE(GetsOffer(second, TwoFiles));
+    EXPECT_TRUE(second.clipboard.Paste()->WaitForAll()) << "a small one makes no difference";
+}
+
+// InputHop has crashed, and since then nobody has started the connection.
+TEST(LeftFilesTest, WhatAnEarlierInputHopHasLeftCanBeCleaned)
+{
+    FakeClipboard system;
+    SharedClipboard clipboard(system, [] {}, 1, 1, ThisComputer);
+    EXPECT_EQ(clipboard.SizeOfFiles(), 0U);
+    fs::create_directories(system.Folder() / "old" / "1");
+    WriteAll(system.Folder() / "old" / "1" / "0", "12345");
+    EXPECT_EQ(clipboard.SizeOfFiles(), 5U);
+    clipboard.CleanFiles();
+    EXPECT_EQ(clipboard.SizeOfFiles(), 0U);
+    EXPECT_TRUE(WaitFor([&] { return fs::is_empty(system.Folder()); }));
+}
+
 // On and off.
 
 TEST_F(SharedClipboardTest, AClientWithTheClipboardOffGivesAndGetsNothing)

@@ -59,6 +59,7 @@ public:
     std::atomic<int> reads{0}; // How often something was read here.
     std::atomic<bool> keeps{true}; // False: there is no room for files.
     mutable std::atomic<uint64_t> othersNeed{0};
+    std::atomic<std::chrono::seconds> mayStillRead{}; // As a system that does not tell when a program is done.
     std::atomic<std::chrono::milliseconds> readTakes{};
 
     void Watch(std::function<void(const CopyInfo&)> onCopy) override
@@ -95,11 +96,12 @@ public:
         const std::scoped_lock lock(m_mutex);
         m_get = {};
     }
-    [[nodiscard]] bool KeepsFiles(uint64_t /*size*/, uint64_t others) const override
+    [[nodiscard]] bool KeepsFiles(uint64_t /*size*/, uint64_t others, uint64_t /*leaveFree*/) const override
     {
         othersNeed = others;
         return keeps;
     }
+    [[nodiscard]] std::chrono::seconds MayStillRead(uint64_t /*size*/) const override { return mayStillRead; }
     [[nodiscard]] std::filesystem::path Folder() const override { return m_folder; }
 
 private:

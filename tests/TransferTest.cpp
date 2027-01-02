@@ -422,6 +422,38 @@ TEST_F(TransferTest, TheFolderIsDeletedWithTheFetch)
     }
 }
 
+TEST_F(TransferTest, FilesAreDroppedOnlyWhenNobodyNeedsThem)
+{
+    WriteAll(source / "large", Content(300'000));
+    WriteAll(source / "small", "small");
+    Copy({source / "large", source / "small"});
+    ASSERT_TRUE(Paste());
+    EXPECT_EQ(fetch->SizeOnDisk(), 300'005U);
+    EXPECT_FALSE(fetch->Drop(1h)) << "they have just come";
+    {
+        const Fetch::Hold hold(fetch);
+        EXPECT_FALSE(fetch->Drop(0ms));
+    }
+    EXPECT_FALSE(fetch->Drop(1h)) << "somebody had them a moment ago";
+    EXPECT_FALSE(fetch->IsDropped());
+    EXPECT_EQ(fetch->Look(0, 1), Arrival::Yes);
+
+    EXPECT_TRUE(fetch->Drop(0ms));
+    EXPECT_TRUE(fetch->IsDropped());
+    EXPECT_EQ(fetch->Look(0, 1), Arrival::Never);
+    EXPECT_EQ(fetch->SizeOnDisk(), 0U);
+    EXPECT_FALSE(fetch->Drop(0ms)) << "only once";
+    fetch->DeleteFiles();
+    EXPECT_FALSE(fs::exists(folder));
+
+    // Another paste must not rely on them.
+    const auto old = fetch;
+    blocks = 0;
+    ASSERT_TRUE(Paste(old));
+    EXPECT_GT(blocks, 0);
+    EXPECT_EQ(ReadAll(folder / "small"), "small");
+}
+
 TEST_F(TransferTest, CancelInTheMiddleOfAFileEndsBothSides)
 {
     constexpr int Total = 40;
@@ -1192,7 +1224,7 @@ protected:
             [this](uint64_t size)
             {
                 asked = size;
-                return false;
+                return Room::Direct;
             });
         user = Fetch::Share(fetch);
     }
@@ -1255,6 +1287,8 @@ TEST_F(DirectTest, NothingComesToTheDisk)
     EXPECT_TRUE(got.get());
     EXPECT_EQ(fetch->Problem(), CopyProblem::None);
     EXPECT_EQ(fetch->State().percent, 100);
+    EXPECT_EQ(fetch->SizeOnDisk(), 0U);
+    EXPECT_FALSE(fetch->Drop(0ms)) << "there is nothing to delete";
     EXPECT_TRUE(Ends(giving));
 }
 
