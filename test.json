@@ -1,2 +1,2 @@
-{"signature":"4a44c2ac3d6e4dce50a4987df663dbb1c43ea290434f3bca46404bddef319c12c869deffa23bc7f28a6b2ea9347c7ba1167f3af7ed0da321dcf5abae0c911c01",
-"channel":"test","issue":1798897706,"version":"5.0.1","InputHop.msi":"093386bc599118999d75d06e68bf43edad3214dfe028d23b35a383c89c69e495","InputHop-mac.dmg":"e18b8e192dba4e4d99998b72a0df9b9cba114e039b238a8791d86ebb8863be0c","InputHop-linux":"1b426aeeb2c3292a9d3e2160eebde25cfafa3a17afbf6fad8d2d2a9150fa8395"}
+{"signature":"4f1d246c7836d6d17c282a8e3da3e7a60011ae8cae6ed2c952449d0a4632f3c3a39385cbda239953f678030b67efb62fc5de1744af052a942d44285bd3296805",
+"channel":"test","issue":1798901206,"version":"5.1.0","InputHop.msi":"ce1c649fdec4f08529a28972f248286c8e93e59bfd2dc85b1758e882a6238cb9","InputHop-mac.dmg":"458412c44065008a72f85f3a96a46359767425f66b4667e5f39e2d6ca3e4dacb","InputHop-linux":"da3a6007941c541faac0f0c7c7a87e94fd467b3bfac64ae3d912dfeefdb70192"}
