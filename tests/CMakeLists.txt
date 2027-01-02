@@ -17,8 +17,8 @@ if(WIN32)
 elseif(APPLE)
     target_sources(InputHopTests PRIVATE MacClipboardTest.mm MacDesktopTest.mm)
 else()
-    target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxFileMountTest.cpp LinuxInputTest.cpp LinuxKeysTest.cpp
-        LinuxRowTest.cpp LinuxUpdatesTest.cpp
+    target_sources(InputHopTests PRIVATE LinuxBarriersTest.cpp LinuxCopiedDataTest.cpp LinuxFileMountTest.cpp LinuxInputTest.cpp
+        LinuxKeysTest.cpp LinuxRowTest.cpp LinuxUpdatesTest.cpp
         ../src/linux/ComputerRow.cpp ../src/linux/Installation.cpp ../src/linux/LinuxUpdates.cpp)
     # The desktop's end of the connection: the tests play the desktop themselves.
     pkg_check_modules(LIBEIS REQUIRED IMPORTED_TARGET libeis-1.0)

@@ -270,6 +270,7 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 - **Dolphin asks for the list of files long before a paste,** as soon as its window comes to the front. At the paste it asks nobody any more, and it gives up after one second of silence. So the list has paths that exist at once.
 - **The paths lead into a small file system of InputHop** (FUSE, in `$XDG_RUNTIME_DIR/inputhop`). Names and sizes are there at once. Whoever reads a file waits until its bytes have come, and the first read begins the transfer. So only names and sizes travel before the paste.
 - **Dolphin shows its own progress with Cancel.** InputHop hears about Cancel because the file is closed before its end. If only the first 16 KB were read, it is no Cancel: Dolphin does that to find out what a file is.
+- **Dolphin may ask its user something between two files,** for example whether to replace one, and InputHop does not hear about that. A minute after the last file was closed the transfer stops, but the files that are complete stay. When Dolphin opens the next one, another transfer brings only the rest. So if somebody presses Cancel in such a question, these files stay for a while, [like all others](#how-long-files-stay). If they are gone before the answer comes, everything comes once more. And if something else is copied while Dolphin asks, the rest cannot come any more: a minute later its folder is gone.
 - A read is answered with its whole size or with an error, never with less. Some programs would take less for the end of the file, and report a good copy of a part of it.
 - Klipper keeps nothing of it: the data has the mark `x-kde-passwordManagerHint`. KDE Connect ignores this mark: if a phone is connected and the sharing of the clipboard is on there, the text goes to the phone without a paste.
 - **It needs twice the room,** because the files come into `~/.cache/InputHop/Clipboard` first, and Dolphin copies them from there. InputHop only looks whether they fit once: they may go to another disk. So a paste of 256 GB into the home folder can fail after a long time.
@@ -277,6 +278,7 @@ Tried in KDE Plasma 6.6, without a screen. InputHop speaks the protocol `ext-dat
 - After a crash the folder stays there until InputHop starts again. A program that reads from it gets an error at once.
 - When a clipboard becomes empty, Klipper puts its last entry back. That has a mark too, and is no copy.
 - What was copied on Linux is read at once and kept in InputHop, because on Wayland it is gone when its program ends.
+- **What cannot be read as a whole is not used.** The program gives the list of the selected files through a pipe. InputHop takes up to 500 MB of it, 1 KB for each of the files that anybody can allow, and waits up to five seconds while nothing comes, two for a text. If there is more, or the rest does not come, the other computers hear about the copy all the same, and a paste there fails and says why. A part would be worse than nothing: files would be missing without a word, and the last line could be half a path, which may be a folder with much more in it.
 
 ## State
 

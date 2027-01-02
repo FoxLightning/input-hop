@@ -34,6 +34,7 @@ public:
     }
     // What was copied is not there when somebody wants to read it.
     void Lose(bool lost = true) { m_lost = lost; }
+    std::atomic<CopyProblem> problem{CopyProblem::Gone}; // Why, if it is lost.
     void CopySomethingElse() { Put({CopyKind::None, 1}, {}, {}); }
     void Clear() { Put({}, {}, {}); }
 
@@ -83,8 +84,9 @@ public:
         ++reads;
         std::this_thread::sleep_for(readTakes.load());
         const std::scoped_lock lock(m_mutex);
-        return m_files;
+        return m_lost ? std::vector<std::filesystem::path>() : m_files;
     }
+    CopyProblem ReadProblem() override { return problem; }
     void Offer(const CopyInfo& info, GetCopy get) override
     {
         const std::scoped_lock lock(m_mutex);

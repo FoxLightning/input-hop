@@ -749,8 +749,8 @@ std::shared_ptr<Fetch> SharedClipboard::Get(const TimePtr& time, const Promise& 
     const auto isFresh = [](const Fetch& fetch)
     {
         const auto now = Clock::now();
-        // It only looked, and nobody wanted more.
-        if (fetch.Failed() && !fetch.Begun()) return false;
+        // It only looked, and nobody wanted more. Or the program has asked its user something, and wants the rest now.
+        if (fetch.Failed() && (!fetch.Begun() || fetch.IsStoppedForNow())) return false;
         // What was read while it came is nowhere here.
         if (fetch.IsOver() || (fetch.Ended() && !fetch.Failed() && IsNowhere(fetch))) return false;
         // Later the files may be others there, but a text is as it was copied.
@@ -1122,7 +1122,7 @@ std::shared_ptr<const Given> SharedClipboard::FindGiven(const TimePtr& time, Ses
     if (info.kind == CopyKind::Text)
     {
         std::optional<std::string> text = m_system.ReadText();
-        if (!text) return refuse(CopyProblem::Gone);
+        if (!text) return refuse(m_system.ReadProblem());
         if (text->size() > MaxTextSize) return refuse(CopyProblem::TooLarge);
         given->text = std::move(*text);
         given->list.info = {CopyKind::Text, 1};
@@ -1148,7 +1148,7 @@ std::shared_ptr<const Given> SharedClipboard::FindGiven(const TimePtr& time, Ses
         if (!isThere) return nullptr;
         // Something newer was copied here just now. The one before goes on with what is known of it.
         if (!stillThere() && kept) return kept;
-        if (given->list.entries.empty()) return refuse(given->list.leftOut ? CopyProblem::Nothing : CopyProblem::Gone);
+        if (given->list.entries.empty()) return refuse(given->list.leftOut ? CopyProblem::Nothing : m_system.ReadProblem());
         if (IsTooLarge(given->list.entries, most)) return refuse(CopyProblem::TooLarge);
     }
     given->list.from = OwnName();

@@ -131,9 +131,9 @@ else()
             COMMAND ${waylandScanner} private-code "${protocol}" "${protocolCode}/ext-data-control-v1.c"
             DEPENDS "${protocol}" VERBATIM)
         target_sources(InputHopCore PRIVATE
-            src/linux/Barriers.cpp src/linux/CapturedInput.cpp src/linux/FileMount.cpp src/linux/LinuxClipboard.cpp
-            src/linux/LinuxDesktop.cpp src/linux/LinuxKeys.cpp "${protocolCode}/ext-data-control-v1.c"
-            "${protocolCode}/ext-data-control-v1.h")
+            src/linux/Barriers.cpp src/linux/CapturedInput.cpp src/linux/CopiedData.cpp src/linux/FileMount.cpp
+            src/linux/LinuxClipboard.cpp src/linux/LinuxDesktop.cpp src/linux/LinuxKeys.cpp
+            "${protocolCode}/ext-data-control-v1.c" "${protocolCode}/ext-data-control-v1.h")
         target_include_directories(InputHopCore PUBLIC src/linux PRIVATE "${protocolCode}")
         target_link_libraries(InputHopCore PUBLIC PkgConfig::LIBEI PkgConfig::FUSE PkgConfig::WAYLAND)
 
